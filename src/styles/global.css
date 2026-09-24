@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "./tokens.css";
+
+/* ---- Base reset ---------------------------------------------------------- */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color var(--duration-medium) var(--ease-out),
+    color var(--duration-medium) var(--ease-out);
+}
+
+/*
+  Atmosphere: solid base color, no gradient wash. "Light" comes from the
+  glass surfaces layered on top, not from a background gradient.
+*/
+.atmosphere {
+  background-color: var(--bg-base);
+  min-height: 100%;
+}
+
+/* ---- Liquid Glass surfaces ------------------------------------------------
+   Treated as a physical material, not just rgba() + blur:
+   - translucency + backdrop blur (the "glass" itself)
+   - a bright inset highlight along the top edge (light catching the surface)
+   - a soft outer shadow (depth relative to what's behind it)
+   - a subtle border in the brand hue (the glass's edge)
+   Only ever applied to surfaces that contain content — never to buttons,
+   icons, or plain text.
+----------------------------------------------------------------------------- */
+.glass-1,
+.glass-2 {
+  position: relative;
+  border-radius: var(--radius-md);
+  transition: transform var(--duration-medium) var(--ease-out),
+    box-shadow var(--duration-medium) var(--ease-out);
+}
+
+.glass-1 {
+  background: var(--glass-1-bg);
+  backdrop-filter: blur(var(--glass-1-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-1-blur)) saturate(140%);
+  border: 1px solid var(--glass-1-border);
+  box-shadow: 0 8px 32px var(--shadow-color),
+    inset 0 1px 0 var(--glass-1-highlight);
+}
+
+.glass-2 {
+  background: var(--glass-2-bg);
+  backdrop-filter: blur(var(--glass-2-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--glass-2-blur)) saturate(150%);
+  border: 1px solid var(--glass-2-border);
+  box-shadow: 0 16px 48px var(--shadow-color-strong),
+    inset 0 1px 0 var(--glass-2-highlight);
+}
+
+/* Fallback for browsers without backdrop-filter support: swap to an opaque
+   background so the surface stays legible without relying on blur. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-1 {
+    background: var(--glass-1-bg-fallback);
+  }
+
+  .glass-2 {
+    background: var(--glass-2-bg-fallback);
+  }
+}
+
+/* ---- Typography helpers --------------------------------------------------- */
+.text-display {
+  font-size: var(--text-display-size);
+  font-weight: var(--text-display-weight);
+  line-height: var(--text-display-line);
+  letter-spacing: -0.01em;
+}
+
+.text-heading {
+  font-size: var(--text-heading-size);
+  font-weight: var(--text-heading-weight);
+  line-height: var(--text-heading-line);
+}
+
+.text-body {
+  font-size: var(--text-body-size);
+  font-weight: var(--text-body-weight);
+  line-height: var(--text-body-line);
+}
+
+.text-caption {
+  font-size: var(--text-caption-size);
+  font-weight: var(--text-caption-weight);
+  line-height: var(--text-caption-line);
+  color: var(--text-secondary);
+}
+
+/* ---- Focus states ---------------------------------------------------------
+   Visible on every interactive element, same treatment in both themes.
+----------------------------------------------------------------------------- */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}

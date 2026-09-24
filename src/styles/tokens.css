@@ -1,0 +1,122 @@
+/*
+  Design tokens — single source of truth for color, type, spacing,
+  radius, shadow, and motion. Components should reference these via
+  Tailwind classes (see tailwind.config.ts), never raw hex values.
+
+  Brand identity: sky blue + white + translucent glass.
+  Coral exists only as a rare, meaningful secondary/semantic accent
+  (premium, featured, verified) — never part of the core palette.
+*/
+
+:root {
+  /* ---- Base palette -------------------------------------------------- */
+  --sky-50: #f3f8fe;
+  --sky-100: #e7f1fc;
+  --sky-400: #6aa9e8;
+  --sky-600: #3f7fc4;
+  --ink-900: #16233a;
+  --ink-700: #2a3a55;
+  --white: #ffffff;
+
+  /* Secondary semantic accent — used rarely, never as brand color */
+  --coral-400: #e8896a;
+
+  /* ---- Light theme surfaces & text ------------------------------------ */
+  --bg-base: var(--sky-50);
+  --bg-elevated: var(--white);
+
+  --glass-1-bg: rgba(255, 255, 255, 0.55);
+  --glass-1-border: rgba(106, 169, 232, 0.35);
+  --glass-1-highlight: rgba(255, 255, 255, 0.65);
+  --glass-1-blur: 16px;
+
+  --glass-2-bg: rgba(255, 255, 255, 0.72);
+  --glass-2-border: rgba(106, 169, 232, 0.45);
+  --glass-2-highlight: rgba(255, 255, 255, 0.85);
+  --glass-2-blur: 24px;
+
+  /* Used only when backdrop-filter is unsupported — opaque enough to stay
+     legible without the blur behind it doing any of the work. */
+  --glass-1-bg-fallback: rgba(255, 255, 255, 0.92);
+  --glass-2-bg-fallback: rgba(255, 255, 255, 0.97);
+
+  --shadow-color: rgba(22, 35, 58, 0.08);
+  --shadow-color-strong: rgba(22, 35, 58, 0.14);
+
+  --text-primary: var(--ink-900);
+  --text-secondary: rgba(22, 35, 58, 0.65);
+  --text-tertiary: rgba(22, 35, 58, 0.45);
+
+  --focus-ring: var(--sky-600);
+
+  /* ---- Typography ------------------------------------------------------ */
+  --font-sans: "General Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --text-display-size: 2.5rem;   /* 40px */
+  --text-display-weight: 600;
+  --text-display-line: 1.1;
+
+  --text-heading-size: 1.625rem; /* 26px */
+  --text-heading-weight: 600;
+  --text-heading-line: 1.25;
+
+  --text-body-size: 1rem;        /* 16px */
+  --text-body-weight: 400;
+  --text-body-line: 1.5;
+
+  --text-caption-size: 0.875rem; /* 14px */
+  --text-caption-weight: 500;
+  --text-caption-line: 1.4;
+
+  /* ---- Radius scale (4 steps, deliberately) ---------------------------- */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-full: 999px;
+
+  /* ---- Motion ------------------------------------------------------------ */
+  --duration-fast: 200ms;
+  --duration-medium: 280ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+}
+
+/* ---- Dark theme overrides ---------------------------------------------- */
+[data-theme="dark"] {
+  --bg-base: #101b2e;
+  --bg-elevated: var(--ink-700);
+
+  --glass-1-bg: rgba(22, 35, 58, 0.45);
+  --glass-1-border: rgba(106, 169, 232, 0.25);
+  --glass-1-highlight: rgba(255, 255, 255, 0.06);
+  --glass-1-blur: 16px;
+
+  --glass-2-bg: rgba(22, 35, 58, 0.62);
+  --glass-2-border: rgba(106, 169, 232, 0.35);
+  --glass-2-highlight: rgba(255, 255, 255, 0.1);
+  --glass-2-blur: 24px;
+
+  --glass-1-bg-fallback: rgba(22, 35, 58, 0.92);
+  --glass-2-bg-fallback: rgba(22, 35, 58, 0.97);
+
+  --shadow-color: rgba(0, 0, 0, 0.35);
+  --shadow-color-strong: rgba(0, 0, 0, 0.5);
+
+  --text-primary: var(--sky-50);
+  --text-secondary: rgba(243, 248, 254, 0.7);
+  --text-tertiary: rgba(243, 248, 254, 0.5);
+
+  --focus-ring: var(--sky-400);
+}
+
+/* ---- Reduced motion ------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
