@@ -55,10 +55,11 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
                 className="glass-1 flex w-72 shrink-0 snap-start items-center gap-3 p-3 text-left transition duration-fast ease-out active:scale-[0.985]"
               >
                 <CharacterPortrait
+                  id={character.id}
                   name={character.name}
                   hue={character.hue}
                   motif={character.motif}
-                  size="md"
+                  size="lg"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-caption font-semibold text-text-primary">{character.name}</p>
@@ -74,7 +75,7 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
         </div>
       </section>
 
-      {/* Discover */}
+      {/* Discover — portrait-dominant teaser cards, not database rows */}
       <section className="flex flex-col gap-3">
         <SectionHeader title="Discover characters" onSeeAll={() => onNavigate("discover")} />
         <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
@@ -83,24 +84,23 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
               key={character.id}
               type="button"
               onClick={() => onNavigate("discover")}
-              className="glass-1 flex w-36 shrink-0 snap-start flex-col gap-2 p-3 text-left transition duration-fast ease-out active:scale-[0.985] sm:w-auto"
+              className="relative aspect-[4/5] w-36 shrink-0 snap-start overflow-hidden rounded-[var(--radius-md)] text-left shadow-[0_4px_20px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.985] sm:w-auto"
             >
               <CharacterPortrait
+                id={character.id}
                 name={character.name}
                 hue={character.hue}
                 motif={character.motif}
-                size="lg"
-                className="self-center"
+                size="fill"
               />
-              <div>
-                <p className="text-caption font-semibold text-text-primary">{character.name}</p>
-                <p className="line-clamp-2 text-[0.7rem] leading-snug text-text-tertiary">
-                  {character.tagline}
+              <div className="chrome-surface absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-2.5 py-2">
+                <p className="truncate text-caption font-semibold text-text-primary">
+                  {character.name}
                 </p>
+                <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
+                  {character.tag}
+                </span>
               </div>
-              <span className="w-fit rounded-full bg-accent/10 px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
-                {character.tag}
-              </span>
             </button>
           ))}
         </div>
@@ -108,25 +108,36 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
 
       {/* Featured character — the one deliberate elevated moment on the screen */}
       {featured && (
-        <GlassPanel level={2} className="flex flex-col gap-4 p-5 text-center sm:flex-row sm:items-center sm:text-left">
-          <CharacterPortrait
-            name={featured.name}
-            hue={featured.hue}
-            motif={featured.motif}
-            size="xl"
-            className="self-center sm:self-start"
+        <div className="relative">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-6 left-1/2 h-40 w-40 -translate-x-1/2 rounded-full opacity-40 blur-3xl sm:left-10 sm:translate-x-0"
+            style={{ backgroundColor: `hsl(${featured.hue}, 55%, 70%)` }}
           />
-          <div className="flex flex-1 flex-col items-center gap-2 sm:items-start">
-            <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-coral">
-              Featured
-            </p>
-            <p className="text-heading text-text-primary">{featured.name}</p>
-            <p className="text-body italic text-text-secondary">&ldquo;{featured.featuredQuote}&rdquo;</p>
-            <Button variant="primary" className="mt-1" onClick={() => onNavigate("discover")}>
-              Meet {featured.name}
-            </Button>
-          </div>
-        </GlassPanel>
+          <GlassPanel
+            level={2}
+            className="relative flex flex-col gap-4 p-5 text-center sm:flex-row sm:items-center sm:text-left"
+          >
+            <CharacterPortrait
+              id={featured.id}
+              name={featured.name}
+              hue={featured.hue}
+              motif={featured.motif}
+              size="xl"
+              className="self-center sm:self-start"
+            />
+            <div className="flex flex-1 flex-col items-center gap-2 sm:items-start">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-coral">
+                Featured
+              </p>
+              <p className="text-heading text-text-primary">{featured.name}</p>
+              <p className="text-body italic text-text-secondary">&ldquo;{featured.featuredQuote}&rdquo;</p>
+              <Button variant="primary" className="mt-1" onClick={() => onNavigate("discover")}>
+                Meet {featured.name}
+              </Button>
+            </div>
+          </GlassPanel>
+        </div>
       )}
 
       {/* Create character CTA */}

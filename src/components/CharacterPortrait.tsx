@@ -1,12 +1,17 @@
+import { CHARACTER_PORTRAIT_ART } from "../assets/portraits";
+
 export type PortraitMotif = "spark" | "chevron" | "star" | "moon" | "leaf";
 
 interface CharacterPortraitProps {
+  /** Character id — looks up bespoke local artwork when one exists. */
+  id?: string;
   name: string;
   hue: number;
   motif: PortraitMotif;
-  /** When real character art exists, pass its URL and the SVG fallback is skipped. */
+  /** When real uploaded/generated character art exists, pass its URL — everything else is skipped. */
   imageUrl?: string;
-  size?: "sm" | "md" | "lg" | "xl";
+  /** "fill" stretches to the parent's full size with no rounding of its own, for cards where the portrait IS the card background. */
+  size?: "sm" | "md" | "lg" | "xl" | "fill";
   className?: string;
 }
 
@@ -15,6 +20,7 @@ const DIMENSIONS: Record<NonNullable<CharacterPortraitProps["size"]>, string> = 
   md: "h-20 w-16",
   lg: "h-28 w-24",
   xl: "h-40 w-32",
+  fill: "h-full w-full",
 };
 
 const MOTIF_PATHS: Record<PortraitMotif, string> = {
@@ -26,13 +32,17 @@ const MOTIF_PATHS: Record<PortraitMotif, string> = {
 };
 
 /**
- * Abstract, non-photographic portrait tile: a tinted background, a simple
- * bust silhouette, and a small personality-motif badge. Not meant to read
- * as a real face — meant to read as a distinct character, not a colored
- * initial. Pass `imageUrl` once real uploaded/generated character art
- * exists and this renders that instead, unchanged everywhere it's used.
+ * Character portrait tile. Resolution order:
+ *   1. `imageUrl` — real uploaded/generated art, once that pipeline exists.
+ *   2. Bespoke local illustration from the CHARACTER_PORTRAIT_ART registry,
+ *      matched by `id` — this is what Aria, Kestrel, Nova, Sable and Wren use today.
+ *   3. Generic tinted silhouette fallback, so a brand-new character (no art yet)
+ *      still renders something reasonable instead of breaking.
+ * Nothing about how this component is called needs to change when real
+ * portraits arrive — only the registry (or the imageUrl on the character) does.
  */
 export function CharacterPortrait({
+  id,
   name,
   hue,
   motif,
@@ -41,11 +51,26 @@ export function CharacterPortrait({
   className = "",
 }: CharacterPortraitProps) {
   const dims = DIMENSIONS[size];
+  const rounding = size === "fill" ? "" : "rounded-lg";
 
   if (imageUrl) {
     return (
-      <div className={`${dims} overflow-hidden rounded-lg ${className}`}>
+      <div className={`${dims} overflow-hidden ${rounding} ${className}`}>
         <img src={imageUrl} alt={name} className="h-full w-full object-cover" />
+      </div>
+    );
+  }
+
+  const Art = id ? CHARACTER_PORTRAIT_ART[id] : undefined;
+
+  if (Art) {
+    return (
+      <div
+        className={`${dims} overflow-hidden ${rounding} ${className}`}
+        role="img"
+        aria-label={name}
+      >
+        <Art className="h-full w-full" preserveAspectRatio="xMidYMid slice" />
       </div>
     );
   }
@@ -56,11 +81,11 @@ export function CharacterPortrait({
 
   return (
     <div
-      className={`${dims} overflow-hidden rounded-lg ${className}`}
+      className={`${dims} overflow-hidden ${rounding} ${className}`}
       role="img"
       aria-label={name}
     >
-      <svg viewBox="0 0 100 120" className="h-full w-full">
+      <svg viewBox="0 0 100 120" className="h-full w-full" preserveAspectRatio="xMidYMid slice">
         <rect width="100" height="120" rx="16" fill={tileFill} />
         <circle cx="50" cy="50" r="19" fill={bustFill} />
         <path d="M18 116c0-19 14-30 32-30s32 11 32 30Z" fill={bustFill} />
