@@ -11,7 +11,7 @@ interface CharacterPortraitProps {
   /** When real uploaded/generated character art exists, pass its URL — everything else is skipped. */
   imageUrl?: string;
   /** "fill" stretches to the parent's full size with no rounding of its own, for cards where the portrait IS the card background. */
-  size?: "sm" | "md" | "lg" | "xl" | "fill";
+  size?: "sm" | "md" | "lg" | "xl" | "hero" | "fill";
   className?: string;
 }
 
@@ -20,6 +20,7 @@ const DIMENSIONS: Record<NonNullable<CharacterPortraitProps["size"]>, string> = 
   md: "h-20 w-16",
   lg: "h-28 w-24",
   xl: "h-40 w-32",
+  hero: "h-56 w-44",
   fill: "h-full w-full",
 };
 

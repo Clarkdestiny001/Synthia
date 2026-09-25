@@ -7,6 +7,7 @@ import type { RouteKey } from "../navigation/BottomNav";
 
 interface HomeScreenProps {
   onNavigate: (route: RouteKey) => void;
+  onOpenCharacter: (characterId: string) => void;
 }
 
 function SectionHeader({ title, onSeeAll }: { title: string; onSeeAll: () => void }) {
@@ -24,7 +25,7 @@ function SectionHeader({ title, onSeeAll }: { title: string; onSeeAll: () => voi
   );
 }
 
-export function HomeScreen({ onNavigate }: HomeScreenProps) {
+export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
   const featured = DISCOVER_CHARACTERS.find((character) => character.featured);
   const rest = DISCOVER_CHARACTERS.filter((character) => !character.featured);
 
@@ -51,7 +52,7 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
               <button
                 key={character.id}
                 type="button"
-                onClick={() => onNavigate("conversations")}
+                onClick={() => onOpenCharacter(character.id)}
                 className="glass-1 flex w-72 shrink-0 snap-start items-center gap-3 p-3 text-left transition duration-fast ease-out active:scale-[0.985]"
               >
                 <CharacterPortrait
@@ -83,7 +84,7 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
             <button
               key={character.id}
               type="button"
-              onClick={() => onNavigate("discover")}
+              onClick={() => onOpenCharacter(character.id)}
               className="relative aspect-[4/5] w-36 shrink-0 snap-start overflow-hidden rounded-[var(--radius-md)] text-left shadow-[0_4px_20px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.985] sm:w-auto"
             >
               <CharacterPortrait
@@ -132,7 +133,7 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
               </p>
               <p className="text-heading text-text-primary">{featured.name}</p>
               <p className="text-body italic text-text-secondary">&ldquo;{featured.featuredQuote}&rdquo;</p>
-              <Button variant="primary" className="mt-1" onClick={() => onNavigate("discover")}>
+              <Button variant="primary" className="mt-1" onClick={() => onOpenCharacter(featured.id)}>
                 Meet {featured.name}
               </Button>
             </div>
