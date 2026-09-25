@@ -79,6 +79,21 @@ body {
   .glass-2 {
     background: var(--glass-2-bg-fallback);
   }
+
+  .chrome-surface {
+    background: var(--glass-1-bg-fallback);
+  }
+}
+
+/* ---- Chrome surfaces --------------------------------------------------
+   Edge-to-edge translucent bars (top header, bottom nav) — same glass
+   tokens as Level 1, but no radius and no outer shadow, since these sit
+   flush against the screen edge rather than floating as a content card.
+----------------------------------------------------------------------------- */
+.chrome-surface {
+  background: var(--glass-1-bg);
+  backdrop-filter: blur(var(--glass-1-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-1-blur)) saturate(140%);
 }
 
 /* ---- Typography helpers --------------------------------------------------- */
