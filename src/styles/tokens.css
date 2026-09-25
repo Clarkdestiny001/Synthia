@@ -25,13 +25,13 @@
   --bg-base: var(--sky-50);
   --bg-elevated: var(--white);
 
-  --glass-1-bg: rgba(255, 255, 255, 0.55);
-  --glass-1-border: rgba(106, 169, 232, 0.35);
+  --glass-1-bg: rgba(255, 255, 255, 0.46);
+  --glass-1-border: rgba(106, 169, 232, 0.16);
   --glass-1-highlight: rgba(255, 255, 255, 0.65);
   --glass-1-blur: 16px;
 
-  --glass-2-bg: rgba(255, 255, 255, 0.72);
-  --glass-2-border: rgba(106, 169, 232, 0.45);
+  --glass-2-bg: rgba(255, 255, 255, 0.6);
+  --glass-2-border: rgba(106, 169, 232, 0.2);
   --glass-2-highlight: rgba(255, 255, 255, 0.85);
   --glass-2-blur: 24px;
 
@@ -86,13 +86,13 @@
   --bg-base: #101b2e;
   --bg-elevated: var(--ink-700);
 
-  --glass-1-bg: rgba(22, 35, 58, 0.45);
-  --glass-1-border: rgba(106, 169, 232, 0.25);
+  --glass-1-bg: rgba(22, 35, 58, 0.38);
+  --glass-1-border: rgba(106, 169, 232, 0.14);
   --glass-1-highlight: rgba(255, 255, 255, 0.06);
   --glass-1-blur: 16px;
 
-  --glass-2-bg: rgba(22, 35, 58, 0.62);
-  --glass-2-border: rgba(106, 169, 232, 0.35);
+  --glass-2-bg: rgba(22, 35, 58, 0.52);
+  --glass-2-border: rgba(106, 169, 232, 0.18);
   --glass-2-highlight: rgba(255, 255, 255, 0.1);
   --glass-2-blur: 24px;
 
