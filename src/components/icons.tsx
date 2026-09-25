@@ -72,3 +72,19 @@ export function MoreIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+export function BackIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...iconProps(props)}>
+      <path d="M15 5l-7 7 7 7" />
+    </svg>
+  );
+}
+
+export function SendIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...iconProps(props)} strokeLinejoin="round">
+      <path d="M4 12 20 4l-6 16-3-7-7-3Z" />
+    </svg>
+  );
+}

@@ -9,6 +9,20 @@
   box-sizing: border-box;
 }
 
+/* Global reduced-motion support — every animation/transition in this file
+   collapses to effectively instant. Referenced by the "already covered
+   above" comment near .enter-rise further down. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 html,
 body,
 #root {
@@ -150,4 +164,23 @@ body {
 
 .enter-rise {
   animation: rise-in 320ms var(--ease-out) both;
+}
+
+/* Restrained "character is responding" indicator dot. Collapses under the
+   global prefers-reduced-motion rule above like everything else. */
+@keyframes breathing {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.breathing-dot {
+  animation: breathing 1.6s var(--ease-out) infinite;
 }
