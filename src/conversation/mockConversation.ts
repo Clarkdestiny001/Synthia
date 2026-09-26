@@ -85,12 +85,21 @@ const REPLY_POOLS: Record<string, string[]> = {
     "Take your time, I'm not going anywhere.",
     "Thank you for telling me that.",
   ],
+  // Used for any character not in the pools above — real user-created
+  // characters, for now, until a real Conversation Engine replaces this
+  // whole mock layer.
+  __default: [
+    "Tell me more about that.",
+    "I hadn't thought about it that way.",
+    "Go on.",
+    "That's interesting — what made you think of that?",
+  ],
 };
 
 /** Deterministic demo reply — cycles through a per-character pool by turn
  *  count, so the same character never sounds interchangeable with another. */
 export function generateMockReply(characterId: string, turnIndex: number): string {
-  const pool = REPLY_POOLS[characterId] ?? REPLY_POOLS.aria;
+  const pool = REPLY_POOLS[characterId] ?? REPLY_POOLS.__default;
   return pool[turnIndex % pool.length];
 }
 

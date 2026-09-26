@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { ThemeProvider } from "./theme/ThemeProvider";
+import { AuthProvider, useAuth } from "./auth/AuthProvider";
+import { SignInScreen } from "./auth/SignInScreen";
 import { AppHeader } from "./navigation/AppHeader";
 import { BottomNav, type RouteKey } from "./navigation/BottomNav";
 import { HomeScreen } from "./screens/HomeScreen";
 import { PlaceholderScreen } from "./screens/PlaceholderScreen";
 import { CharacterProfileScreen } from "./screens/CharacterProfileScreen";
 import { ConversationScreen } from "./screens/ConversationScreen";
-import { DISCOVER_CHARACTERS } from "./data/characters";
+import { CreateCharacterScreen } from "./screens/CreateCharacterScreen";
+import { listDiscoverCharacters, getCharacter } from "./characters/character.service";
+import type { CharacterPreview } from "./data/characters";
 
 interface CharacterView {
   characterId: string;
@@ -26,11 +30,43 @@ function parseCharacterPath(pathname: string): CharacterView | null {
   return null;
 }
 
+function CenteredMessage({ label }: { label: string }) {
+  return (
+    <div className="flex min-h-dvh items-center justify-center px-6 text-center">
+      <p className="text-body text-text-secondary">{label}</p>
+    </div>
+  );
+}
+
 function AppShell() {
+  const { user, loading: authLoading } = useAuth();
+
   const [route, setRoute] = useState<RouteKey>("home");
   const [characterView, setCharacterView] = useState<CharacterView | null>(() =>
     typeof window !== "undefined" ? parseCharacterPath(window.location.pathname) : null
   );
+
+  // Home/Discover data source — real Supabase public characters, or the
+  // isolated fallback set (see character.service.ts) when there aren't any yet.
+  const [characters, setCharacters] = useState<CharacterPreview[]>([]);
+  const [charactersLoading, setCharactersLoading] = useState(true);
+
+  // The single character behind whichever profile/chat route is active,
+  // loaded by id so a just-created private character (not in the public
+  // list above) still opens correctly.
+  const [activeCharacter, setActiveCharacter] = useState<CharacterPreview | null>(null);
+  const [activeCharacterLoading, setActiveCharacterLoading] = useState(false);
+
+  const loadCharacters = useCallback(() => {
+    setCharactersLoading(true);
+    listDiscoverCharacters()
+      .then(setCharacters)
+      .finally(() => setCharactersLoading(false));
+  }, []);
+
+  useEffect(() => {
+    loadCharacters();
+  }, [loadCharacters]);
 
   useEffect(() => {
     function handlePopState() {
@@ -39,6 +75,17 @@ function AppShell() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  useEffect(() => {
+    if (!characterView) {
+      setActiveCharacter(null);
+      return;
+    }
+    setActiveCharacterLoading(true);
+    getCharacter(characterView.characterId)
+      .then(setActiveCharacter)
+      .finally(() => setActiveCharacterLoading(false));
+  }, [characterView]);
 
   function openCharacterProfile(characterId: string) {
     window.history.pushState({}, "", `/characters/${characterId}`);
@@ -60,17 +107,20 @@ function AppShell() {
     setCharacterView(null);
   }
 
-  const activeCharacter = characterView
-    ? DISCOVER_CHARACTERS.find((c) => c.id === characterView.characterId) ?? null
-    : null;
-
-  if (activeCharacter && characterView?.chat) {
-    return (
-      <ConversationScreen character={activeCharacter} onBack={() => backToProfile(activeCharacter.id)} />
-    );
+  function handleCharacterCreated(characterId: string) {
+    loadCharacters();
+    openCharacterProfile(characterId);
   }
 
-  if (activeCharacter) {
+  if (characterView) {
+    if (activeCharacterLoading || !activeCharacter) {
+      return <CenteredMessage label={activeCharacterLoading ? "Loading..." : "That character couldn't be found."} />;
+    }
+
+    if (characterView.chat) {
+      return <ConversationScreen character={activeCharacter} onBack={() => backToProfile(activeCharacter.id)} />;
+    }
+
     return (
       <CharacterProfileScreen
         character={activeCharacter}
@@ -84,12 +134,22 @@ function AppShell() {
     <div className="atmosphere min-h-screen">
       <AppHeader />
       <main className="pb-24">
-        {route === "home" && (
-          <HomeScreen onNavigate={setRoute} onOpenCharacter={openCharacterProfile} />
-        )}
+        {route === "home" &&
+          (charactersLoading ? (
+            <CenteredMessage label="Loading characters..." />
+          ) : (
+            <HomeScreen characters={characters} onNavigate={setRoute} onOpenCharacter={openCharacterProfile} />
+          ))}
         {route === "discover" && <PlaceholderScreen title="Discover" />}
         {route === "conversations" && <PlaceholderScreen title="Conversations" />}
-        {route === "create" && <PlaceholderScreen title="Create a character" />}
+        {route === "create" &&
+          (authLoading ? (
+            <CenteredMessage label="Loading..." />
+          ) : user ? (
+            <CreateCharacterScreen onCreated={handleCharacterCreated} onCancel={() => setRoute("home")} />
+          ) : (
+            <SignInScreen onBack={() => setRoute("home")} />
+          ))}
       </main>
       <BottomNav active={route} onNavigate={setRoute} />
     </div>
@@ -99,7 +159,9 @@ function AppShell() {
 function App() {
   return (
     <ThemeProvider>
-      <AppShell />
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
     </ThemeProvider>
   );
 }

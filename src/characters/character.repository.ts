@@ -1,0 +1,97 @@
+import { supabase } from "../lib/supabase";
+
+const TABLE = "characters";
+
+/** Row shape exactly as it exists in the `characters` table. */
+export interface CharacterRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  avatar_url: string | null;
+  visibility: "private" | "public";
+  traits: string[];
+  speaking_style: string | null;
+  temperament: string | null;
+  backstory: string | null;
+  behavioral_rules: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CharacterInput {
+  name: string;
+  avatarUrl?: string;
+  visibility: "private" | "public";
+  traits: string[];
+  speakingStyle?: string;
+  temperament?: string;
+  backstory?: string;
+  behavioralRules?: string[];
+}
+
+export type CharacterUpdateInput = Partial<CharacterInput>;
+
+function toRow(input: CharacterUpdateInput, ownerId?: string): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  if (ownerId) row.owner_id = ownerId;
+  if (input.name !== undefined) row.name = input.name;
+  if (input.avatarUrl !== undefined) row.avatar_url = input.avatarUrl || null;
+  if (input.visibility !== undefined) row.visibility = input.visibility;
+  if (input.traits !== undefined) row.traits = input.traits;
+  if (input.speakingStyle !== undefined) row.speaking_style = input.speakingStyle || null;
+  if (input.temperament !== undefined) row.temperament = input.temperament || null;
+  if (input.backstory !== undefined) row.backstory = input.backstory || null;
+  if (input.behavioralRules !== undefined) row.behavioral_rules = input.behavioralRules;
+  return row;
+}
+
+/**
+ * Only this file talks to Supabase for character data — everything above
+ * it (character.service.ts, and the UI beyond that) goes through these
+ * functions, never the `supabase` client directly. RLS on the `characters`
+ * table is the actual security boundary; this layer doesn't re-implement it.
+ */
+export const characterRepository = {
+  async createCharacter(ownerId: string, input: CharacterInput): Promise<CharacterRow> {
+    const { data, error } = await supabase.from(TABLE).insert(toRow(input, ownerId)).select().single();
+    if (error) throw error;
+    return data as CharacterRow;
+  },
+
+  async getCharacterById(id: string): Promise<CharacterRow | null> {
+    const { data, error } = await supabase.from(TABLE).select().eq("id", id).maybeSingle();
+    if (error) throw error;
+    return (data as CharacterRow | null) ?? null;
+  },
+
+  async getOwnCharacters(ownerId: string): Promise<CharacterRow[]> {
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select()
+      .eq("owner_id", ownerId)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data as CharacterRow[] | null) ?? [];
+  },
+
+  async getPublicCharacters(): Promise<CharacterRow[]> {
+    const { data, error } = await supabase
+      .from(TABLE)
+      .select()
+      .eq("visibility", "public")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data as CharacterRow[] | null) ?? [];
+  },
+
+  async updateCharacter(id: string, input: CharacterUpdateInput): Promise<CharacterRow> {
+    const { data, error } = await supabase.from(TABLE).update(toRow(input)).eq("id", id).select().single();
+    if (error) throw error;
+    return data as CharacterRow;
+  },
+
+  async deleteCharacter(id: string): Promise<void> {
+    const { error } = await supabase.from(TABLE).delete().eq("id", id);
+    if (error) throw error;
+  },
+};

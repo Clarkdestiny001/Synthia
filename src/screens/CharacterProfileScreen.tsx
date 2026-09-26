@@ -57,6 +57,7 @@ export function CharacterProfileScreen({ character, onBack, onStartTalking }: Ch
             name={character.name}
             hue={character.hue}
             motif={character.motif}
+            imageUrl={character.avatarUrl}
             size="hero"
           />
           <div className="flex flex-col items-center gap-1.5">

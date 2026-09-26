@@ -2,10 +2,11 @@ import { Button } from "../components/Button";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { ChevronRightIcon, PlusIcon } from "../components/icons";
 import { GlassPanel } from "../components/GlassPanel";
-import { CONTINUE_TALKING, DISCOVER_CHARACTERS } from "../data/characters";
+import { CONTINUE_TALKING, type CharacterPreview } from "../data/characters";
 import type { RouteKey } from "../navigation/BottomNav";
 
 interface HomeScreenProps {
+  characters: CharacterPreview[];
   onNavigate: (route: RouteKey) => void;
   onOpenCharacter: (characterId: string) => void;
 }
@@ -25,9 +26,9 @@ function SectionHeader({ title, onSeeAll }: { title: string; onSeeAll: () => voi
   );
 }
 
-export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
-  const featured = DISCOVER_CHARACTERS.find((character) => character.featured);
-  const rest = DISCOVER_CHARACTERS.filter((character) => !character.featured);
+export function HomeScreen({ characters, onNavigate, onOpenCharacter }: HomeScreenProps) {
+  const featured = characters.find((character) => character.featured) ?? characters[0];
+  const rest = characters.filter((character) => character.id !== featured?.id);
 
   return (
     <div className="enter-rise mx-auto flex max-w-3xl flex-col gap-8 px-4 py-5 sm:px-8 sm:py-8">
@@ -44,9 +45,7 @@ export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
         <SectionHeader title="Continue talking" onSeeAll={() => onNavigate("conversations")} />
         <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           {CONTINUE_TALKING.map((conversation) => {
-            const character = DISCOVER_CHARACTERS.find(
-              (c) => c.id === conversation.characterId
-            );
+            const character = characters.find((c) => c.id === conversation.characterId);
             if (!character) return null;
             return (
               <button
@@ -60,6 +59,7 @@ export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
                   name={character.name}
                   hue={character.hue}
                   motif={character.motif}
+                  imageUrl={character.avatarUrl}
                   size="lg"
                 />
                 <div className="min-w-0 flex-1">
@@ -92,6 +92,7 @@ export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
                 name={character.name}
                 hue={character.hue}
                 motif={character.motif}
+                imageUrl={character.avatarUrl}
                 size="fill"
               />
               <div className="chrome-surface absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-2.5 py-2">
@@ -124,6 +125,7 @@ export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
               name={featured.name}
               hue={featured.hue}
               motif={featured.motif}
+              imageUrl={featured.avatarUrl}
               size="xl"
               className="self-center sm:self-start"
             />
@@ -132,7 +134,9 @@ export function HomeScreen({ onNavigate, onOpenCharacter }: HomeScreenProps) {
                 Featured
               </p>
               <p className="text-heading text-text-primary">{featured.name}</p>
-              <p className="text-body italic text-text-secondary">&ldquo;{featured.featuredQuote}&rdquo;</p>
+              <p className="text-body italic text-text-secondary">
+                &ldquo;{featured.featuredQuote ?? featured.tagline}&rdquo;
+              </p>
               <Button variant="primary" className="mt-1" onClick={() => onOpenCharacter(featured.id)}>
                 Meet {featured.name}
               </Button>

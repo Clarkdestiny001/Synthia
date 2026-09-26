@@ -87,6 +87,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
             name={character.name}
             hue={character.hue}
             motif={character.motif}
+            imageUrl={character.avatarUrl}
             size="sm"
             className="relative !h-9 !w-9 !rounded-full"
           />
@@ -128,6 +129,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
                         name={character.name}
                         hue={character.hue}
                         motif={character.motif}
+                        imageUrl={character.avatarUrl}
                         size="sm"
                         className="!h-6 !w-6 !rounded-full"
                       />
@@ -158,6 +160,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
                   name={character.name}
                   hue={character.hue}
                   motif={character.motif}
+                  imageUrl={character.avatarUrl}
                   size="sm"
                   className="!h-6 !w-6 !rounded-full"
                 />
