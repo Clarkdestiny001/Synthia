@@ -72,7 +72,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signInWithEmail(email: string): Promise<{ error: string | null }> {
     if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
-    const { error } = await supabase.auth.signInWithOtp({ email });
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: window.location.origin },
+    });
     return { error: error ? mapAuthError(error.message) : null };
   }
 
@@ -88,7 +91,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ): Promise<{ error: string | null; needsConfirmation: boolean }> {
     if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR, needsConfirmation: false };
 
-    const { data, error } = await supabase.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: window.location.origin },
+    });
     if (error) return { error: mapAuthError(error.message), needsConfirmation: false };
 
     // Supabase returns a user but no session when email confirmation is required.
