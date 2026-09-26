@@ -118,6 +118,8 @@ function AppShell() {
     }
 
     if (characterView.chat) {
+      if (authLoading) return <CenteredMessage label="Loading..." />;
+      if (!user) return <SignInScreen onBack={() => backToProfile(activeCharacter.id)} />;
       return <ConversationScreen character={activeCharacter} onBack={() => backToProfile(activeCharacter.id)} />;
     }
 
