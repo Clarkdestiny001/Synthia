@@ -32,8 +32,8 @@ export function BottomNav({ active, onNavigate }: BottomNavProps) {
               key={key}
               type="button"
               onClick={() => onNavigate(key)}
-              className={`flex flex-col items-center gap-0.5 rounded-md px-3 py-1 text-[0.7rem] font-medium transition duration-fast ease-out ${
-                isActive ? "text-accent-strong" : "text-text-tertiary"
+              className={`flex flex-col items-center gap-0.5 rounded-xl px-4 py-1.5 text-[0.7rem] font-medium transition duration-fast ease-out active:scale-95 ${
+                isActive ? "bg-accent/12 text-accent-strong" : "text-text-tertiary"
               }`}
             >
               <Icon className="h-5 w-5" />

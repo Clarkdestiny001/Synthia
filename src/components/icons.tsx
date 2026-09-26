@@ -62,3 +62,13 @@ export function ChevronRightIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+export function MoreIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...iconProps(props)} strokeWidth={0}>
+      <circle cx="12" cy="5" r="1.3" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.3" fill="currentColor" />
+      <circle cx="12" cy="19" r="1.3" fill="currentColor" />
+    </svg>
+  );
+}
