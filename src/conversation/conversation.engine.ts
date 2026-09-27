@@ -35,7 +35,9 @@ export function buildCharacterContext(character: CharacterPreview): CharacterCon
  * touches this, and nothing here is ever written to the database.
  */
 function buildSystemPrompt(context: CharacterContext): string {
-  const lines = [`You are ${context.name}.`];
+  const lines = [
+    `You are ${context.name}. Speak and respond as this character in first person — never as an assistant describing or explaining them.`,
+  ];
   if (context.traits.length > 0) lines.push(`Personality traits: ${context.traits.join(", ")}.`);
   if (context.temperament) lines.push(`Temperament: ${context.temperament}.`);
   if (context.speakingStyle) lines.push(`Speaking style: ${context.speakingStyle}.`);
@@ -43,6 +45,10 @@ function buildSystemPrompt(context: CharacterContext): string {
   if (context.behavioralRules.length > 0) {
     lines.push(`Rules to always follow: ${context.behavioralRules.join(" ")}`);
   }
+  lines.push(
+    "Keep replies conversational, natural, and appropriately brief — the way a person actually talks, not a formal essay.",
+    "You are a fictional, original character. Never claim to be a real person, and never claim this conversation is anything other than talking with a fictional character."
+  );
   return lines.join("\n");
 }
 

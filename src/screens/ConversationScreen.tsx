@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
 import { openConversation, sendMessage } from "../conversation/conversation.engine";
 import type { Message, Session } from "../conversation/conversation.model";
+import { geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -94,9 +95,18 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
     setIsTyping(true);
 
     try {
-      // Mock reply only for now — sendMessage's `provider` param is where a
-      // real LLMProvider plugs in later without this screen changing.
-      const result = await sendMessage({ session, character, content: text, history: historyBeforeSend });
+      // Real intelligence when it's actually configured on the server;
+      // otherwise this falls back to the mock layer inside sendMessage.
+      // Once we've decided to use Gemini, a failure here throws — it never
+      // gets silently replaced with a mock reply.
+      const useGemini = await isGeminiConfigured();
+      const result = await sendMessage({
+        session,
+        character,
+        content: text,
+        history: historyBeforeSend,
+        provider: useGemini ? geminiProvider : undefined,
+      });
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
         result.userMessage,
