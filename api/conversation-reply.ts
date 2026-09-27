@@ -1,5 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
-
 // Vercel Edge Function — runs server-side only. This is the one place in
 // the whole app that reads GEMINI_API_KEY and the one place that talks to
 // Gemini. The browser never sees the key and never calls Gemini directly.
@@ -41,11 +39,13 @@ function json(body: unknown, status = 200): Response {
  * AuthProvider already manages client-side, not a second auth system.
  * Returns the authenticated user's id, or null for anything invalid.
  *
- * auth.persistSession/autoRefreshToken/detectSessionInUrl are explicitly
- * disabled: the default client config assumes a browser (it tries to use
- * localStorage for session persistence), which doesn't exist in the Edge
- * runtime. We only need one stateless getUser(token) call per request, so
- * none of that machinery should run at all.
+ * Deliberately plain fetch, no @supabase/supabase-js here: the SDK's
+ * client assumes a browser (it tries to touch localStorage for session
+ * persistence) and that caused an uncaught crash in this Edge runtime even
+ * with persistence explicitly disabled. GoTrue's REST API is what the SDK
+ * calls internally anyway — hitting it directly removes that whole class
+ * of risk. The Gemini call two functions down uses the same plain-fetch
+ * approach and has never had this problem.
  */
 async function getAuthenticatedUserId(req: Request): Promise<string | null> {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
@@ -60,17 +60,25 @@ async function getAuthenticatedUserId(req: Request): Promise<string | null> {
   const token = match[1];
 
   try {
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        apikey: SUPABASE_ANON_KEY,
+      },
     });
-    const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data.user) return null;
-    return data.user.id;
+
+    if (!response.ok) {
+      console.log("[api/conversation-reply] token verification rejected", { status: response.status });
+      return null;
+    }
+
+    const data = (await response.json()) as { id?: unknown };
+    return typeof data.id === "string" ? data.id : null;
   } catch (error) {
     // Never let an unexpected throw here become an opaque platform 502 —
     // log just enough to debug, expose nothing, and treat it as "not
     // authenticated" rather than crashing the whole function.
-    console.error("[api/conversation-reply] Supabase auth verification threw", error);
+    console.error("[api/conversation-reply] token verification threw", error);
     return null;
   }
 }
