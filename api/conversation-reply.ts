@@ -40,20 +40,39 @@ function json(body: unknown, status = 200): Response {
  * Verifies the caller's Supabase access token — the same session
  * AuthProvider already manages client-side, not a second auth system.
  * Returns the authenticated user's id, or null for anything invalid.
+ *
+ * auth.persistSession/autoRefreshToken/detectSessionInUrl are explicitly
+ * disabled: the default client config assumes a browser (it tries to use
+ * localStorage for session persistence), which doesn't exist in the Edge
+ * runtime. We only need one stateless getUser(token) call per request, so
+ * none of that machinery should run at all.
  */
 async function getAuthenticatedUserId(req: Request): Promise<string | null> {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    console.error("[api/conversation-reply] Supabase URL/anon key missing in this environment");
+    return null;
+  }
 
   const authHeader = req.headers.get("authorization") ?? "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
   const token = match[1];
-  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) return null;
 
-  return data.user.id;
+  try {
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data.user) return null;
+    return data.user.id;
+  } catch (error) {
+    // Never let an unexpected throw here become an opaque platform 502 —
+    // log just enough to debug, expose nothing, and treat it as "not
+    // authenticated" rather than crashing the whole function.
+    console.error("[api/conversation-reply] Supabase auth verification threw", error);
+    return null;
+  }
 }
 
 export default async function handler(req: Request): Promise<Response> {
@@ -72,16 +91,31 @@ export default async function handler(req: Request): Promise<Response> {
     return json({ error: "Method not allowed" }, 405);
   }
 
+  try {
+    return await handlePost(req);
+  } catch (error) {
+    // Last-resort safety net: this is exactly the class of bug that caused
+    // the 502 this file was fixed for (an exception thrown before any
+    // outgoing request was ever made). Anything unexpected now becomes a
+    // controlled, logged 500 instead of an opaque platform-level failure.
+    console.error("[api/conversation-reply] unhandled exception in POST handler", error);
+    return json({ error: "Something went wrong." }, 500);
+  }
+}
+
+async function handlePost(req: Request): Promise<Response> {
   // Auth is checked before anything else in the POST path — before the
   // GEMINI_API_KEY check, before touching the request body, and long
   // before any network call to Gemini. An unauthenticated caller never
   // reaches the code that would spend Gemini quota.
   const userId = await getAuthenticatedUserId(req);
+  console.log("[api/conversation-reply] auth check", { authenticated: Boolean(userId) });
   if (!userId) {
     return json({ error: "Unauthorized" }, 401);
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
+  console.log("[api/conversation-reply] config check", { hasGeminiKey: Boolean(apiKey), model: GEMINI_MODEL });
   if (!apiKey) {
     // Distinct status so the client can tell "not configured" apart from
     // "configured but failed" — only the former is safe to quietly treat
@@ -95,6 +129,12 @@ export default async function handler(req: Request): Promise<Response> {
   } catch {
     return json({ error: "Invalid request." }, 400);
   }
+
+  console.log("[api/conversation-reply] request body shape", {
+    hasSystemPrompt: Boolean(body.systemPrompt),
+    historyLength: Array.isArray(body.history) ? body.history.length : 0,
+    hasUserMessage: Boolean(body.userMessage),
+  });
 
   if (!body.userMessage || typeof body.userMessage !== "string") {
     return json({ error: "Invalid request." }, 400);
@@ -118,6 +158,9 @@ export default async function handler(req: Request): Promise<Response> {
       maxOutputTokens: 300,
     },
   };
+
+  const geminiUrl = new URL(GEMINI_URL);
+  console.log("[api/conversation-reply] calling Gemini", { host: geminiUrl.hostname, path: geminiUrl.pathname });
 
   let geminiResponse: Response;
   try {
