@@ -1,3 +1,12 @@
+// Vercel's Edge runtime exposes process.env at runtime; this is just the
+// minimal type shim so it checks cleanly without adding @types/node as a
+// dependency for one property. Deliberately inlined here rather than a
+// separate api/global.d.ts — Vercel's zero-config convention treats every
+// file directly under /api as its own function route, and a .d.ts file
+// with no handler export risked breaking that build step for the whole
+// directory.
+declare const process: { env: Record<string, string | undefined> };
+
 // Vercel Edge Function — runs server-side only. This is the one place in
 // the whole app that reads GEMINI_API_KEY and the one place that talks to
 // Gemini. The browser never sees the key and never calls Gemini directly.
