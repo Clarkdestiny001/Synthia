@@ -7,6 +7,7 @@ import type { RouteKey } from "../navigation/BottomNav";
 
 interface HomeScreenProps {
   characters: CharacterPreview[];
+  ownCharacters: CharacterPreview[];
   onNavigate: (route: RouteKey) => void;
   onOpenCharacter: (characterId: string) => void;
 }
@@ -26,9 +27,15 @@ function SectionHeader({ title, onSeeAll }: { title: string; onSeeAll: () => voi
   );
 }
 
-export function HomeScreen({ characters, onNavigate, onOpenCharacter }: HomeScreenProps) {
-  const featured = characters.find((character) => character.featured) ?? characters[0];
-  const rest = characters.filter((character) => character.id !== featured?.id);
+export function HomeScreen({ characters, ownCharacters, onNavigate, onOpenCharacter }: HomeScreenProps) {
+  // A character the user owns and made public would otherwise show up in
+  // both "Your characters" and Discover — Discover excludes anything
+  // already covered by the section above it.
+  const ownIds = new Set(ownCharacters.map((character) => character.id));
+  const discoverCharacters = characters.filter((character) => !ownIds.has(character.id));
+
+  const featured = discoverCharacters.find((character) => character.featured) ?? discoverCharacters[0];
+  const rest = discoverCharacters.filter((character) => character.id !== featured?.id);
 
   return (
     <div className="enter-rise mx-auto flex max-w-3xl flex-col gap-8 px-4 py-5 sm:px-8 sm:py-8">
@@ -39,6 +46,40 @@ export function HomeScreen({ characters, onNavigate, onOpenCharacter }: HomeScre
         </p>
         <p className="text-body text-text-secondary">Meet characters built to remember you.</p>
       </div>
+
+      {/* Your characters — created-by-you, first-class, not buried in Discover */}
+      {ownCharacters.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <p className="text-body font-semibold text-text-primary">Your characters</p>
+          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
+            {ownCharacters.map((character) => (
+              <button
+                key={character.id}
+                type="button"
+                onClick={() => onOpenCharacter(character.id)}
+                className="relative aspect-[4/5] w-36 shrink-0 snap-start overflow-hidden rounded-[var(--radius-md)] text-left shadow-[0_4px_20px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.985] sm:w-auto"
+              >
+                <CharacterPortrait
+                  id={character.id}
+                  name={character.name}
+                  hue={character.hue}
+                  motif={character.motif}
+                  imageUrl={character.avatarUrl}
+                  size="fill"
+                />
+                <div className="chrome-surface absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-2.5 py-2">
+                  <p className="truncate text-caption font-semibold text-text-primary">
+                    {character.name}
+                  </p>
+                  <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
+                    {character.visibility === "public" ? "Public" : "Private"}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Continue talking */}
       <section className="flex flex-col gap-3">

@@ -9,7 +9,7 @@ import { PlaceholderScreen } from "./screens/PlaceholderScreen";
 import { CharacterProfileScreen } from "./screens/CharacterProfileScreen";
 import { ConversationScreen } from "./screens/ConversationScreen";
 import { CreateCharacterScreen } from "./screens/CreateCharacterScreen";
-import { listDiscoverCharacters, getCharacter } from "./characters/character.service";
+import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./characters/character.service";
 import type { CharacterPreview } from "./data/characters";
 
 interface CharacterView {
@@ -49,6 +49,10 @@ function AppShell() {
   // Home/Discover data source — real Supabase public characters, or the
   // isolated fallback set (see character.service.ts) when there aren't any yet.
   const [characters, setCharacters] = useState<CharacterPreview[]>([]);
+  // The signed-in user's own characters (private + public) — shown in a
+  // dedicated "Your characters" section so created characters aren't only
+  // reachable via the URL they were redirected to right after creation.
+  const [ownCharacters, setOwnCharacters] = useState<CharacterPreview[]>([]);
   const [charactersLoading, setCharactersLoading] = useState(true);
 
   // The single character behind whichever profile/chat route is active,
@@ -59,10 +63,16 @@ function AppShell() {
 
   const loadCharacters = useCallback(() => {
     setCharactersLoading(true);
-    listDiscoverCharacters()
-      .then(setCharacters)
+    Promise.all([listDiscoverCharacters(), user ? listOwnCharacters(user.id) : Promise.resolve([])])
+      .then(([discover, own]) => {
+        setCharacters(discover);
+        setOwnCharacters(own);
+      })
       .finally(() => setCharactersLoading(false));
-  }, []);
+    // Re-runs on sign-in/sign-out (user.id changes) so "Your characters"
+    // appears/disappears without needing a full reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   useEffect(() => {
     loadCharacters();
@@ -140,7 +150,12 @@ function AppShell() {
           (charactersLoading ? (
             <CenteredMessage label="Loading characters..." />
           ) : (
-            <HomeScreen characters={characters} onNavigate={setRoute} onOpenCharacter={openCharacterProfile} />
+            <HomeScreen
+              characters={characters}
+              ownCharacters={ownCharacters}
+              onNavigate={setRoute}
+              onOpenCharacter={openCharacterProfile}
+            />
           ))}
         {route === "discover" && <PlaceholderScreen title="Discover" />}
         {route === "conversations" && <PlaceholderScreen title="Conversations" />}
