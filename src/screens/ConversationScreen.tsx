@@ -7,6 +7,7 @@ import { getTypingLabel } from "../conversation/mockConversation";
 import { openConversation, sendMessage } from "../conversation/conversation.engine";
 import type { Message, Session } from "../conversation/conversation.model";
 import { geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
+import { geminiMemoryExtractor } from "../memory/geminiMemoryExtractor";
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -106,6 +107,8 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         content: text,
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
+        // Memory extraction only makes sense alongside real intelligence.
+        extractor: useGemini ? geminiMemoryExtractor : undefined,
       });
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
