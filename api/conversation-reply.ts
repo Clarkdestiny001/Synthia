@@ -29,8 +29,28 @@ const MAX_GEMINI_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 300;
 const RETRY_MAX_DELAY_MS = 2000;
 
+// Per-attempt cap so a slow/hanging Gemini call can't eat the whole request.
+// 3 attempts x 8s = 24s of fetch time, worst case — Vercel Edge Functions on
+// this plan are killed at 25s with an unhandled, non-JSON platform error
+// that bypasses every response below. Without this, retries made that
+// *more* likely to happen, not less: this budget is what keeps the total
+// (attempts + backoff) safely under that ceiling instead of racing it.
+const GEMINI_ATTEMPT_TIMEOUT_MS = 6000;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Aborts the request if it hasn't responded within `timeoutMs`, so a slow
+ *  Gemini attempt fails fast into the retry logic instead of stalling. */
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Full jitter: a random delay up to the exponential cap for this attempt
@@ -68,16 +88,25 @@ async function callGeminiWithRetry(apiKey: string, requestBody: unknown): Promis
 
     let response: Response;
     try {
-      response = await fetch(GEMINI_URL, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-goog-api-key": apiKey,
+      response = await fetchWithTimeout(
+        GEMINI_URL,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify(requestBody),
         },
-        body: JSON.stringify(requestBody),
-      });
+        GEMINI_ATTEMPT_TIMEOUT_MS
+      );
     } catch (error) {
-      console.error("[api/conversation-reply] network error calling Gemini", { attempt: attempt + 1 }, error);
+      const timedOut = error instanceof Error && error.name === "AbortError";
+      console.error(
+        timedOut ? "[api/conversation-reply] Gemini attempt timed out" : "[api/conversation-reply] network error calling Gemini",
+        { attempt: attempt + 1, timeoutMs: GEMINI_ATTEMPT_TIMEOUT_MS },
+        timedOut ? undefined : error
+      );
       lastFailure = { ok: false, kind: "network" };
       continue; // always retried, subject to the same attempt cap
     }
