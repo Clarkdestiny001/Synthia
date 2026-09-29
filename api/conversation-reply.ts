@@ -17,6 +17,96 @@ export const config = { runtime: "edge" };
 const GEMINI_MODEL = "gemini-3.8-flash";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
+// Bounded retry policy for transient Gemini failures only. 408/429/5xx are
+// the standard "safe to retry" set — a busy/overloaded model, a rate limit,
+// or a momentary outage, not a request that will fail the same way forever.
+// Anything else (400/401/402/403/404/...) fails immediately: retrying a bad
+// request or an exhausted-credits response just burns time for the same
+// outcome. 3 total attempts (1 + 2 retries) keeps worst-case added latency
+// bounded for an interactive chat rather than compounding indefinitely.
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+const MAX_GEMINI_ATTEMPTS = 3;
+const RETRY_BASE_DELAY_MS = 300;
+const RETRY_MAX_DELAY_MS = 2000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Full jitter: a random delay up to the exponential cap for this attempt
+ *  number, so concurrent requests retrying at once don't all land on Gemini
+ *  in the same instant. */
+function backoffDelayMs(attempt: number): number {
+  const cap = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** attempt);
+  return Math.random() * cap;
+}
+
+type GeminiResult =
+  | { ok: true; text: string }
+  | { ok: false; kind: "network" }
+  | { ok: false; kind: "http_error"; status: number; detail: string }
+  | { ok: false; kind: "invalid_json"; status: number }
+  | { ok: false; kind: "no_text"; status: number };
+
+/**
+ * Calls Gemini, retrying only on the transient statuses above (or a network-
+ * level failure, treated the same way — a connection blip is exactly the
+ * kind of thing this policy exists for). A non-retryable status, or running
+ * out of attempts, returns immediately with the last outcome. The response
+ * body is read at most once per attempt either way, so nothing downstream
+ * needs to touch the raw Response again.
+ */
+async function callGeminiWithRetry(apiKey: string, requestBody: unknown): Promise<GeminiResult> {
+  let lastFailure: GeminiResult = { ok: false, kind: "network" };
+
+  for (let attempt = 0; attempt < MAX_GEMINI_ATTEMPTS; attempt++) {
+    if (attempt > 0) {
+      const delay = backoffDelayMs(attempt - 1);
+      console.log("[api/conversation-reply] retrying Gemini call", { attempt: attempt + 1, delayMs: Math.round(delay) });
+      await sleep(delay);
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(GEMINI_URL, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify(requestBody),
+      });
+    } catch (error) {
+      console.error("[api/conversation-reply] network error calling Gemini", { attempt: attempt + 1 }, error);
+      lastFailure = { ok: false, kind: "network" };
+      continue; // always retried, subject to the same attempt cap
+    }
+
+    if (response.ok) {
+      let data: unknown;
+      try {
+        data = await response.json();
+      } catch {
+        return { ok: false, kind: "invalid_json", status: response.status };
+      }
+      const text = extractText(data);
+      return text ? { ok: true, text } : { ok: false, kind: "no_text", status: response.status };
+    }
+
+    const detail = await response.text().catch(() => "");
+
+    if (!RETRYABLE_STATUSES.has(response.status)) {
+      console.error("[api/conversation-reply] Gemini responded with a non-retryable error", response.status, detail);
+      return { ok: false, kind: "http_error", status: response.status, detail };
+    }
+
+    console.error("[api/conversation-reply] Gemini responded with a transient error", response.status, detail.slice(0, 300));
+    lastFailure = { ok: false, kind: "http_error", status: response.status, detail };
+  }
+
+  return lastFailure;
+}
+
 // Same Supabase project the client already talks to. The anon key is
 // public by design (it's already in the client bundle) — verifying a
 // user's token with it needs no service-role key at all. Vercel exposes
@@ -179,44 +269,24 @@ async function handlePost(req: Request): Promise<Response> {
   const geminiUrl = new URL(GEMINI_URL);
   console.log("[api/conversation-reply] calling Gemini", { host: geminiUrl.hostname, path: geminiUrl.pathname });
 
-  let geminiResponse: Response;
-  try {
-    geminiResponse = await fetch(GEMINI_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(geminiRequestBody),
-    });
-  } catch (error) {
-    console.error("[api/conversation-reply] network error calling Gemini", error);
-    return json({ error: "Couldn't reach the character brain right now." }, 502);
-  }
+  const result = await callGeminiWithRetry(apiKey, geminiRequestBody);
 
-  if (!geminiResponse.ok) {
-    // Log the detail server-side for debugging; never forward Gemini's own
-    // error body to the browser.
-    const detail = await geminiResponse.text().catch(() => "");
-    console.error("[api/conversation-reply] Gemini responded with an error", geminiResponse.status, detail);
+  if (!result.ok) {
+    // Same response format as before in every case: a generic message,
+    // Gemini's own error text never forwarded to the browser.
+    if (result.kind === "network") {
+      return json({ error: "Couldn't reach the character brain right now." }, 502);
+    }
+    if (result.kind === "invalid_json") {
+      return json({ error: "Received an unreadable response." }, 502);
+    }
+    if (result.kind === "no_text") {
+      return json({ error: "The character didn't say anything back." }, 502);
+    }
     return json({ error: "The character couldn't respond right now." }, 502);
   }
 
-  let data: unknown;
-  try {
-    data = await geminiResponse.json();
-  } catch {
-    console.error("[api/conversation-reply] Gemini response was not valid JSON");
-    return json({ error: "Received an unreadable response." }, 502);
-  }
-
-  const text = extractText(data);
-  if (!text) {
-    console.error("[api/conversation-reply] Gemini response had no usable text", JSON.stringify(data));
-    return json({ error: "The character didn't say anything back." }, 502);
-  }
-
-  return json({ text });
+  return json({ text: result.text });
 }
 
 function extractText(data: unknown): string | null {
