@@ -75,8 +75,9 @@ function AppShell() {
   }, [user?.id]);
 
   useEffect(() => {
+    if (authLoading) return; // user isn't known yet — avoid a premature fetch that undercounts "your characters"
     loadCharacters();
-  }, [loadCharacters]);
+  }, [authLoading, loadCharacters]);
 
   useEffect(() => {
     function handlePopState() {
