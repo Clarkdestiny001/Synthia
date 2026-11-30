@@ -1,8 +1,8 @@
 import { Button } from "../components/Button";
 import { CharacterPortrait } from "../components/CharacterPortrait";
-import { ChevronRightIcon, PlusIcon } from "../components/icons";
+import { PlusIcon } from "../components/icons";
 import { GlassPanel } from "../components/GlassPanel";
-import { CONTINUE_TALKING, type CharacterPreview } from "../data/characters";
+import type { CharacterPreview } from "../data/characters";
 import type { RouteKey } from "../navigation/BottomNav";
 
 interface HomeScreenProps {
@@ -81,43 +81,15 @@ export function HomeScreen({ characters, ownCharacters, onNavigate, onOpenCharac
         </section>
       )}
 
-      {/* Continue talking */}
-      <section className="flex flex-col gap-3">
-        <SectionHeader title="Continue talking" onSeeAll={() => onNavigate("conversations")} />
-        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-          {CONTINUE_TALKING.map((conversation) => {
-            const character = characters.find((c) => c.id === conversation.characterId);
-            if (!character) return null;
-            return (
-              <button
-                key={character.id}
-                type="button"
-                onClick={() => onOpenCharacter(character.id)}
-                className="glass-1 flex w-72 shrink-0 snap-start items-center gap-3 p-3 text-left transition duration-fast ease-out active:scale-[0.985]"
-              >
-                <CharacterPortrait
-                  id={character.id}
-                  name={character.name}
-                  hue={character.hue}
-                  motif={character.motif}
-                  imageUrl={character.avatarUrl}
-                  size="lg"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-caption font-semibold text-text-primary">{character.name}</p>
-                  <p className="truncate text-[0.75rem] text-text-tertiary">
-                    {conversation.lastMessage}
-                  </p>
-                  <p className="text-[0.7rem] text-text-tertiary">{conversation.lastActive}</p>
-                </div>
-                <ChevronRightIcon className="h-4 w-4 shrink-0 text-text-tertiary" />
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {/* Empty state: nobody has made a character yet */}
+      {ownCharacters.length === 0 && discoverCharacters.length === 0 && (
+        <p className="text-body text-text-secondary">
+          No characters yet. Create the first one below and start talking to them.
+        </p>
+      )}
 
       {/* Discover — portrait-dominant teaser cards, not database rows */}
+      {rest.length > 0 && (
       <section className="flex flex-col gap-3">
         <SectionHeader title="Discover characters" onSeeAll={() => onNavigate("discover")} />
         <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
@@ -148,6 +120,7 @@ export function HomeScreen({ characters, ownCharacters, onNavigate, onOpenCharac
           ))}
         </div>
       </section>
+      )}
 
       {/* Featured character — the one deliberate elevated moment on the screen */}
       {featured && (

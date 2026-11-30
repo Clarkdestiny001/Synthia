@@ -6,8 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
 import { openConversation, sendMessage } from "../conversation/conversation.engine";
 import type { Message, Session } from "../conversation/conversation.model";
-import { geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
-import { geminiMemoryExtractor } from "../memory/geminiMemoryExtractor";
+import { geminiProvider, isGeminiConfigured, ProviderError } from "../providers/geminiProvider";
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -107,18 +106,16 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         content: text,
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
-        // Memory extraction only makes sense alongside real intelligence.
-        extractor: useGemini ? geminiMemoryExtractor : undefined,
       });
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
         result.userMessage,
         result.characterMessage,
       ]);
-    } catch {
+    } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
-      setSendError("Couldn't send that message. Try again.");
+      setSendError(error instanceof ProviderError ? error.message : "Couldn't send that message. Try again.");
     } finally {
       setIsTyping(false);
     }

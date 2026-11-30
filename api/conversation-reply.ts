@@ -199,6 +199,14 @@ async function handlePost(req: Request): Promise<Response> {
     // error body to the browser.
     const detail = await geminiResponse.text().catch(() => "");
     console.error("[api/conversation-reply] Gemini responded with an error", geminiResponse.status, detail);
+    // 402/403: the API key's Google project has a billing or access problem.
+    // 429: free-tier rate limit hit. Distinct codes let the app say so.
+    if (geminiResponse.status === 402 || geminiResponse.status === 403) {
+      return json({ error: "ai_unavailable" }, 503);
+    }
+    if (geminiResponse.status === 429) {
+      return json({ error: "ai_busy" }, 429);
+    }
     return json({ error: "The character couldn't respond right now." }, 502);
   }
 

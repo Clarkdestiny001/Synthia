@@ -4,7 +4,6 @@ import {
   type CharacterInput,
   type CharacterUpdateInput,
 } from "./character.repository";
-import { FALLBACK_CHARACTERS } from "./character.fallback";
 import { isSupabaseConfigured } from "../lib/supabase";
 import type { CharacterPreview } from "../data/characters";
 
@@ -51,16 +50,11 @@ function toPreview(row: CharacterRow): CharacterPreview {
   };
 }
 
-/**
- * Home/Discover data source. Real public characters first; the isolated
- * fallback set only fills in when there aren't any yet, so the UI never
- * goes empty during early development.
- */
+/** Home/Discover data source: real public characters only. */
 export async function listDiscoverCharacters(): Promise < CharacterPreview[] > {
-  if (!isSupabaseConfigured) return FALLBACK_CHARACTERS;
+  if (!isSupabaseConfigured) return [];
   
   const rows = await characterRepository.getPublicCharacters();
-  if (rows.length === 0) return FALLBACK_CHARACTERS;
   return rows.map(toPreview);
 }
 
@@ -71,18 +65,18 @@ export async function listOwnCharacters(ownerId: string): Promise < CharacterPre
   return rows.map(toPreview);
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Single character lookup for the profile and conversation screens. Checks
- * Supabase first, then the fallback set — so opening /characters/aria still
- * works even before any real data exists.
+ * Single character lookup for the profile and conversation screens.
+ * Character ids are UUIDs, so anything else (an old or mistyped link) is
+ * "not found" right away instead of sending a bad query to the database.
  */
 export async function getCharacter(id: string): Promise < CharacterPreview | null > {
-  const fallbackMatch = FALLBACK_CHARACTERS.find((character) => character.id === id);
-  if (!isSupabaseConfigured) return fallbackMatch ?? null;
+  if (!isSupabaseConfigured || !UUID_PATTERN.test(id)) return null;
   
   const row = await characterRepository.getCharacterById(id);
-  if (row) return toPreview(row);
-  return fallbackMatch ?? null;
+  return row ? toPreview(row) : null;
 }
 
 export async function createCharacter(ownerId: string, input: CharacterInput): Promise < CharacterPreview > {
