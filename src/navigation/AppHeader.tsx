@@ -1,4 +1,4 @@
-import { AetherMark } from "../components/AetherMark";
+import { SynthiaMark } from "../components/SynthiaMark";
 import { MoreIcon, UserIcon } from "../components/icons";
 
 export function AppHeader() {
@@ -6,9 +6,9 @@ export function AppHeader() {
     <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-3 sm:px-8">
       <div className="mx-auto flex max-w-3xl items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <AetherMark className="h-5 w-5" />
+          <SynthiaMark className="h-5 w-5" />
           <span className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">
-            Aether
+            Synthia
           </span>
         </div>
         <div className="flex items-center gap-1">
