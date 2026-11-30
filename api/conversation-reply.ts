@@ -15,7 +15,11 @@ export const config = { runtime: "edge" };
 const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
 // If Groq says an account has no access to a model (404 model_not_found), the
 // next one in this list is tried, so one missing model never breaks the chat.
-const GROQ_FALLBACK_MODELS = ["llama-3.1-8b-instant", "openai/gpt-oss-20b"];
+const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-120b", "llama-3.1-8b-instant", "openai/gpt-oss-20b"];
+
+// Remembers which model last worked for this account, so later messages go
+// straight to it instead of retrying models that returned "not available".
+let lastWorkingGroqModel: string | null = null;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 const GEMINI_MODEL = "gemini-3.5-flash";
@@ -182,7 +186,10 @@ async function callGroq(
   userMessage: string
 ): Promise<UpstreamResult> {
   const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
-  const candidates = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
+  const ordered = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
+  const candidates = lastWorkingGroqModel
+    ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
+    : ordered;
 
   const messages = [
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
@@ -196,7 +203,11 @@ async function callGroq(
   let lastResult: UpstreamResult | null = null;
   for (const model of candidates) {
     const outcome = await callGroqModel(model, messages);
-    if (outcome !== "model_unavailable") return outcome;
+    if (outcome !== "model_unavailable") {
+      if (outcome.ok) lastWorkingGroqModel = model;
+      return outcome;
+    }
+    if (model === lastWorkingGroqModel) lastWorkingGroqModel = null;
     console.log("[api/conversation-reply] Groq model not available for this account, trying next", { model });
     lastResult = {
       ok: false,
