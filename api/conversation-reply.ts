@@ -1,27 +1,25 @@
-// Vercel's Edge runtime exposes process.env at runtime; this is just the
-// minimal type shim so it checks cleanly without adding @types/node as a
-// dependency for one property. Deliberately inlined here rather than a
-// separate api/global.d.ts — Vercel's zero-config convention treats every
-// file directly under /api as its own function route, and a .d.ts file
-// with no handler export risked breaking that build step for the whole
-// directory.
+// Minimal type shim so this checks cleanly without adding @types/node as a
+// dependency. Kept inline (not a separate .d.ts) because Vercel treats every
+// file directly under /api as its own function route.
 declare const process: { env: Record<string, string | undefined> };
 
-// Vercel Edge Function — runs server-side only. This is the one place in
-// the whole app that reads GEMINI_API_KEY and the one place that talks to
-// Gemini. The browser never sees the key and never calls Gemini directly.
+// Server-side only. This is the one place in the app that reads AI provider
+// keys and the one place that talks to an AI provider. The browser never sees
+// a key and never calls a provider directly.
 export const config = { runtime: "edge" };
 
-// Single source of truth for which model this app uses — nowhere else in
-// the codebase names a Gemini model.
+// Which provider answers is decided by which key exists in the environment:
+//   GROQ_API_KEY   -> Groq (Llama by default). Preferred when present.
+//   GEMINI_API_KEY -> Google Gemini. Used only if there is no Groq key.
+// GROQ_MODEL (optional) overrides the Groq model without a code change.
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+
 const GEMINI_MODEL = "gemini-3.5-flash";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
-// Same Supabase project the client already talks to. The anon key is
-// public by design (it's already in the client bundle) — verifying a
-// user's token with it needs no service-role key at all. Vercel exposes
-// every configured env var to serverless functions regardless of the
-// VITE_ prefix, so no separate server-only copies need to be added.
+// Same Supabase project the client already talks to. The anon key is public
+// by design, so verifying a user's token with it needs no service-role key.
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY;
 
@@ -36,6 +34,10 @@ interface ReplyRequestBody {
   userMessage?: string;
 }
 
+type Provider = "groq" | "gemini";
+
+type UpstreamResult = { ok: true; text: string } | { ok: false; response: Response };
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -43,18 +45,16 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+function pickProvider(): Provider | null {
+  if (process.env.GROQ_API_KEY) return "groq";
+  if (process.env.GEMINI_API_KEY) return "gemini";
+  return null;
+}
+
 /**
- * Verifies the caller's Supabase access token — the same session
- * AuthProvider already manages client-side, not a second auth system.
- * Returns the authenticated user's id, or null for anything invalid.
- *
- * Deliberately plain fetch, no @supabase/supabase-js here: the SDK's
- * client assumes a browser (it tries to touch localStorage for session
- * persistence) and that caused an uncaught crash in this Edge runtime even
- * with persistence explicitly disabled. GoTrue's REST API is what the SDK
- * calls internally anyway — hitting it directly removes that whole class
- * of risk. The Gemini call two functions down uses the same plain-fetch
- * approach and has never had this problem.
+ * Verifies the caller's Supabase access token (the same session AuthProvider
+ * manages client-side). Returns the user's id, or null for anything invalid.
+ * Plain fetch on purpose: the Supabase SDK assumes a browser.
  */
 async function getAuthenticatedUserId(req: Request): Promise<string | null> {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
@@ -66,12 +66,10 @@ async function getAuthenticatedUserId(req: Request): Promise<string | null> {
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
-  const token = match[1];
-
   try {
     const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
       headers: {
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${match[1]}`,
         apikey: SUPABASE_ANON_KEY,
       },
     });
@@ -84,24 +82,16 @@ async function getAuthenticatedUserId(req: Request): Promise<string | null> {
     const data = (await response.json()) as { id?: unknown };
     return typeof data.id === "string" ? data.id : null;
   } catch (error) {
-    // Never let an unexpected throw here become an opaque platform 502 —
-    // log just enough to debug, expose nothing, and treat it as "not
-    // authenticated" rather than crashing the whole function.
     console.error("[api/conversation-reply] token verification threw", error);
     return null;
   }
 }
 
 export default async function handler(req: Request): Promise<Response> {
-  // Cheap, side-effect-free capability check — lets the client know
-  // whether the real provider is configured at all, without spending a
-  // Gemini call or touching a conversation. Used to fall back to the mock
-  // layer only when Gemini genuinely isn't set up yet (e.g. GEMINI_API_KEY
-  // hasn't been added to this Vercel project's environment variables).
-  // Deliberately unauthenticated and deliberately reveals nothing beyond
-  // a boolean — no key, no error detail, no way to tell *why* it's false.
+  // Cheap capability check: tells the client whether any AI provider is set
+  // up, without spending a call. Unauthenticated, reveals only a boolean.
   if (req.method === "GET") {
-    return json({ configured: Boolean(process.env.GEMINI_API_KEY) });
+    return json({ configured: pickProvider() !== null });
   }
 
   if (req.method !== "POST") {
@@ -111,32 +101,22 @@ export default async function handler(req: Request): Promise<Response> {
   try {
     return await handlePost(req);
   } catch (error) {
-    // Last-resort safety net: this is exactly the class of bug that caused
-    // the 502 this file was fixed for (an exception thrown before any
-    // outgoing request was ever made). Anything unexpected now becomes a
-    // controlled, logged 500 instead of an opaque platform-level failure.
     console.error("[api/conversation-reply] unhandled exception in POST handler", error);
     return json({ error: "Something went wrong." }, 500);
   }
 }
 
 async function handlePost(req: Request): Promise<Response> {
-  // Auth is checked before anything else in the POST path — before the
-  // GEMINI_API_KEY check, before touching the request body, and long
-  // before any network call to Gemini. An unauthenticated caller never
-  // reaches the code that would spend Gemini quota.
+  // Auth first, before anything that could spend AI quota.
   const userId = await getAuthenticatedUserId(req);
   console.log("[api/conversation-reply] auth check", { authenticated: Boolean(userId) });
   if (!userId) {
     return json({ error: "Unauthorized" }, 401);
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  console.log("[api/conversation-reply] config check", { hasGeminiKey: Boolean(apiKey), model: GEMINI_MODEL });
-  if (!apiKey) {
-    // Distinct status so the client can tell "not configured" apart from
-    // "configured but failed" — only the former is safe to quietly treat
-    // as "fall back to mock."
+  const provider = pickProvider();
+  console.log("[api/conversation-reply] config check", { provider });
+  if (!provider) {
     return json({ error: "not_configured" }, 503);
   }
 
@@ -147,87 +127,183 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "Invalid request." }, 400);
   }
 
-  console.log("[api/conversation-reply] request body shape", {
-    hasSystemPrompt: Boolean(body.systemPrompt),
-    historyLength: Array.isArray(body.history) ? body.history.length : 0,
-    hasUserMessage: Boolean(body.userMessage),
-  });
-
   if (!body.userMessage || typeof body.userMessage !== "string") {
     return json({ error: "Invalid request." }, 400);
   }
 
   const history = Array.isArray(body.history) ? body.history : [];
+  console.log("[api/conversation-reply] request body shape", {
+    hasSystemPrompt: Boolean(body.systemPrompt),
+    historyLength: history.length,
+  });
+
+  const result =
+    provider === "groq"
+      ? await callGroq(body.systemPrompt, history, body.userMessage)
+      : await callGemini(body.systemPrompt, history, body.userMessage);
+
+  if (!result.ok) return result.response;
+  return json({ text: result.text });
+}
+
+/** Turns an upstream failure status into a code the app can explain. */
+function upstreamFailure(provider: string, status: number, detail: string): UpstreamResult {
+  // Log the detail server-side; never forward the provider's own error body.
+  console.error(`[api/conversation-reply] ${provider} responded with an error`, status, detail);
+  // 401/402/403: bad key, billing, or access problem. 429: rate limit.
+  if (status === 401 || status === 402 || status === 403) {
+    return { ok: false, response: json({ error: "ai_unavailable" }, 503) };
+  }
+  if (status === 429) {
+    return { ok: false, response: json({ error: "ai_busy" }, 429) };
+  }
+  return { ok: false, response: json({ error: "The character couldn't respond right now." }, 502) };
+}
+
+function networkFailure(provider: string, error: unknown): UpstreamResult {
+  console.error(`[api/conversation-reply] network error calling ${provider}`, error);
+  return { ok: false, response: json({ error: "Couldn't reach the character brain right now." }, 502) };
+}
+
+function emptyFailure(provider: string, data: unknown): UpstreamResult {
+  console.error(`[api/conversation-reply] ${provider} response had no usable text`, JSON.stringify(data));
+  return { ok: false, response: json({ error: "The character didn't say anything back." }, 502) };
+}
+
+// ---------------------------------------------------------------------------
+// Groq (OpenAI-compatible chat completions)
+// ---------------------------------------------------------------------------
+async function callGroq(
+  systemPrompt: string | undefined,
+  history: HistoryTurn[],
+  userMessage: string
+): Promise<UpstreamResult> {
+  const apiKey = process.env.GROQ_API_KEY as string;
+  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+
+  const messages = [
+    ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
+    ...history.map((turn) => ({
+      role: turn.role === "assistant" ? "assistant" : "user",
+      content: turn.content,
+    })),
+    { role: "user", content: userMessage },
+  ];
+
+  // Reasoning-style models (e.g. Qwen) spend part of the budget "thinking",
+  // so they get a bigger cap than a plain chat model like Llama.
+  const maxTokens = model.toLowerCase().includes("qwen") ? 1500 : 300;
+
+  console.log("[api/conversation-reply] calling Groq", { model });
+
+  let response: Response;
+  try {
+    response = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.9,
+        max_completion_tokens: maxTokens,
+      }),
+    });
+  } catch (error) {
+    return networkFailure("Groq", error);
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    return upstreamFailure("Groq", response.status, detail);
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    return emptyFailure("Groq", null);
+  }
+
+  const text = extractGroqText(data);
+  return text ? { ok: true, text } : emptyFailure("Groq", data);
+}
+
+function extractGroqText(data: unknown): string | null {
+  if (typeof data !== "object" || data === null) return null;
+  const choices = (data as { choices?: unknown }).choices;
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+
+  const content = (choices[0] as { message?: { content?: unknown } })?.message?.content;
+  if (typeof content !== "string") return null;
+
+  // Some models wrap their reasoning in <think>...</think>; users never see it.
+  const cleaned = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+// ---------------------------------------------------------------------------
+// Gemini (kept as an option; used only when there is no Groq key)
+// ---------------------------------------------------------------------------
+async function callGemini(
+  systemPrompt: string | undefined,
+  history: HistoryTurn[],
+  userMessage: string
+): Promise<UpstreamResult> {
+  const apiKey = process.env.GEMINI_API_KEY as string;
 
   const contents = [
     ...history.map((turn) => ({
       role: turn.role === "assistant" ? "model" : "user",
       parts: [{ text: turn.content }],
     })),
-    { role: "user", parts: [{ text: body.userMessage }] },
+    { role: "user", parts: [{ text: userMessage }] },
   ];
 
-  const geminiRequestBody = {
+  const requestBody = {
     contents,
-    ...(body.systemPrompt ? { systemInstruction: { parts: [{ text: body.systemPrompt }] } } : {}),
+    ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
     generationConfig: {
       temperature: 0.9,
       maxOutputTokens: 300,
     },
   };
 
-  const geminiUrl = new URL(GEMINI_URL);
-  console.log("[api/conversation-reply] calling Gemini", { host: geminiUrl.hostname, path: geminiUrl.pathname });
+  console.log("[api/conversation-reply] calling Gemini", { model: GEMINI_MODEL });
 
-  let geminiResponse: Response;
+  let response: Response;
   try {
-    geminiResponse = await fetch(GEMINI_URL, {
+    response = await fetch(GEMINI_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "x-goog-api-key": apiKey,
       },
-      body: JSON.stringify(geminiRequestBody),
+      body: JSON.stringify(requestBody),
     });
   } catch (error) {
-    console.error("[api/conversation-reply] network error calling Gemini", error);
-    return json({ error: "Couldn't reach the character brain right now." }, 502);
+    return networkFailure("Gemini", error);
   }
 
-  if (!geminiResponse.ok) {
-    // Log the detail server-side for debugging; never forward Gemini's own
-    // error body to the browser.
-    const detail = await geminiResponse.text().catch(() => "");
-    console.error("[api/conversation-reply] Gemini responded with an error", geminiResponse.status, detail);
-    // 402/403: the API key's Google project has a billing or access problem.
-    // 429: free-tier rate limit hit. Distinct codes let the app say so.
-    if (geminiResponse.status === 402 || geminiResponse.status === 403) {
-      return json({ error: "ai_unavailable" }, 503);
-    }
-    if (geminiResponse.status === 429) {
-      return json({ error: "ai_busy" }, 429);
-    }
-    return json({ error: "The character couldn't respond right now." }, 502);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    return upstreamFailure("Gemini", response.status, detail);
   }
 
   let data: unknown;
   try {
-    data = await geminiResponse.json();
+    data = await response.json();
   } catch {
-    console.error("[api/conversation-reply] Gemini response was not valid JSON");
-    return json({ error: "Received an unreadable response." }, 502);
+    return emptyFailure("Gemini", null);
   }
 
-  const text = extractText(data);
-  if (!text) {
-    console.error("[api/conversation-reply] Gemini response had no usable text", JSON.stringify(data));
-    return json({ error: "The character didn't say anything back." }, 502);
-  }
-
-  return json({ text });
+  const text = extractGeminiText(data);
+  return text ? { ok: true, text } : emptyFailure("Gemini", data);
 }
 
-function extractText(data: unknown): string | null {
+function extractGeminiText(data: unknown): string | null {
   if (typeof data !== "object" || data === null) return null;
   const candidates = (data as { candidates?: unknown }).candidates;
   if (!Array.isArray(candidates) || candidates.length === 0) return null;
