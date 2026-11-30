@@ -7,6 +7,32 @@ import { getTypingLabel } from "../conversation/mockConversation";
 import { openConversation, sendMessage } from "../conversation/conversation.engine";
 import type { Message, Session } from "../conversation/conversation.model";
 import { geminiProvider, isGeminiConfigured, ProviderError } from "../providers/geminiProvider";
+import { isSpeechSupported, speakText, stopSpeaking, unlockSpeech } from "../voice/speech";
+
+function SpeakerIcon({ className, muted }: { className?: string; muted?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
+      {muted ? (
+        <path d="M16 9.5l5 5M21 9.5l-5 5" />
+      ) : (
+        <>
+          <path d="M15.5 9a4 4 0 010 6" />
+          <path d="M18 6.5a7.5 7.5 0 010 11" />
+        </>
+      )}
+    </svg>
+  );
+}
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -31,7 +57,50 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
   const [isTyping, setIsTyping] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
+  // Read replies out loud. On by default; the choice is remembered on this device.
+  const [autoRead, setAutoRead] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("synthia:autoRead") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Stop talking when leaving the chat.
+  useEffect(() => () => stopSpeaking(), []);
+
+  function speakMessage(messageId: string, content: string) {
+    setSpeakingId(messageId);
+    speakText(content, () => setSpeakingId((current) => (current === messageId ? null : current)));
+  }
+
+  function toggleAutoRead() {
+    const next = !autoRead;
+    setAutoRead(next);
+    try {
+      window.localStorage.setItem("synthia:autoRead", next ? "1" : "0");
+    } catch {
+      // Remembering the choice is optional.
+    }
+    if (next) {
+      unlockSpeech();
+    } else {
+      stopSpeaking();
+      setSpeakingId(null);
+    }
+  }
+
+  function toggleSpeak(message: Message) {
+    if (speakingId === message.id) {
+      stopSpeaking();
+      setSpeakingId(null);
+      return;
+    }
+    speakMessage(message.id, message.content);
+  }
 
   useEffect(() => {
     if (!user) {
@@ -86,6 +155,9 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
     const historyBeforeSend = messages;
     const optimisticId = `pending-${Date.now()}`;
 
+    // Pressing Send is the tap that lets the phone speak the reply later.
+    if (autoRead) unlockSpeech();
+
     setSendError(null);
     setMessages((prev) => [
       ...prev,
@@ -112,6 +184,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         result.userMessage,
         result.characterMessage,
       ]);
+      if (autoRead) speakMessage(result.characterMessage.id, result.characterMessage.content);
     } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
@@ -161,6 +234,19 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
             {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
           </p>
         </div>
+        {isSpeechSupported && (
+          <button
+            type="button"
+            onClick={toggleAutoRead}
+            aria-label={autoRead ? "Turn off voice replies" : "Turn on voice replies"}
+            aria-pressed={autoRead}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-95 ${
+              autoRead ? "bg-accent/15 text-accent-strong" : "text-text-tertiary hover:text-text-primary"
+            }`}
+          >
+            <SpeakerIcon className="h-4 w-4" muted={!autoRead} />
+          </button>
+        )}
         <button
           type="button"
           aria-label="More"
@@ -236,6 +322,18 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
                     <p className="max-w-[80%] rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
                       {message.content}
                     </p>
+                  )}
+                  {isCharacter && isSpeechSupported && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSpeak(message)}
+                      aria-label={speakingId === message.id ? "Stop reading" : "Read this out loud"}
+                      className={`mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-95 ${
+                        speakingId === message.id ? "text-accent-strong" : "text-text-tertiary hover:text-text-primary"
+                      }`}
+                    >
+                      <SpeakerIcon className="h-3.5 w-3.5" />
+                    </button>
                   )}
                 </div>
               );
