@@ -13,6 +13,9 @@ export const config = { runtime: "edge" };
 //   GEMINI_API_KEY -> Google Gemini. Used only if there is no Groq key.
 // GROQ_MODEL (optional) overrides the Groq model without a code change.
 const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+// If Groq says an account has no access to a model (404 model_not_found), the
+// next one in this list is tried, so one missing model never breaks the chat.
+const GROQ_FALLBACK_MODELS = ["llama-3.1-8b-instant", "openai/gpt-oss-20b"];
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 const GEMINI_MODEL = "gemini-3.5-flash";
@@ -178,8 +181,8 @@ async function callGroq(
   history: HistoryTurn[],
   userMessage: string
 ): Promise<UpstreamResult> {
-  const apiKey = process.env.GROQ_API_KEY as string;
-  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+  const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+  const candidates = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
 
   const messages = [
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
@@ -190,9 +193,29 @@ async function callGroq(
     { role: "user", content: userMessage },
   ];
 
-  // Reasoning-style models (e.g. Qwen) spend part of the budget "thinking",
-  // so they get a bigger cap than a plain chat model like Llama.
-  const maxTokens = model.toLowerCase().includes("qwen") ? 1500 : 300;
+  let lastResult: UpstreamResult | null = null;
+  for (const model of candidates) {
+    const outcome = await callGroqModel(model, messages);
+    if (outcome !== "model_unavailable") return outcome;
+    console.log("[api/conversation-reply] Groq model not available for this account, trying next", { model });
+    lastResult = {
+      ok: false,
+      response: json({ error: "The character couldn't respond right now." }, 502),
+    };
+  }
+  return lastResult as UpstreamResult;
+}
+
+async function callGroqModel(
+  model: string,
+  messages: { role: string; content: string }[]
+): Promise<UpstreamResult | "model_unavailable"> {
+  const apiKey = process.env.GROQ_API_KEY as string;
+
+  // Reasoning-style models (Qwen, gpt-oss) spend part of the budget
+  // "thinking", so they get a bigger cap than a plain chat model like Llama.
+  const lower = model.toLowerCase();
+  const maxTokens = lower.includes("qwen") || lower.includes("gpt-oss") ? 1500 : 300;
 
   console.log("[api/conversation-reply] calling Groq", { model });
 
@@ -217,6 +240,10 @@ async function callGroq(
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    if (response.status === 404 || detail.includes("model_not_found")) {
+      console.error("[api/conversation-reply] Groq model_not_found", model, detail);
+      return "model_unavailable";
+    }
     return upstreamFailure("Groq", response.status, detail);
   }
 
