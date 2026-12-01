@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
-import { BackIcon, MoreIcon, SpeakerIcon } from "../components/icons";
+import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
 import type { CharacterPreview } from "../data/characters";
@@ -9,7 +9,7 @@ import { getTypingLabel } from "../conversation/mockConversation";
 import { openConversation, regenerateReply, sendMessage, setMessageFeedback } from "../conversation/conversation.engine";
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { geminiProvider, isGeminiConfigured, ProviderError } from "../providers/geminiProvider";
-import { isSpeechSupported, speakText, stopSpeaking, unlockSpeech } from "../voice/speech";
+import { isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
 import { MessageActions } from "../components/MessageActions";
 
 const MAX_ATTACHMENTS = 4;
@@ -22,7 +22,7 @@ interface ConversationScreenProps {
 
 /**
  * Character-first conversation screen. All persistence and reply logic
- * lives in conversation.engine.ts — this component loads a conversation
+ * lives in conversation.engine.ts, this component loads a conversation
  * once on open, renders whatever messages come back, and calls
  * `sendMessage` on send. No Supabase calls happen here.
  */
@@ -39,14 +39,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
   const [sendError, setSendError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
 
-  // Read replies out loud. On by default; the choice is remembered on this device.
-  const [autoRead, setAutoRead] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem("synthia:autoRead") !== "0";
-    } catch {
-      return true;
-    }
-  });
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -97,22 +89,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
   function speakMessage(messageId: string, content: string) {
     setSpeakingId(messageId);
     speakText(content, () => setSpeakingId((current) => (current === messageId ? null : current)));
-  }
-
-  function toggleAutoRead() {
-    const next = !autoRead;
-    setAutoRead(next);
-    try {
-      window.localStorage.setItem("synthia:autoRead", next ? "1" : "0");
-    } catch {
-      // Remembering the choice is optional.
-    }
-    if (next) {
-      unlockSpeech();
-    } else {
-      stopSpeaking();
-      setSpeakingId(null);
-    }
   }
 
   function toggleSpeak(message: Message) {
@@ -178,9 +154,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
     const historyBeforeSend = messages;
     const optimisticId = `pending-${Date.now()}`;
 
-    // Pressing Send is the tap that lets the phone speak the reply later.
-    if (autoRead) unlockSpeech();
-
     setSendError(null);
     setMessages((prev) => [
       ...prev,
@@ -207,7 +180,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
     try {
       // Real intelligence when it's actually configured on the server;
       // otherwise this falls back to the mock layer inside sendMessage.
-      // Once we've decided to use Gemini, a failure here throws — it never
+      // Once we've decided to use Gemini, a failure here throws, it never
       // gets silently replaced with a mock reply.
       const useGemini = await isGeminiConfigured();
       const result = await sendMessage({
@@ -224,7 +197,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         result.characterMessage,
       ]);
       sending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
-      if (autoRead) speakMessage(result.characterMessage.id, result.characterMessage.content);
     } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
@@ -254,7 +226,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
 
     stopSpeaking();
     setSpeakingId(null);
-    if (autoRead) unlockSpeech();
 
     const snapshot = messages;
     setSendError(null);
@@ -270,7 +241,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         provider: useGemini ? geminiProvider : undefined,
       });
       setMessages([...snapshot.slice(0, -1), fresh]);
-      if (autoRead) speakMessage(fresh.id, fresh.content);
     } catch (error) {
       setMessages(snapshot);
       setSendError(error instanceof ProviderError ? error.message : "Couldn't try that again. Try once more.");
@@ -319,19 +289,6 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
             {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
           </p>
         </div>
-        {isSpeechSupported && (
-          <button
-            type="button"
-            onClick={toggleAutoRead}
-            aria-label={autoRead ? "Turn off voice replies" : "Turn on voice replies"}
-            aria-pressed={autoRead}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-95 ${
-              autoRead ? "bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong" : "text-text-tertiary hover:text-text-primary"
-            }`}
-          >
-            <SpeakerIcon className="h-4 w-4" muted={!autoRead} />
-          </button>
-        )}
         <button
           type="button"
           aria-label="More"
@@ -341,7 +298,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         </button>
       </header>
 
-      {/* Conversation — editorial text, not message bubbles */}
+      {/* Conversation, editorial text, not message bubbles */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-5 sm:px-8">
         <div className="mx-auto flex max-w-xl flex-col">
           {!user && (

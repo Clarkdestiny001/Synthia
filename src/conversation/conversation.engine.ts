@@ -6,7 +6,7 @@ import type { CharacterPreview } from "../data/characters";
 import { stripDashes } from "../lib/text";
 
 /**
- * Provider-neutral, structured character identity — never persisted as a
+ * Provider-neutral, structured character identity, never persisted as a
  * blob anywhere. Built fresh from the existing Character data every time
  * it's needed.
  */
@@ -31,10 +31,35 @@ export function buildCharacterContext(character: CharacterPreview): CharacterCon
 }
 
 /**
- * The only place a CharacterContext turns into a prompt string — and only
+ * The only place a CharacterContext turns into a prompt string, and only
  * when a real provider is actually being called. The mock path never
  * touches this, and nothing here is ever written to the database.
  */
+/** The person's current date and time, so basic questions like "what time is it" work. */
+function describeNow(): string {
+  const now = new Date();
+  let zone = "their local time zone";
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone;
+  } catch {
+    // Keep the plain wording.
+  }
+  const local = now.toLocaleString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const utc = now.toISOString().slice(0, 16).replace("T", " ");
+  return (
+    `Right now it is ${local} for the person you are talking to (${zone}), which is ${utc} UTC. ` +
+    "You do know the current date and time, so answer questions about it directly and never say you have no clock. " +
+    "For another city or country, work it out from the UTC time and that place's usual offset, and double check the maths."
+  );
+}
+
 function buildSystemPrompt(context: CharacterContext): string {
   const lines = [
     `You are ${context.name}. Speak and respond as this character in first person, never as an assistant describing or explaining them.`,
@@ -74,7 +99,7 @@ export interface OpenConversationResult {
  * Called when the conversation screen opens. Resolves (or creates) this
  * user's session with this character and loads its real history. A
  * brand-new session is seeded once with the mock layer's opening line(s),
- * persisted like any other message — so the character's greeting is
+ * persisted like any other message, so the character's greeting is
  * consistent on every future visit instead of being re-rolled each time.
  */
 export async function openConversation(
@@ -101,10 +126,10 @@ export interface SendMessageParams {
   content: string;
   /** Files picked with the plus button. Uploaded here, then saved with the message. */
   files?: File[];
-  /** History as it stood *before* this message — used both for the mock
+  /** History as it stood *before* this message, used both for the mock
    *  turn count and as the provider's conversation history. */
   history: Message[];
-  /** Omitted until a real integration exists — the mock layer is used instead. */
+  /** Omitted until a real integration exists, the mock layer is used instead. */
   provider?: LLMProvider;
 }
 
@@ -135,7 +160,7 @@ async function rawReplyText(
   if (provider) {
     const context = buildCharacterContext(character);
     const { text } = await provider.generateReply({
-      systemPrompt: buildSystemPrompt(context),
+      systemPrompt: `${buildSystemPrompt(context)}\n\n${describeNow()}`,
       history: history.map((message) => ({
         role: message.role === "character" ? ("assistant" as const) : ("user" as const),
         content: withAttachmentNote(message.content, message.attachments),

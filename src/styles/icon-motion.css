@@ -1,0 +1,50 @@
+/* Small icon animations. They play when a button gets the "ic-go" class
+   (after a tap) or when a nav tab becomes the current page. */
+
+.ic-roof, .ic-house, .ic-door, .ic-front-copy, .ic-like, .ic-down,
+.ic-play, .ic-user, .ic-plus, .ic-spin, .ic-lift {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ic-door { transform-origin: 50% 100%; }
+.ic-draw { stroke-dasharray: 1; stroke-dashoffset: 0; }
+
+@keyframes ic-roof { from { transform: translateY(-2px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@keyframes ic-house { from { transform: scale(0.95); } to { transform: scale(1); } }
+@keyframes ic-door { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes ic-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ic-copy { 0%, 100% { transform: none; } 50% { transform: translate(2px, 2px); } }
+@keyframes ic-like {
+  0% { transform: none; }
+  25% { transform: translateY(2px) rotate(8deg) scale(0.8); }
+  60% { transform: translateY(-2px) rotate(-5deg) scale(1.2); }
+  100% { transform: none; }
+}
+@keyframes ic-down { 0%, 100% { transform: none; } 50% { transform: translate(-1px, 2px) rotate(-12deg); } }
+@keyframes ic-play {
+  0% { transform: none; }
+  20% { transform: translateX(-1px) rotate(-10deg); }
+  50% { transform: translateX(2px); }
+  100% { transform: none; }
+}
+@keyframes ic-user { 0%, 100% { transform: none; } 50% { transform: translateY(-1px) scale(1.06); } }
+@keyframes ic-plus { from { transform: none; } to { transform: rotate(90deg); } }
+@keyframes ic-turn { from { transform: none; } to { transform: rotate(360deg); } }
+@keyframes ic-lift { 0%, 100% { transform: none; } 50% { transform: translateY(-2px); } }
+
+.ic-go .ic-roof, [aria-current="page"] .ic-roof { animation: ic-roof 0.4s ease-out; }
+.ic-go .ic-house, [aria-current="page"] .ic-house { animation: ic-house 0.3s ease-out; }
+.ic-go .ic-door, [aria-current="page"] .ic-door { animation: ic-door 0.3s 0.1s ease-out both; }
+.ic-go .ic-draw, [aria-current="page"] .ic-draw { animation: ic-draw 0.6s ease-in-out; }
+.ic-go .ic-front-copy { animation: ic-copy 0.35s ease-in-out; }
+.ic-go .ic-like { animation: ic-like 0.6s ease-in-out; }
+.ic-go .ic-down { animation: ic-down 0.4s ease-in-out; }
+.ic-go .ic-play { animation: ic-play 0.5s ease-in-out; }
+.ic-go .ic-spin { animation: ic-turn 0.5s ease-in-out; }
+.ic-go .ic-lift { animation: ic-lift 0.4s ease-out; }
+[aria-current="page"] .ic-user { animation: ic-user 0.4s ease-out; }
+[aria-current="page"] .ic-plus { animation: ic-plus 0.35s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="ic-"] { animation: none !important; }
+}

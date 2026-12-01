@@ -76,7 +76,7 @@ function ChipField({
 /**
  * The real /create experience. On submit this calls character.service
  * directly (never the Supabase client) and hands the new character's id
- * back to App, which navigates to its profile — the same profile every
+ * back to App, which navigates to its profile, the same profile every
  * other character uses.
  */
 export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterScreenProps) {
@@ -136,7 +136,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
       </header>
 
       <form onSubmit={handleSubmit} className="mx-auto flex max-w-xl flex-col gap-6 px-4 pb-16 pt-6 sm:px-8">
-        {/* Name + avatar preview, up top — this is a person, not a record */}
+        {/* Name + avatar preview, up top, this is a person, not a record */}
         <div className="flex flex-col items-center gap-3">
           <CharacterPortrait
             id="__draft__"
@@ -177,7 +177,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
               id="speakingStyle"
               value={speakingStyle}
               onChange={(event) => setSpeakingStyle(event.target.value)}
-              placeholder="How they talk — pace, tone, quirks"
+              placeholder="How they talk: pace, tone, quirks"
               className="rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-[1rem] text-text-primary placeholder:text-text-tertiary focus:outline-none"
             />
           </div>
@@ -217,7 +217,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
           />
         </GlassPanel>
 
-        {/* Visibility — a plain two-way toggle, not a settings table */}
+        {/* Visibility, a plain two-way toggle, not a settings table */}
         <div className="flex flex-col gap-2">
           <p className="text-caption font-medium text-text-tertiary">Visibility</p>
           <div className="flex gap-2">

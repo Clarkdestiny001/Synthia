@@ -7,7 +7,7 @@ interface AuthContextValue {
   user: User | null;
   /** True only while the initial session check is in flight. */
   loading: boolean;
-  /** Sends a magic sign-in link — kept as the secondary option. */
+  /** Sends a magic sign-in link, kept as the secondary option. */
   signInWithEmail: (email: string) => Promise<{ error: string | null }>;
   signInWithPassword: (email: string, password: string) => Promise<{ error: string | null }>;
   /** `needsConfirmation` is true when Supabase requires email confirmation before a session exists. */
@@ -20,10 +20,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const NOT_CONFIGURED_ERROR = "Sign-in isn't available yet — Supabase hasn't been configured.";
+const NOT_CONFIGURED_ERROR = "Sign-in isn't available yet. Supabase hasn't been configured.";
 
 /** Turns a raw Supabase Auth error message into something safe and
- *  friendly to show a user — never surface Supabase's own wording. */
+ *  friendly to show a user, never surface Supabase's own wording. */
 function mapAuthError(message: string): string {
   const lower = message.toLowerCase();
 
@@ -31,22 +31,22 @@ function mapAuthError(message: string): string {
     return "That email or password isn't right.";
   }
   if (lower.includes("already registered") || lower.includes("already exists")) {
-    return "That email is already registered — try signing in instead.";
+    return "That email is already registered. Try signing in instead.";
   }
   if (lower.includes("password") && (lower.includes("at least") || lower.includes("weak") || lower.includes("short"))) {
     return "Choose a password with at least 6 characters.";
   }
   if (lower.includes("confirm")) {
-    return "Please confirm your email first — check your inbox for a link.";
+    return "Please confirm your email first. Check your inbox for a link.";
   }
   if (lower.includes("invalid") && lower.includes("email")) {
     return "That doesn't look like a valid email address.";
   }
   if (lower.includes("rate limit") || lower.includes("too many")) {
-    return "Too many attempts — please wait a moment and try again.";
+    return "Too many attempts. Please wait a moment and try again.";
   }
   if (lower.includes("network") || lower.includes("fetch")) {
-    return "Couldn't reach the server — check your connection and try again.";
+    return "Couldn't reach the server. Check your connection and try again.";
   }
   return "Something went wrong. Please try again.";
 }

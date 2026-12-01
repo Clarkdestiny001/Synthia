@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, RetryIcon, ShareIcon, SpeakerIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
+import { CheckIcon, CopyIcon, PlayIcon, RetryIcon, ShareIcon, StopIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import type { Message, MessageFeedback } from "../conversation/conversation.model";
 import { copyToClipboard, shareText } from "../lib/share";
 
@@ -15,15 +15,33 @@ interface ActionButtonProps {
 }
 
 function ActionButton({ label, onClick, active, children }: ActionButtonProps) {
+  // A tap plays the icon's little animation for a moment.
+  const [go, setGo] = useState(false);
+  const timer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    []
+  );
+
+  function handleClick() {
+    setGo(true);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setGo(false), 700);
+    onClick();
+  }
+
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={handleClick}
       aria-label={label}
       title={label}
       className={`flex h-8 w-8 items-center justify-center rounded-full transition duration-fast ease-out active:scale-90 ${
         active ? "text-accent-strong" : "text-text-tertiary hover:text-text-primary"
-      }`}
+      } ${go ? "ic-go" : ""}`}
     >
       {children}
     </button>
@@ -89,8 +107,8 @@ export function MessageActions({
       </ActionButton>
 
       {canSpeak && (
-        <ActionButton label={isSpeaking ? "Stop reading" : "Read out loud"} onClick={onSpeak} active={isSpeaking}>
-          <SpeakerIcon className="h-[1.1rem] w-[1.1rem]" />
+        <ActionButton label={isSpeaking ? "Stop" : "Play"} onClick={onSpeak} active={isSpeaking}>
+          {isSpeaking ? <StopIcon className="h-[1.1rem] w-[1.1rem]" /> : <PlayIcon className="h-[1.1rem] w-[1.1rem]" />}
         </ActionButton>
       )}
 
