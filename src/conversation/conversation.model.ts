@@ -1,5 +1,8 @@
 export type MessageRole = "user" | "character";
 
+/** A user's thumbs up/down on a character reply. */
+export type MessageFeedback = "like" | "dislike";
+
 export interface Session {
   id: string;
   userId: string;
@@ -14,4 +17,6 @@ export interface Message {
   role: MessageRole;
   content: string;
   createdAt: string;
+  /** Only ever set on character replies. */
+  feedback: MessageFeedback | null;
 }

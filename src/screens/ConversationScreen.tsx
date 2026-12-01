@@ -4,35 +4,11 @@ import { BackIcon, MoreIcon, SendIcon } from "../components/icons";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
-import { openConversation, sendMessage } from "../conversation/conversation.engine";
-import type { Message, Session } from "../conversation/conversation.model";
+import { openConversation, regenerateReply, sendMessage, setMessageFeedback } from "../conversation/conversation.engine";
+import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { geminiProvider, isGeminiConfigured, ProviderError } from "../providers/geminiProvider";
 import { isSpeechSupported, speakText, stopSpeaking, unlockSpeech } from "../voice/speech";
-
-function SpeakerIcon({ className, muted }: { className?: string; muted?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
-      {muted ? (
-        <path d="M16 9.5l5 5M21 9.5l-5 5" />
-      ) : (
-        <>
-          <path d="M15.5 9a4 4 0 010 6" />
-          <path d="M18 6.5a7.5 7.5 0 010 11" />
-        </>
-      )}
-    </svg>
-  );
-}
+import { MessageActions, SpeakerIcon } from "../components/MessageActions";
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -161,7 +137,14 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
     setSendError(null);
     setMessages((prev) => [
       ...prev,
-      { id: optimisticId, sessionId: session.id, role: "user", content: text, createdAt: new Date().toISOString() },
+      {
+        id: optimisticId,
+        sessionId: session.id,
+        role: "user",
+        content: text,
+        createdAt: new Date().toISOString(),
+        feedback: null,
+      },
     ]);
     setDraft("");
     setIsTyping(true);
@@ -189,6 +172,50 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
       setSendError(error instanceof ProviderError ? error.message : "Couldn't send that message. Try again.");
+    } finally {
+      setIsTyping(false);
+    }
+  }
+
+  /** Like / dislike on a reply. Updates instantly, then saves; reverts if saving fails. */
+  async function handleFeedback(message: Message, value: MessageFeedback | null) {
+    const previous = message.feedback;
+    setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, feedback: value } : m)));
+    try {
+      await setMessageFeedback(message.id, value);
+    } catch {
+      setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, feedback: previous } : m)));
+    }
+  }
+
+  /** Retry: swaps the latest reply for a fresh answer to the same message. */
+  async function handleRetry() {
+    if (!session || isTyping) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "character") return;
+
+    stopSpeaking();
+    setSpeakingId(null);
+    if (autoRead) unlockSpeech();
+
+    const snapshot = messages;
+    setSendError(null);
+    setMessages(snapshot.slice(0, -1));
+    setIsTyping(true);
+
+    try {
+      const useGemini = await isGeminiConfigured();
+      const fresh = await regenerateReply({
+        session,
+        character,
+        messages: snapshot,
+        provider: useGemini ? geminiProvider : undefined,
+      });
+      setMessages([...snapshot.slice(0, -1), fresh]);
+      if (autoRead) speakMessage(fresh.id, fresh.content);
+    } catch (error) {
+      setMessages(snapshot);
+      setSendError(error instanceof ProviderError ? error.message : "Couldn't try that again. Try once more.");
     } finally {
       setIsTyping(false);
     }
@@ -292,8 +319,8 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
               return (
                 <div
                   key={message.id}
-                  className={`flex items-end gap-2 ${previousSameRole ? "mt-1" : "mt-4"} ${
-                    isCharacter ? "justify-start" : "justify-end"
+                  className={`flex gap-2 ${previousSameRole ? "mt-1" : "mt-4"} ${
+                    isCharacter ? "items-start justify-start" : "items-end justify-end"
                   }`}
                 >
                   {isCharacter && (
@@ -312,28 +339,32 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
                     </div>
                   )}
                   {isCharacter ? (
-                    <p
-                      className="max-w-[80%] border-l-2 pl-3 text-body leading-relaxed text-text-primary"
-                      style={{ borderColor: accent }}
-                    >
-                      {message.content}
-                    </p>
+                    <div className="flex min-w-0 max-w-[88%] flex-col">
+                      <p
+                        className="break-words border-l-2 pl-3 text-body leading-relaxed text-text-primary"
+                        style={{ borderColor: accent }}
+                      >
+                        {message.content}
+                      </p>
+                      <MessageActions
+                        message={message}
+                        characterName={character.name}
+                        canSpeak={isSpeechSupported}
+                        isSpeaking={speakingId === message.id}
+                        canRetry={
+                          index === messages.length - 1 &&
+                          !isTyping &&
+                          messages.slice(0, index).some((m) => m.role === "user")
+                        }
+                        onSpeak={() => toggleSpeak(message)}
+                        onFeedback={(value) => handleFeedback(message, value)}
+                        onRetry={handleRetry}
+                      />
+                    </div>
                   ) : (
                     <p className="max-w-[80%] rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
                       {message.content}
                     </p>
-                  )}
-                  {isCharacter && isSpeechSupported && (
-                    <button
-                      type="button"
-                      onClick={() => toggleSpeak(message)}
-                      aria-label={speakingId === message.id ? "Stop reading" : "Read this out loud"}
-                      className={`mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-95 ${
-                        speakingId === message.id ? "text-accent-strong" : "text-text-tertiary hover:text-text-primary"
-                      }`}
-                    >
-                      <SpeakerIcon className="h-3.5 w-3.5" />
-                    </button>
                   )}
                 </div>
               );

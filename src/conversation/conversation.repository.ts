@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Session, Message, MessageRole } from "./conversation.model";
+import type { Session, Message, MessageRole, MessageFeedback } from "./conversation.model";
 
 interface SessionRow {
   id: string;
@@ -15,6 +15,7 @@ interface MessageRow {
   role: MessageRole;
   content: string;
   created_at: string;
+  feedback?: MessageFeedback | null;
 }
 
 function toSession(row: SessionRow): Session {
@@ -34,6 +35,7 @@ function toMessage(row: MessageRow): Message {
     role: row.role,
     content: row.content,
     createdAt: row.created_at,
+    feedback: row.feedback ?? null,
   };
 }
 
@@ -98,5 +100,15 @@ export const conversationRepository = {
       .single();
     if (error) throw error;
     return toMessage(data as MessageRow);
+  },
+
+  async deleteMessage(messageId: string): Promise<void> {
+    const { error } = await supabase.from(MESSAGES_TABLE).delete().eq("id", messageId);
+    if (error) throw error;
+  },
+
+  async setFeedback(messageId: string, feedback: MessageFeedback | null): Promise<void> {
+    const { error } = await supabase.from(MESSAGES_TABLE).update({ feedback }).eq("id", messageId);
+    if (error) throw error;
   },
 };

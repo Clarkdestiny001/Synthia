@@ -50,7 +50,7 @@ export function getInitialMessages(characterId: string, characterName: string): 
   const seed = SEED_CONVERSATIONS[characterId];
   if (seed) return seed;
 
-  const intro = INTRO_LINES[characterId] ?? `Hey. I'm ${characterName} — good to see you.`;
+  const intro = INTRO_LINES[characterId] ?? `Hey, I'm ${characterName}. Good to see you.`;
   return [{ id: `${characterId}-intro`, role: "character", content: intro }];
 }
 
