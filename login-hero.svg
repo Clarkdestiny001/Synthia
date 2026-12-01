@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 380" fill="none">
+  <!-- Placeholder hero art for the sign-in page. Replace this file (or point HERO_SRC in SignInScreen.tsx at your own picture). -->
+  <ellipse cx="150" cy="120" rx="90" ry="110" transform="rotate(-18 150 120)" fill="#ffffff" fill-opacity="0.75"/>
+  <ellipse cx="400" cy="110" rx="62" ry="80" transform="rotate(14 400 110)" fill="#ffffff" fill-opacity="0.6"/>
+  <ellipse cx="90" cy="285" rx="70" ry="52" transform="rotate(-10 90 285)" fill="#ffffff" fill-opacity="0.55"/>
+  <ellipse cx="455" cy="270" rx="46" ry="36" transform="rotate(20 455 270)" fill="#ffffff" fill-opacity="0.7"/>
+  <circle cx="470" cy="185" r="14" fill="#ffffff" fill-opacity="0.8"/>
+  <circle cx="58" cy="175" r="10" fill="#ffffff" fill-opacity="0.8"/>
+
+  <g transform="translate(260 195) rotate(-5) translate(-110 -140)">
+    <rect x="6" y="14" width="220" height="264" rx="34" fill="#0f1b2e" fill-opacity="0.12"/>
+    <g>
+      <clipPath id="card"><rect width="220" height="264" rx="30"/></clipPath>
+      <g clip-path="url(#card)">
+        <rect width="220" height="264" fill="#dbe4f2"/>
+        <g transform="scale(2.2 2.2)">
+          <path d="M12 120c0-22 17-34 38-34s38 12 38 34Z" fill="#232c4e"/>
+          <path d="M50 88 38 120h24Z" fill="#f4f6fb"/>
+          <path d="M38 88l12 14-6 18Zm24 0L50 102l6 18Z" fill="#1b2240"/>
+          <rect x="43" y="68" width="14" height="18" rx="4" fill="#d9a77f"/>
+          <path d="M22 60c-4-24 8-42 28-42s32 18 28 42c-1 10-5 16-9 20 0-14-2-24-6-30-4 8-11 12-13 12s-9-4-13-12c-4 6-6 16-6 30-4-4-8-10-9-20Z" fill="#1d1b26"/>
+          <ellipse cx="50" cy="48" rx="18" ry="20" fill="#d9a77f"/>
+          <path d="M31 42c2-12 8-19 19-19s17 7 19 19c-5-5-12-8-19-8s-14 3-19 8Z" fill="#1d1b26"/>
+          <path d="M36 41h9M55 41h9" stroke="#1d1b26" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="41" cy="47" r="2.6" fill="#1d1b26"/>
+          <circle cx="59" cy="47" r="2.6" fill="#1d1b26"/>
+          <circle cx="41.9" cy="46" r="0.8" fill="#fff"/>
+          <circle cx="59.9" cy="46" r="0.8" fill="#fff"/>
+          <path d="M44 58c3 2 8 1.5 11-1.5" stroke="#8a4a35" stroke-width="1.8" stroke-linecap="round"/>
+        </g>
+      </g>
+    </g>
+    <circle cx="190" cy="40" r="26" fill="#ffffff"/>
+    <path d="M190 22l4.8 11 11.9 1-9 7.8 2.8 11.7-10.5-6.3-10.5 6.3 2.8-11.7-9-7.8 11.9-1Z" fill="#f0b429" stroke="#b7791f" stroke-width="1.5" stroke-linejoin="round"/>
+  </g>
+
+  <g transform="translate(40 60) rotate(-8)">
+    <rect width="132" height="42" rx="21" fill="#ffffff"/>
+    <text x="66" y="27" text-anchor="middle" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#0f1b2e">Order! Order!</text>
+  </g>
+  <g transform="translate(380 300) rotate(6)">
+    <rect width="118" height="40" rx="20" fill="#0f1b2e"/>
+    <text x="59" y="26" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">She sees all</text>
+  </g>
+</svg>

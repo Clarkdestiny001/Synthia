@@ -11,6 +11,20 @@ import { ConversationScreen } from "./screens/ConversationScreen";
 import { CreateCharacterScreen } from "./screens/CreateCharacterScreen";
 import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./characters/character.service";
 import type { CharacterPreview } from "./data/characters";
+import { SYNTHIA_ID } from "./characters/synthia";
+
+/** First name for the greeting, taken from the account. */
+function firstNameOf(user: { email?: string | null; user_metadata?: Record<string, unknown> } | null): string | undefined {
+  if (!user) return undefined;
+  const meta = user.user_metadata ?? {};
+  const raw =
+    (typeof meta.full_name === "string" && meta.full_name) ||
+    (typeof meta.name === "string" && meta.name) ||
+    user.email?.split("@")[0] ||
+    "";
+  const first = raw.trim().split(/[\s._-]+/)[0];
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : undefined;
+}
 
 interface CharacterView {
   characterId: string;
@@ -18,7 +32,7 @@ interface CharacterView {
 }
 
 /** Matches "/characters/:id" and "/characters/:id/chat". No router
- *  dependency — this app only has these two dynamic routes, so the
+ *  dependency, this app only has these two dynamic routes, so the
  *  browser's own History API is enough. */
 function parseCharacterPath(pathname: string): CharacterView | null {
   const chatMatch = pathname.match(/^\/characters\/([^/]+)\/chat\/?$/);
@@ -46,10 +60,10 @@ function AppShell() {
     typeof window !== "undefined" ? parseCharacterPath(window.location.pathname) : null
   );
 
-  // Home/Discover data source — real Supabase public characters, or the
+  // Home/Discover data source, real Supabase public characters, or the
   // isolated fallback set (see character.service.ts) when there aren't any yet.
   const [characters, setCharacters] = useState<CharacterPreview[]>([]);
-  // The signed-in user's own characters (private + public) — shown in a
+  // The signed-in user's own characters (private + public), shown in a
   // dedicated "Your characters" section so created characters aren't only
   // reachable via the URL they were redirected to right after creation.
   const [ownCharacters, setOwnCharacters] = useState<CharacterPreview[]>([]);
@@ -58,6 +72,9 @@ function AppShell() {
   // The single character behind whichever profile/chat route is active,
   // loaded by id so a just-created private character (not in the public
   // list above) still opens correctly.
+  // Text waiting in the message box when a chat opens (used by "Report to Synthia").
+  const [chatDraft, setChatDraft] = useState("");
+
   const [activeCharacter, setActiveCharacter] = useState<CharacterPreview | null>(null);
   const [activeCharacterLoading, setActiveCharacterLoading] = useState(false);
 
@@ -102,7 +119,8 @@ function AppShell() {
     setCharacterView({ characterId, chat: false });
   }
 
-  function openConversation(characterId: string) {
+  function openConversation(characterId: string, draft = "") {
+    setChatDraft(draft);
     window.history.pushState({}, "", `/characters/${characterId}/chat`);
     setCharacterView({ characterId, chat: true });
   }
@@ -130,14 +148,22 @@ function AppShell() {
     if (characterView.chat) {
       if (authLoading) return <CenteredMessage label="Loading..." />;
       if (!user) return <SignInScreen onBack={() => backToProfile(activeCharacter.id)} />;
-      return <ConversationScreen character={activeCharacter} onBack={() => backToProfile(activeCharacter.id)} />;
+      return (
+        <ConversationScreen
+          key={activeCharacter.id}
+          character={activeCharacter}
+          initialDraft={chatDraft}
+          onBack={() => backToProfile(activeCharacter.id)}
+          onReport={(reported) => openConversation(SYNTHIA_ID, `I want to report ${reported.name}: `)}
+        />
+      );
     }
 
     return (
       <CharacterProfileScreen
         character={activeCharacter}
         onBack={closeCharacterView}
-        onStartTalking={openConversation}
+        onStartTalking={(characterId) => openConversation(characterId)}
       />
     );
   }
@@ -153,6 +179,8 @@ function AppShell() {
             <HomeScreen
               characters={characters}
               ownCharacters={ownCharacters}
+              userName={firstNameOf(user)}
+              onAskSynthia={(draft) => openConversation(SYNTHIA_ID, draft)}
               onNavigate={setRoute}
               onOpenCharacter={openCharacterProfile}
             />

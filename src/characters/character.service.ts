@@ -8,14 +8,14 @@ import { isSupabaseConfigured } from "../lib/supabase";
 import type { CharacterPreview } from "../data/characters";
 
 // Character Service → Character Repository → Supabase. This file never
-// imports the Supabase client directly, and never imports an LLM SDK —
+// imports the Supabase client directly, and never imports an LLM SDK.
 // that boundary is what lets the Conversation Engine sit on top later
 // without this layer changing.
 
 const MOTIFS = ["spark", "chevron", "star", "moon", "leaf"] as
 const;
 
-/** Deterministic, not random — the same character always gets the same tint. */
+/** Deterministic, not random, the same character always gets the same tint. */
 function hueFromId(id: string): number {
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) {
@@ -44,7 +44,8 @@ function toPreview(row: CharacterRow): CharacterPreview {
     behavioralRules: row.behavioral_rules,
     presence: primaryTrait ? `Usually ${primaryTrait.toLowerCase()}` : undefined,
     avatarUrl: row.avatar_url ?? undefined,
-    ownerId: row.owner_id,
+    ownerId: row.owner_id ?? undefined,
+    isSystem: row.is_system,
     visibility: row.visibility,
     createdAt: row.created_at,
   };
@@ -55,7 +56,7 @@ export async function listDiscoverCharacters(): Promise < CharacterPreview[] > {
   if (!isSupabaseConfigured) return [];
   
   const rows = await characterRepository.getPublicCharacters();
-  return rows.map(toPreview);
+  return rows.filter((row) => !row.is_system).map(toPreview);
 }
 
 /** A signed-in user's own characters (private + public), newest first. */

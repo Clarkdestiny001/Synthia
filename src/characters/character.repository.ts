@@ -5,7 +5,8 @@ const TABLE = "characters";
 /** Row shape exactly as it exists in the `characters` table. */
 export interface CharacterRow {
   id: string;
-  owner_id: string;
+  owner_id: string | null;
+  is_system: boolean;
   name: string;
   avatar_url: string | null;
   visibility: "private" | "public";
@@ -46,7 +47,7 @@ function toRow(input: CharacterUpdateInput, ownerId?: string): Record<string, un
 }
 
 /**
- * Only this file talks to Supabase for character data — everything above
+ * Only this file talks to Supabase for character data, everything above
  * it (character.service.ts, and the UI beyond that) goes through these
  * functions, never the `supabase` client directly. RLS on the `characters`
  * table is the actual security boundary; this layer doesn't re-implement it.

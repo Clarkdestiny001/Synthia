@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { GlassPanel } from "../components/GlassPanel";
-import { Button } from "../components/Button";
+import { SynthiaMark } from "../components/SynthiaMark";
+import { BackIcon, MailIcon } from "../components/icons";
 import { useAuth } from "./AuthProvider";
 
 interface SignInScreenProps {
@@ -8,14 +8,27 @@ interface SignInScreenProps {
 }
 
 type Mode = "signin" | "signup";
+type View = "landing" | "form";
+
+// The big picture in the middle of the page. This is placeholder art in the
+// public folder. To use your own picture, put it in the "public" folder
+// (for example public/login-hero.jpg) and change this one line.
+const HERO_SRC = "/login-hero.svg";
 
 const inputClass =
-  "rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-[1rem] text-text-primary placeholder:text-text-tertiary focus:outline-none";
+  "w-full rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] text-[#0f1b2e] shadow-[inset_0_1px_3px_rgba(15,27,46,0.08)] placeholder:text-[#7b879c] focus:outline-none focus:ring-2 focus:ring-[#0f1b2e]/20";
+
+const darkButton =
+  "flex w-full items-center justify-center gap-2.5 rounded-full bg-[#0f1b2e] px-5 py-3.5 text-[1rem] font-semibold text-white shadow-[0_8px_20px_rgba(15,27,46,0.25)] transition duration-fast ease-out active:scale-[0.98] disabled:opacity-60";
+
+const lightButton =
+  "flex w-full items-center justify-center gap-2.5 rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] font-semibold text-[#0f1b2e] shadow-[0_4px_14px_rgba(15,27,46,0.08)] transition duration-fast ease-out active:scale-[0.98]";
 
 export function SignInScreen({ onBack }: SignInScreenProps) {
   const { signInWithEmail, signInWithPassword, signUpWithPassword } = useAuth();
 
-  const [mode, setMode] = useState<Mode>("signin");
+  const [view, setView] = useState<View>("landing");
+  const [mode, setMode] = useState<Mode>("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -23,10 +36,11 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [confirmationRequired, setConfirmationRequired] = useState(false);
 
-  function switchMode(next: Mode) {
+  function openForm(next: Mode) {
     setMode(next);
     setError(null);
     setPassword("");
+    setView("form");
   }
 
   async function handlePasswordSubmit(event: FormEvent) {
@@ -68,92 +82,139 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const showConfirmationMessage = magicLinkSent || confirmationRequired;
 
   return (
-    <div className="atmosphere flex min-h-dvh items-center justify-center px-4">
-      <GlassPanel level={2} className="enter-rise flex w-full max-w-sm flex-col gap-4 p-6 text-center">
-        <div className="flex flex-col gap-1">
-          <p className="text-heading text-text-primary">
-            {showConfirmationMessage
-              ? "Almost there"
-              : mode === "signin"
-              ? "Sign in to create a character"
-              : "Create your account"}
-          </p>
-          {!showConfirmationMessage && (
-            <p className="text-body text-text-secondary">
-              {mode === "signin" ? "Use your email and password, or a sign-in link." : "Just an email and a password."}
-            </p>
-          )}
-        </div>
+    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#e6e9f0] text-[#0f1b2e]">
+      <button
+        type="button"
+        onClick={view === "form" && !showConfirmationMessage ? () => setView("landing") : onBack}
+        aria-label="Back"
+        className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/80 shadow-[0_2px_10px_rgba(15,27,46,0.1)] active:scale-95"
+      >
+        <BackIcon className="h-5 w-5" />
+      </button>
 
-        {magicLinkSent ? (
-          <p className="text-body text-text-secondary">
-            Check <span className="font-medium text-text-primary">{email}</span> for a sign-in link.
-          </p>
-        ) : confirmationRequired ? (
-          <p className="text-body text-text-secondary">
-            We sent a confirmation link to{" "}
-            <span className="font-medium text-text-primary">{email}</span>. Click it to finish creating your account.
-          </p>
-        ) : (
-          <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-3">
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              className={inputClass}
-            />
-            <input
-              type="password"
-              required
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Password"
-              className={inputClass}
-            />
-            <Button variant="primary" type="submit" disabled={submitting}>
-              {submitting
-                ? mode === "signin"
-                  ? "Signing in..."
-                  : "Creating account..."
-                : mode === "signin"
-                ? "Sign in"
-                : "Create account"}
-            </Button>
+      {/* Wordmark and picture */}
+      <div className="flex flex-1 flex-col items-center justify-start px-4 pt-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))]">
+        <p
+          aria-hidden="true"
+          className="select-none text-[clamp(3.2rem,17vw,5.5rem)] font-black leading-none tracking-tighter text-white [text-shadow:0_2px_0_rgba(15,27,46,0.06)]"
+        >
+          SYNTHIA
+        </p>
+        <img
+          src={HERO_SRC}
+          alt=""
+          className={`mt-2 w-full max-w-sm object-contain transition-all duration-300 ${
+            view === "form" ? "max-h-40 opacity-90" : "max-h-72"
+          }`}
+        />
+      </div>
 
-            {mode === "signin" && (
-              <button
-                type="button"
-                onClick={handleMagicLink}
-                disabled={submitting}
-                className="text-caption font-medium text-accent-strong"
-              >
-                Use email link instead
+      {/* Card */}
+      <div className="enter-rise mx-3 mb-3 flex flex-col gap-4 rounded-[2rem] border border-white bg-[#f6f7fa] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_30px_rgba(15,27,46,0.08)]">
+        <SynthiaMark className="h-9 w-9" />
+
+        {view === "landing" ? (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[1.6rem] font-extrabold leading-tight tracking-tight">Got a problem? Ask Synthia.</p>
+              <p className="text-[0.95rem] leading-snug text-[#4a566b]">
+                Chat with characters who remember you, and make them act the way you like.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              <button type="button" onClick={() => openForm("signup")} className={darkButton}>
+                <MailIcon className="h-5 w-5" />
+                Sign up with email
               </button>
+              <button type="button" onClick={() => openForm("signin")} className={lightButton}>
+                I already have an account
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[1.5rem] font-extrabold leading-tight tracking-tight">
+                {showConfirmationMessage
+                  ? "Almost there"
+                  : mode === "signin"
+                  ? "Welcome back"
+                  : "Create your account"}
+              </p>
+              {!showConfirmationMessage && (
+                <p className="text-[0.95rem] text-[#4a566b]">
+                  {mode === "signin" ? "Use your email and password, or a sign-in link." : "Just an email and a password."}
+                </p>
+              )}
+            </div>
+
+            {magicLinkSent ? (
+              <p className="text-[0.95rem] text-[#4a566b]">
+                Check <span className="font-semibold text-[#0f1b2e]">{email}</span> for a sign-in link.
+              </p>
+            ) : confirmationRequired ? (
+              <p className="text-[0.95rem] text-[#4a566b]">
+                We sent a confirmation link to <span className="font-semibold text-[#0f1b2e]">{email}</span>. Open it to
+                finish creating your account.
+              </p>
+            ) : (
+              <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-2.5">
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  aria-label="Email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="Email"
+                  className={inputClass}
+                />
+                <input
+                  type="password"
+                  required
+                  autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                  aria-label="Password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Password"
+                  className={inputClass}
+                />
+                <button type="submit" disabled={submitting} className={darkButton}>
+                  {submitting
+                    ? mode === "signin"
+                      ? "Signing in..."
+                      : "Creating account..."
+                    : mode === "signin"
+                    ? "Sign in"
+                    : "Create account"}
+                </button>
+
+                {error && <p className="px-1 text-[0.85rem] text-[#c2412d]">{error}</p>}
+
+                <div className="flex items-center justify-between gap-3 px-1 pt-1 text-[0.85rem]">
+                  <button
+                    type="button"
+                    onClick={() => openForm(mode === "signin" ? "signup" : "signin")}
+                    className="font-semibold text-[#0f1b2e]"
+                  >
+                    {mode === "signin" ? "Create an account" : "I have an account"}
+                  </button>
+                  {mode === "signin" && (
+                    <button
+                      type="button"
+                      onClick={handleMagicLink}
+                      disabled={submitting}
+                      className="text-[#4a566b] underline underline-offset-2"
+                    >
+                      Email me a link
+                    </button>
+                  )}
+                </div>
+              </form>
             )}
-
-            {error && <p className="text-caption text-coral">{error}</p>}
-
-            <button
-              type="button"
-              onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}
-              className="text-caption text-text-tertiary"
-            >
-              {mode === "signin" ? "Don't have an account? " : "Already have an account? "}
-              <span className="font-medium text-accent-strong">
-                {mode === "signin" ? "Create one" : "Sign in"}
-              </span>
-            </button>
-          </form>
+          </>
         )}
-
-        <button type="button" onClick={onBack} className="text-caption font-medium text-accent-strong">
-          Back
-        </button>
-      </GlassPanel>
+      </div>
     </div>
   );
 }

@@ -3,6 +3,12 @@ import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
+import { AvatarSettingsSheet } from "../components/AvatarSettingsSheet";
+import {
+  avatarSettingsRepository,
+  EMPTY_AVATAR_SETTINGS,
+  type AvatarSettings,
+} from "../characters/avatarSettings.repository";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
@@ -18,6 +24,10 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 interface ConversationScreenProps {
   character: CharacterPreview;
   onBack: () => void;
+  /** Opens a chat with Synthia about this avatar. Not offered for platform characters. */
+  onReport?: (character: CharacterPreview) => void;
+  /** Text already typed in the box when the chat opens. */
+  initialDraft?: string;
 }
 
 /**
@@ -26,7 +36,7 @@ interface ConversationScreenProps {
  * once on open, renders whatever messages come back, and calls
  * `sendMessage` on send. No Supabase calls happen here.
  */
-export function ConversationScreen({ character, onBack }: ConversationScreenProps) {
+export function ConversationScreen({ character, onBack, onReport, initialDraft }: ConversationScreenProps) {
   const { user } = useAuth();
 
   const [session, setSession] = useState<Session | null>(null);
@@ -34,7 +44,33 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft ?? "");
+
+  // This person's own notes for this avatar (about them, and how to act).
+  const [settings, setSettings] = useState<AvatarSettings>(EMPTY_AVATAR_SETTINGS);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    avatarSettingsRepository
+      .get(userId, character.id)
+      .then((loaded) => {
+        if (!cancelled) setSettings(loaded);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, character.id]);
+
+  async function saveSettings(next: AvatarSettings) {
+    if (!userId) throw new Error("Not signed in");
+    await avatarSettingsRepository.save(userId, character.id, next);
+    setSettings({ aboutMe: next.aboutMe.trim(), instructions: next.instructions.trim() });
+  }
   const [isTyping, setIsTyping] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
@@ -190,6 +226,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         files: sending.map((item) => item.file),
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
+        personalization: settings,
       });
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
@@ -239,6 +276,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         character,
         messages: snapshot,
         provider: useGemini ? geminiProvider : undefined,
+        personalization: settings,
       });
       setMessages([...snapshot.slice(0, -1), fresh]);
     } catch (error) {
@@ -289,13 +327,56 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
             {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="More"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
-        >
-          <MoreIcon className="h-4 w-4" />
-        </button>
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            aria-label="More"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
+          >
+            <MoreIcon className="h-4 w-4" />
+          </button>
+          {menuOpen && (
+            <>
+              <button
+                type="button"
+                aria-label="Close menu"
+                className="fixed inset-0 z-20 cursor-default"
+                onClick={() => setMenuOpen(false)}
+              />
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_rgba(8,16,32,0.3)]"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setSheetOpen(true);
+                  }}
+                  className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                >
+                  Customize {character.name}
+                </button>
+                {!character.isSystem && onReport && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onReport(character);
+                    }}
+                    className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-coral active:scale-[0.98]"
+                  >
+                    Report to Synthia
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </header>
 
       {/* Conversation, editorial text, not message bubbles */}
@@ -431,6 +512,15 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         busy={isTyping}
         error={sendError}
       />
+
+      {sheetOpen && (
+        <AvatarSettingsSheet
+          characterName={character.name}
+          initial={settings}
+          onSave={saveSettings}
+          onClose={() => setSheetOpen(false)}
+        />
+      )}
     </div>
   );
 }
