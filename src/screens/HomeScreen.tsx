@@ -71,7 +71,7 @@ export function HomeScreen({ characters, ownCharacters, onNavigate, onOpenCharac
                   <p className="truncate text-caption font-semibold text-text-primary">
                     {character.name}
                   </p>
-                  <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
+                  <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
                     {character.visibility === "public" ? "Public" : "Private"}
                   </span>
                 </div>
@@ -112,7 +112,7 @@ export function HomeScreen({ characters, ownCharacters, onNavigate, onOpenCharac
                 <p className="truncate text-caption font-semibold text-text-primary">
                   {character.name}
                 </p>
-                <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
+                <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] px-2 py-0.5 text-[0.65rem] font-medium text-accent-strong">
                   {character.tag}
                 </span>
               </div>
@@ -161,7 +161,7 @@ export function HomeScreen({ characters, ownCharacters, onNavigate, onOpenCharac
 
       {/* Create character CTA */}
       <GlassPanel level={1} className="flex items-center gap-4 p-4">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent-strong">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong">
           <PlusIcon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">

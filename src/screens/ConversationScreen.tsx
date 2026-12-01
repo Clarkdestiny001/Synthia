@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
-import { BackIcon, MoreIcon, SendIcon } from "../components/icons";
+import { BackIcon, MoreIcon, SpeakerIcon } from "../components/icons";
+import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
+import { AttachmentView } from "../components/AttachmentView";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
@@ -8,7 +10,10 @@ import { openConversation, regenerateReply, sendMessage, setMessageFeedback } fr
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { geminiProvider, isGeminiConfigured, ProviderError } from "../providers/geminiProvider";
 import { isSpeechSupported, speakText, stopSpeaking, unlockSpeech } from "../voice/speech";
-import { MessageActions, SpeakerIcon } from "../components/MessageActions";
+import { MessageActions } from "../components/MessageActions";
+
+const MAX_ATTACHMENTS = 4;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -32,6 +37,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
   const [draft, setDraft] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingAttachment[]>([]);
 
   // Read replies out loud. On by default; the choice is remembered on this device.
   const [autoRead, setAutoRead] = useState<boolean>(() => {
@@ -47,6 +53,46 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
 
   // Stop talking when leaving the chat.
   useEffect(() => () => stopSpeaking(), []);
+
+  // Free the local picture previews when leaving the chat.
+  const pendingRef = useRef<PendingAttachment[]>([]);
+  pendingRef.current = pending;
+  useEffect(
+    () => () => {
+      pendingRef.current.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+    },
+    []
+  );
+
+  function addFiles(files: File[]) {
+    const room = MAX_ATTACHMENTS - pending.length;
+    const accepted: PendingAttachment[] = [];
+    let tooBig = false;
+    for (const file of files) {
+      if (accepted.length >= room) break;
+      if (file.size > MAX_FILE_BYTES) {
+        tooBig = true;
+        continue;
+      }
+      accepted.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
+      });
+    }
+    setPending((prev) => [...prev, ...accepted]);
+    if (tooBig) setSendError("That file is over 10 MB, so it was skipped.");
+    else if (files.length > room) setSendError(`You can send up to ${MAX_ATTACHMENTS} files at a time.`);
+    else setSendError(null);
+  }
+
+  function removeAttachment(id: string) {
+    setPending((prev) => {
+      const gone = prev.find((item) => item.id === id);
+      if (gone?.previewUrl) URL.revokeObjectURL(gone.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  }
 
   function speakMessage(messageId: string, content: string) {
     setSpeakingId(messageId);
@@ -126,7 +172,8 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
 
   async function handleSend() {
     const text = draft.trim();
-    if (!text || !session || isTyping) return;
+    const sending = pending;
+    if ((!text && sending.length === 0) || !session || isTyping) return;
 
     const historyBeforeSend = messages;
     const optimisticId = `pending-${Date.now()}`;
@@ -143,10 +190,18 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         role: "user",
         content: text,
         createdAt: new Date().toISOString(),
+        attachments: sending.map((item) => ({
+          path: item.id,
+          name: item.file.name,
+          mime: item.file.type || "application/octet-stream",
+          size: item.file.size,
+          previewUrl: item.previewUrl,
+        })),
         feedback: null,
       },
     ]);
     setDraft("");
+    setPending([]);
     setIsTyping(true);
 
     try {
@@ -159,6 +214,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         session,
         character,
         content: text,
+        files: sending.map((item) => item.file),
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
       });
@@ -167,10 +223,12 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         result.userMessage,
         result.characterMessage,
       ]);
+      sending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
       if (autoRead) speakMessage(result.characterMessage.id, result.characterMessage.content);
     } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
+      setPending(sending);
       setSendError(error instanceof ProviderError ? error.message : "Couldn't send that message. Try again.");
     } finally {
       setIsTyping(false);
@@ -268,7 +326,7 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
             aria-label={autoRead ? "Turn off voice replies" : "Turn on voice replies"}
             aria-pressed={autoRead}
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-95 ${
-              autoRead ? "bg-accent/15 text-accent-strong" : "text-text-tertiary hover:text-text-primary"
+              autoRead ? "bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong" : "text-text-tertiary hover:text-text-primary"
             }`}
           >
             <SpeakerIcon className="h-4 w-4" muted={!autoRead} />
@@ -362,9 +420,16 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
                       />
                     </div>
                   ) : (
-                    <p className="max-w-[80%] rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
-                      {message.content}
-                    </p>
+                    <div className="flex max-w-[80%] flex-col items-end gap-1.5">
+                      {message.attachments.map((attachment) => (
+                        <AttachmentView key={attachment.path} attachment={attachment} />
+                      ))}
+                      {message.content && (
+                        <p className="rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
+                          {message.content}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -396,37 +461,19 @@ export function ConversationScreen({ character, onBack }: ConversationScreenProp
         </div>
       </div>
 
-      {/* Composer — glass, part of the environment, never covers the last message */}
-      <div className="chrome-surface shrink-0 border-t border-[var(--glass-1-border)] px-3 pb-[env(safe-area-inset-bottom)] pt-2.5 sm:px-6">
-        <div className="mx-auto flex max-w-xl flex-col gap-1.5 pb-2.5">
-          {sendError && <p className="text-caption text-coral">{sendError}</p>}
-          <div className="flex items-end gap-2">
-            <textarea
-              rows={1}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  handleSend();
-                }
-              }}
-              disabled={!user || loading || Boolean(loadError)}
-              placeholder={`Message ${character.name}...`}
-              className="max-h-28 flex-1 resize-none rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-[1rem] leading-snug text-text-primary placeholder:text-text-tertiary focus:outline-none disabled:opacity-50"
-            />
-            <button
-              type="button"
-              onClick={handleSend}
-              disabled={!user || loading || Boolean(loadError) || !draft.trim() || isTyping}
-              aria-label="Send"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition duration-fast ease-out active:scale-95 disabled:opacity-40"
-            >
-              <SendIcon className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Composer: floats above the bottom edge, never covers the last message */}
+      <ChatComposer
+        placeholder={`Message ${character.name}...`}
+        draft={draft}
+        onDraftChange={setDraft}
+        attachments={pending}
+        onAddFiles={addFiles}
+        onRemoveAttachment={removeAttachment}
+        onSend={handleSend}
+        disabled={!user || loading || Boolean(loadError)}
+        busy={isTyping}
+        error={sendError}
+      />
     </div>
   );
 }

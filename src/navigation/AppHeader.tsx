@@ -22,7 +22,7 @@ export function AppHeader() {
           <button
             type="button"
             aria-label="Profile"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-accent/15 text-accent-strong"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong"
           >
             <UserIcon className="h-[18px] w-[18px]" />
           </button>

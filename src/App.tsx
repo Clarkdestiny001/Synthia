@@ -75,9 +75,8 @@ function AppShell() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (authLoading) return; // user isn't known yet — avoid a premature fetch that undercounts "your characters"
     loadCharacters();
-  }, [authLoading, loadCharacters]);
+  }, [loadCharacters]);
 
   useEffect(() => {
     function handlePopState() {
@@ -146,7 +145,7 @@ function AppShell() {
   return (
     <div className="atmosphere min-h-screen">
       <AppHeader />
-      <main className="pb-24">
+      <main className="pb-32">
         {route === "home" &&
           (charactersLoading ? (
             <CenteredMessage label="Loading characters..." />

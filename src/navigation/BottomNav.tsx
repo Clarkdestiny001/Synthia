@@ -1,19 +1,19 @@
 import type { ComponentType, SVGProps } from "react";
-import { ChatIcon, CompassIcon, HomeIcon, PlusIcon } from "../components/icons";
+import { ChatIcon, CompassIcon, CreateIcon, HomeIcon } from "../components/icons";
 
 export type RouteKey = "home" | "discover" | "conversations" | "create";
 
 interface Tab {
   key: RouteKey;
   label: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
+  Icon: ComponentType<SVGProps<SVGSVGElement> & { filled?: boolean }>;
 }
 
 const TABS: Tab[] = [
   { key: "home", label: "Home", Icon: HomeIcon },
   { key: "discover", label: "Discover", Icon: CompassIcon },
   { key: "conversations", label: "Chats", Icon: ChatIcon },
-  { key: "create", label: "Create", Icon: PlusIcon },
+  { key: "create", label: "Create", Icon: CreateIcon },
 ];
 
 interface BottomNavProps {
@@ -21,10 +21,14 @@ interface BottomNavProps {
   onNavigate: (route: RouteKey) => void;
 }
 
+/** A floating pill that hovers above the bottom edge, clear of the home bar. */
 export function BottomNav({ active, onNavigate }: BottomNavProps) {
   return (
-    <nav className="chrome-surface fixed inset-x-0 bottom-0 z-10 border-t border-[var(--glass-1-border)] px-2 pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto flex max-w-3xl items-center justify-around py-2">
+    <nav
+      aria-label="Main"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-10 px-4 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))]"
+    >
+      <div className="pointer-events-auto mx-auto flex max-w-sm items-center gap-1 rounded-[1.75rem] border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_10px_30px_rgba(8,16,32,0.28)] backdrop-blur-xl">
         {TABS.map(({ key, label, Icon }) => {
           const isActive = key === active;
           return (
@@ -32,11 +36,14 @@ export function BottomNav({ active, onNavigate }: BottomNavProps) {
               key={key}
               type="button"
               onClick={() => onNavigate(key)}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-4 py-1.5 text-[0.7rem] font-medium transition duration-fast ease-out active:scale-95 ${
-                isActive ? "bg-accent/12 text-accent-strong" : "text-text-tertiary"
+              aria-current={isActive ? "page" : undefined}
+              className={`flex flex-1 flex-col items-center gap-0.5 rounded-[1.4rem] py-2 text-[0.68rem] font-medium transition duration-fast ease-out active:scale-95 ${
+                isActive
+                  ? "bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong"
+                  : "text-text-tertiary hover:text-text-primary"
               }`}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-6 w-6" filled={isActive} />
               {label}
             </button>
           );

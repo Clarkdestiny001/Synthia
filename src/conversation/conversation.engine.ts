@@ -1,8 +1,9 @@
 import { conversationRepository } from "./conversation.repository";
 import { generateMockReply, getInitialMessages } from "./mockConversation";
-import type { Session, Message, MessageFeedback } from "./conversation.model";
+import type { Session, Message, MessageFeedback, Attachment } from "./conversation.model";
 import type { LLMProvider } from "../providers/llm-provider.interface";
 import type { CharacterPreview } from "../data/characters";
+import { stripDashes } from "../lib/text";
 
 /**
  * Provider-neutral, structured character identity — never persisted as a
@@ -47,9 +48,21 @@ function buildSystemPrompt(context: CharacterContext): string {
   }
   lines.push(
     "Keep replies conversational, natural, and appropriately brief, the way a person actually talks, not a formal essay.",
+    "Never use em dashes or en dashes anywhere. Use commas, periods or new sentences instead.",
+    "People can attach photos and files to their messages, shown to you as a line like [Attached: name (photo)]. You cannot open or see attachments yet. If one comes up, react to the fact that it was sent, say honestly that you can't view it yet, and ask them to tell you what's in it. Never pretend to see it.",
     "You are a fictional, original character. Never claim to be a real person, and never claim this conversation is anything other than talking with a fictional character."
   );
   return lines.join("\n");
+}
+
+/** Tells the model that files were sent, since it can't see them. */
+function withAttachmentNote(content: string, attachments: Attachment[]): string {
+  if (attachments.length === 0) return content;
+  const list = attachments
+    .map((a) => `${a.name} (${a.mime.startsWith("image/") ? "photo" : "file"})`)
+    .join(", ");
+  const note = `[Attached: ${list}]`;
+  return content ? `${content}\n${note}` : note;
 }
 
 export interface OpenConversationResult {
@@ -86,6 +99,8 @@ export interface SendMessageParams {
   session: Session;
   character: CharacterPreview;
   content: string;
+  /** Files picked with the plus button. Uploaded here, then saved with the message. */
+  files?: File[];
   /** History as it stood *before* this message — used both for the mock
    *  turn count and as the provider's conversation history. */
   history: Message[];
@@ -108,13 +123,22 @@ async function generateReplyText(
   userMessage: string,
   provider?: LLMProvider
 ): Promise<string> {
+  return stripDashes(await rawReplyText(character, history, userMessage, provider));
+}
+
+async function rawReplyText(
+  character: CharacterPreview,
+  history: Message[],
+  userMessage: string,
+  provider?: LLMProvider
+): Promise<string> {
   if (provider) {
     const context = buildCharacterContext(character);
     const { text } = await provider.generateReply({
       systemPrompt: buildSystemPrompt(context),
       history: history.map((message) => ({
         role: message.role === "character" ? ("assistant" as const) : ("user" as const),
-        content: message.content,
+        content: withAttachmentNote(message.content, message.attachments),
       })),
       userMessage,
     });
@@ -131,15 +155,24 @@ async function generateReplyText(
  * removed again, so failed attempts never pile up in the history.
  */
 export async function sendMessage(params: SendMessageParams): Promise<SendMessageResult> {
-  const { session, character, content, history, provider } = params;
+  const { session, character, content, history, provider, files = [] } = params;
 
-  const userMessage = await conversationRepository.addMessage(session.id, "user", content);
+  const attachments = files.length > 0 ? await conversationRepository.uploadAttachments(session.userId, files) : [];
+
+  let userMessage: Message;
+  try {
+    userMessage = await conversationRepository.addMessage(session.id, "user", content, attachments);
+  } catch (error) {
+    await conversationRepository.removeAttachments(attachments);
+    throw error;
+  }
 
   let replyText: string;
   try {
-    replyText = await generateReplyText(character, history, content, provider);
+    replyText = await generateReplyText(character, history, withAttachmentNote(content, attachments), provider);
   } catch (error) {
     await conversationRepository.deleteMessage(userMessage.id).catch(() => undefined);
+    await conversationRepository.removeAttachments(attachments);
     throw error;
   }
 
@@ -183,7 +216,7 @@ export async function regenerateReply(params: RegenerateReplyParams): Promise<Me
   const replyText = await generateReplyText(
     character,
     messages.slice(0, userIndex),
-    messages[userIndex].content,
+    withAttachmentNote(messages[userIndex].content, messages[userIndex].attachments),
     provider
   );
 
@@ -195,4 +228,9 @@ export async function regenerateReply(params: RegenerateReplyParams): Promise<Me
 /** Saves (or clears, with null) a like/dislike on a character reply. */
 export function setMessageFeedback(messageId: string, feedback: MessageFeedback | null): Promise<void> {
   return conversationRepository.setFeedback(messageId, feedback);
+}
+
+/** A short-lived link for showing an attachment in the chat. */
+export function getAttachmentUrl(path: string): Promise<string | null> {
+  return conversationRepository.getAttachmentUrl(path);
 }
