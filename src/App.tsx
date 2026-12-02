@@ -13,7 +13,8 @@ import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./chara
 import type { CharacterPreview } from "./data/characters";
 import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
-import { displayFirstName } from "./lib/userProfile";
+import { displayFirstName, isProfileComplete } from "./lib/userProfile";
+import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
 
 interface CharacterView {
   characterId: string;
@@ -128,6 +129,9 @@ function AppShell() {
     loadCharacters();
     openCharacterProfile(characterId);
   }
+
+  // Second step of making an account: ask for name, date of birth and gender.
+  if (!authLoading && user && !isProfileComplete(user)) return <ProfileSetupScreen />;
 
   if (characterView) {
     if (activeCharacterLoading || !activeCharacter) {

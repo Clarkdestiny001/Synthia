@@ -63,3 +63,9 @@ export function displayFirstName(user: UserLike): string | undefined {
   const first = source.split(/[\s._-]+/)[0];
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : undefined;
 }
+
+/** True once the person has given their name, date of birth and gender. */
+export function isProfileComplete(user: UserLike): boolean {
+  const profile = readUserProfile(user);
+  return Boolean(profile.name && profile.gender && profile.dateOfBirth);
+}

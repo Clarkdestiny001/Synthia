@@ -3,8 +3,8 @@ import type { Session, User } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import type { Gender } from "../lib/userProfile";
 
-/** What the sign-up form collects besides email and password. */
-export interface SignUpProfile {
+/** The details asked for on the page after the email is verified. */
+export interface ProfileDetails {
   name: string;
   dateOfBirth: string;
   gender: Gender;
@@ -19,11 +19,9 @@ interface AuthContextValue {
   signInWithEmail: (email: string) => Promise<{ error: string | null }>;
   signInWithPassword: (email: string, password: string) => Promise<{ error: string | null }>;
   /** `needsConfirmation` is true when Supabase requires email confirmation before a session exists. */
-  signUpWithPassword: (
-    email: string,
-    password: string,
-    profile: SignUpProfile
-  ) => Promise<{ error: string | null; needsConfirmation: boolean }>;
+  signUpWithPassword: (email: string, password: string) => Promise<{ error: string | null; needsConfirmation: boolean }>;
+  /** Saves name, date of birth and gender on the account. */
+  saveProfile: (details: ProfileDetails) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -96,8 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signUpWithPassword(
     email: string,
-    password: string,
-    profile: SignUpProfile
+    password: string
   ): Promise<{ error: string | null; needsConfirmation: boolean }> {
     if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR, needsConfirmation: false };
 
@@ -106,14 +103,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       options: {
         emailRedirectTo: window.location.origin,
-        // Saved on the account so every device and every character sees it.
-        data: { full_name: profile.name, date_of_birth: profile.dateOfBirth, gender: profile.gender },
       },
     });
     if (error) return { error: mapAuthError(error.message), needsConfirmation: false };
 
     // Supabase returns a user but no session when email confirmation is required.
     return { error: null, needsConfirmation: !data.session };
+  }
+
+  async function saveProfile(details: ProfileDetails): Promise<{ error: string | null }> {
+    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    // Saved on the account so every device and every character sees it.
+    const { data, error } = await supabase.auth.updateUser({
+      data: { full_name: details.name, date_of_birth: details.dateOfBirth, gender: details.gender },
+    });
+    if (error) return { error: "Couldn't save that. Please try again." };
+    const updated = data.user;
+    if (updated) setSession((current) => (current ? { ...current, user: updated } : current));
+    return { error: null };
   }
 
   async function signOut() {
@@ -128,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signInWithEmail,
     signInWithPassword,
     signUpWithPassword,
+    saveProfile,
     signOut,
   };
 

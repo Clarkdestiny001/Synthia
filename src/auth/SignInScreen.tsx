@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { BackIcon, MailIcon } from "../components/icons";
-import { validateSignUpProfile, type Gender } from "../lib/userProfile";
 import { useAuth } from "./AuthProvider";
 
 interface SignInScreenProps {
@@ -20,34 +19,17 @@ const HERO_SRC = "/login-hero.svg";
 const inputClass =
   "w-full rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] text-[#0f1b2e] shadow-[inset_0_1px_3px_rgba(15,27,46,0.08)] placeholder:text-[#7b879c] focus:outline-none focus:ring-2 focus:ring-[#0f1b2e]/20 dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7] dark:shadow-none dark:placeholder:text-[#7f8aa3] dark:focus:ring-white/25";
 
-const labelClass = "px-2 text-[0.75rem] font-semibold text-[#4a566b] dark:text-[#9aa6bd]";
-
 const darkButton =
   "flex w-full items-center justify-center gap-2.5 rounded-full bg-[#0f1b2e] px-5 py-3.5 text-[1rem] font-semibold text-white shadow-[0_8px_20px_rgba(15,27,46,0.25)] transition duration-fast ease-out active:scale-[0.98] disabled:opacity-60 dark:bg-white dark:text-[#0f1b2e] dark:shadow-none";
 
 const lightButton =
   "flex w-full items-center justify-center gap-2.5 rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] font-semibold text-[#0f1b2e] shadow-[0_4px_14px_rgba(15,27,46,0.08)] transition duration-fast ease-out active:scale-[0.98] dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7] dark:shadow-none";
 
-const GENDERS: { value: Gender; label: string }[] = [
-  { value: "male", label: "Male" },
-  { value: "female", label: "Female" },
-];
-
-function todayIso(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
-}
-
 export function SignInScreen({ onBack }: SignInScreenProps) {
   const { signInWithEmail, signInWithPassword, signUpWithPassword } = useAuth();
 
   const [view, setView] = useState<View>("landing");
   const [mode, setMode] = useState<Mode>("signup");
-  const [name, setName] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [gender, setGender] = useState<Gender | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -67,14 +49,6 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) return;
 
-    if (mode === "signup") {
-      const problem = validateSignUpProfile({ name, dateOfBirth, gender });
-      if (problem) {
-        setError(problem);
-        return;
-      }
-    }
-
     setError(null);
     setSubmitting(true);
 
@@ -83,11 +57,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       if (signInError) setError(signInError);
       // On success, the auth session updates and the app navigates away from this screen.
     } else {
-      const { error: signUpError, needsConfirmation } = await signUpWithPassword(trimmedEmail, password, {
-        name,
-        dateOfBirth,
-        gender: gender as Gender,
-      });
+      const { error: signUpError, needsConfirmation } = await signUpWithPassword(trimmedEmail, password);
       if (signUpError) setError(signUpError);
       else if (needsConfirmation) setConfirmationRequired(true);
     }
@@ -175,7 +145,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               </p>
               {!showConfirmationMessage && (
                 <p className="text-[0.95rem] text-[#4a566b] dark:text-[#9aa6bd]">
-                  {mode === "signin" ? "Use your email and password, or a sign-in link." : "Tell us a bit about you so your characters can get to know you."}
+                  {mode === "signin" ? "Use your email and password, or a sign-in link." : "Just an email and a password. You will add your details after you verify."}
                 </p>
               )}
             </div>
@@ -191,67 +161,6 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               </p>
             ) : (
               <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-2.5">
-                {mode === "signup" && (
-                  <>
-                    <div className="flex flex-col gap-1">
-                      <label htmlFor="su-name" className={labelClass}>
-                        Your name
-                      </label>
-                      <input
-                        id="su-name"
-                        type="text"
-                        required
-                        autoComplete="given-name"
-                        maxLength={40}
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        placeholder="What should they call you?"
-                        className={inputClass}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label htmlFor="su-dob" className={labelClass}>
-                        Date of birth
-                      </label>
-                      <input
-                        id="su-dob"
-                        type="date"
-                        required
-                        autoComplete="bday"
-                        max={todayIso()}
-                        value={dateOfBirth}
-                        onChange={(event) => setDateOfBirth(event.target.value)}
-                        className={`${inputClass} appearance-none dark:[color-scheme:dark]`}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <span id="su-gender" className={labelClass}>
-                        I am
-                      </span>
-                      <div role="radiogroup" aria-labelledby="su-gender" className="grid grid-cols-2 gap-2">
-                        {GENDERS.map((option) => {
-                          const selected = gender === option.value;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              onClick={() => setGender(option.value)}
-                              className={`rounded-full border px-5 py-3 text-[1rem] font-semibold transition duration-fast ease-out active:scale-[0.98] ${
-                                selected
-                                  ? "border-[#0f1b2e] bg-[#0f1b2e] text-white dark:border-white dark:bg-white dark:text-[#0f1b2e]"
-                                  : "border-white bg-white/90 text-[#0f1b2e] dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7]"
-                              }`}
-                            >
-                              {option.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
-                )}
                 <input
                   type="email"
                   required
