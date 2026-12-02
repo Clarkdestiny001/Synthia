@@ -186,6 +186,34 @@ export function SearchIcon({ filled: _filled, ...props }: IconProps) {
   );
 }
 
+export function BellIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10 5a2 2 0 1 1 4 0 7 7 0 0 1 4 6v3a4 4 0 0 0 2 3H4a4 4 0 0 0 2-3v-3a7 7 0 0 1 4-6" />
+      <path d="M9 17v1a3 3 0 0 0 6 0v-1" />
+    </Svg>
+  );
+}
+
+export function FlagIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 21V5" />
+      <path d="M5 5h11l-2 4 2 4H5" />
+    </Svg>
+  );
+}
+
+export function LogOutIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" />
+      <path d="M16 8l4 4-4 4" />
+      <path d="M20 12H9" />
+    </Svg>
+  );
+}
+
 export function SunIcon({ filled: _filled, ...props }: IconProps) {
   return (
     <Svg {...props}>

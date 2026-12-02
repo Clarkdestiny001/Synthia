@@ -14,6 +14,7 @@ import type { CharacterPreview } from "./data/characters";
 import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
+import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
 
 interface CharacterView {
@@ -46,6 +47,7 @@ function AppShell() {
   const { user, loading: authLoading } = useAuth();
 
   const [route, setRoute] = useState<RouteKey>("home");
+  const [showProfile, setShowProfile] = useState(false);
   const [characterView, setCharacterView] = useState<CharacterView | null>(() =>
     typeof window !== "undefined" ? parseCharacterPath(window.location.pathname) : null
   );
@@ -133,6 +135,21 @@ function AppShell() {
   // Second step of making an account: ask for name, date of birth and gender.
   if (!authLoading && user && !isProfileComplete(user)) return <ProfileSetupScreen />;
 
+  if (showProfile && !characterView) {
+    if (!user) {
+      return <SignInScreen onBack={() => setShowProfile(false)} />;
+    }
+    return (
+      <ProfileScreen
+        onBack={() => setShowProfile(false)}
+        onReportProblem={() => {
+          setShowProfile(false);
+          openConversation(SYNTHIA_ID, "I want to report a problem: ");
+        }}
+      />
+    );
+  }
+
   if (characterView) {
     if (activeCharacterLoading || !activeCharacter) {
       return <CenteredMessage label={activeCharacterLoading ? "Loading..." : "That character couldn't be found."} />;
@@ -166,7 +183,7 @@ function AppShell() {
 
   return (
     <div className="atmosphere min-h-screen">
-      <AppHeader />
+      <AppHeader onOpenProfile={() => setShowProfile(true)} />
       <main className="pb-32">
         {route === "home" &&
           (charactersLoading ? (
