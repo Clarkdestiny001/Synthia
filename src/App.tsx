@@ -12,19 +12,8 @@ import { CreateCharacterScreen } from "./screens/CreateCharacterScreen";
 import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./characters/character.service";
 import type { CharacterPreview } from "./data/characters";
 import { SYNTHIA_ID } from "./characters/synthia";
-
-/** First name for the greeting, taken from the account. */
-function firstNameOf(user: { email?: string | null; user_metadata?: Record<string, unknown> } | null): string | undefined {
-  if (!user) return undefined;
-  const meta = user.user_metadata ?? {};
-  const raw =
-    (typeof meta.full_name === "string" && meta.full_name) ||
-    (typeof meta.name === "string" && meta.name) ||
-    user.email?.split("@")[0] ||
-    "";
-  const first = raw.trim().split(/[\s._-]+/)[0];
-  return first ? first.charAt(0).toUpperCase() + first.slice(1) : undefined;
-}
+import { ServiceCenter } from "./components/ServiceCenter";
+import { displayFirstName } from "./lib/userProfile";
 
 interface CharacterView {
   characterId: string;
@@ -160,11 +149,14 @@ function AppShell() {
     }
 
     return (
-      <CharacterProfileScreen
-        character={activeCharacter}
-        onBack={closeCharacterView}
-        onStartTalking={(characterId) => openConversation(characterId)}
-      />
+      <>
+        <CharacterProfileScreen
+          character={activeCharacter}
+          onBack={closeCharacterView}
+          onStartTalking={(characterId) => openConversation(characterId)}
+        />
+        <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} />
+      </>
     );
   }
 
@@ -179,8 +171,7 @@ function AppShell() {
             <HomeScreen
               characters={characters}
               ownCharacters={ownCharacters}
-              userName={firstNameOf(user)}
-              onAskSynthia={(draft) => openConversation(SYNTHIA_ID, draft)}
+              userName={displayFirstName(user)}
               onNavigate={setRoute}
               onOpenCharacter={openCharacterProfile}
             />
@@ -196,6 +187,7 @@ function AppShell() {
             <SignInScreen onBack={() => setRoute("home")} />
           ))}
       </main>
+      {!(route === "create" && !user) && <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} />}
       <BottomNav active={route} onNavigate={setRoute} />
     </div>
   );

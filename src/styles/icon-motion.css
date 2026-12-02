@@ -45,6 +45,10 @@
 [aria-current="page"] .ic-user { animation: ic-user 0.4s ease-out; }
 [aria-current="page"] .ic-plus { animation: ic-plus 0.35s ease-out; }
 
+/* A new icon swinging into place (used by the light and dark mode switch). */
+@keyframes ic-pop { from { transform: rotate(-90deg) scale(0.5); opacity: 0; } to { transform: none; opacity: 1; } }
+.ic-pop { animation: ic-pop 0.4s var(--ease-out, ease-out); }
+
 @media (prefers-reduced-motion: reduce) {
   [class*="ic-"] { animation: none !important; }
 }

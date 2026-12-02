@@ -177,6 +177,49 @@ export function MailIcon({ filled: _filled, ...props }: IconProps) {
   );
 }
 
+export function SearchIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </Svg>
+  );
+}
+
+export function SunIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="m4.93 4.93 1.41 1.41" />
+      <path d="m17.66 17.66 1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="m6.34 17.66-1.41 1.41" />
+      <path d="m19.07 4.93-1.41 1.41" />
+    </Svg>
+  );
+}
+
+export function MoonIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </Svg>
+  );
+}
+
+/** Synthia's service center icon: a shield with her badge star. */
+export function ServiceIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+      <path d="m12 8.2 1.15 2.4 2.6.35-1.9 1.8.5 2.6L12 14.1l-2.35 1.25.5-2.6-1.9-1.8 2.6-.35z" />
+    </Svg>
+  );
+}
+
 export function CheckIcon({ filled: _filled, ...props }: IconProps) {
   return (
     <Svg {...props}>

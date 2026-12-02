@@ -4,7 +4,7 @@ import type { Session, Message, MessageFeedback, Attachment } from "./conversati
 import type { LLMProvider } from "../providers/llm-provider.interface";
 import type { CharacterPreview } from "../data/characters";
 import { stripDashes } from "../lib/text";
-import type { AvatarSettings } from "../characters/avatarSettings.repository";
+import { ageFromDateOfBirth, type UserProfile } from "../lib/userProfile";
 
 /**
  * Provider-neutral, structured character identity, never persisted as a
@@ -20,11 +20,11 @@ export interface CharacterContext {
   behavioralRules: string[];
   /** Platform characters such as Synthia. */
   isSystem: boolean;
-  /** What this person told the avatar about themselves and how it should act. */
-  personalization?: AvatarSettings;
+  /** Who the person talking to the character is (name, gender, age). */
+  userProfile?: UserProfile;
 }
 
-export function buildCharacterContext(character: CharacterPreview, personalization?: AvatarSettings): CharacterContext {
+export function buildCharacterContext(character: CharacterPreview, userProfile?: UserProfile): CharacterContext {
   return {
     name: character.name,
     traits: character.traits ?? [],
@@ -33,7 +33,7 @@ export function buildCharacterContext(character: CharacterPreview, personalizati
     backstory: character.backstory,
     behavioralRules: character.behavioralRules ?? [],
     isSystem: Boolean(character.isSystem),
-    personalization,
+    userProfile,
   };
 }
 
@@ -67,6 +67,23 @@ function describeNow(): string {
   );
 }
 
+/** Lines that tell the character who it is talking to. */
+function describeUser(profile?: UserProfile): string[] {
+  if (!profile) return [];
+  const lines: string[] = [];
+  if (profile.name) {
+    lines.push(`The person you are talking to is called ${profile.name}. Use their name naturally now and then, not in every message.`);
+  }
+  if (profile.gender) {
+    lines.push(`They are ${profile.gender}. Use the right pronouns and words for them when it comes up, and never guess beyond this.`);
+  }
+  const age = profile.dateOfBirth ? ageFromDateOfBirth(profile.dateOfBirth) : undefined;
+  if (age !== undefined && age < 18) {
+    lines.push("The person is under 18. Keep everything age appropriate, and never flirt or get romantic with them.");
+  }
+  return lines;
+}
+
 function buildSystemPrompt(context: CharacterContext): string {
   const lines = [
     `You are ${context.name}. Speak and respond as this character in first person, never as an assistant describing or explaining them.`,
@@ -83,14 +100,7 @@ function buildSystemPrompt(context: CharacterContext): string {
       "Everyone on this platform answers to Synthia, the head of conduct. She is part HR, part police, part judge and part peacemaker, and every avatar is a little scared of her, you included. If she is mentioned, or the person threatens to report you or call her, get comically nervous and behave yourself. Keep it playful, and never let it stop you from being kind to the person."
     );
   }
-  const about = context.personalization?.aboutMe.trim();
-  const instructions = context.personalization?.instructions.trim();
-  if (about) lines.push(`What the person has told you about themselves: ${about}`);
-  if (instructions) {
-    lines.push(
-      `How the person wants you to act with them: ${instructions} Follow this as long as it does not break your core rules above or the safety rules below.`
-    );
-  }
+  lines.push(...describeUser(context.userProfile));
   lines.push(
     "Keep replies conversational, natural, and appropriately brief, the way a person actually talks, not a formal essay.",
     "Never use em dashes or en dashes anywhere. Use commas, periods or new sentences instead.",
@@ -160,7 +170,7 @@ export interface SendMessageParams {
   /** Omitted until a real integration exists, the mock layer is used instead. */
   provider?: LLMProvider;
   /** This person's own notes for this avatar, if they wrote any. */
-  personalization?: AvatarSettings;
+  userProfile?: UserProfile;
 }
 
 export interface SendMessageResult {
@@ -177,9 +187,9 @@ async function generateReplyText(
   history: Message[],
   userMessage: string,
   provider?: LLMProvider,
-  personalization?: AvatarSettings
+  userProfile?: UserProfile
 ): Promise<string> {
-  return stripDashes(await rawReplyText(character, history, userMessage, provider, personalization));
+  return stripDashes(await rawReplyText(character, history, userMessage, provider, userProfile));
 }
 
 async function rawReplyText(
@@ -187,10 +197,10 @@ async function rawReplyText(
   history: Message[],
   userMessage: string,
   provider?: LLMProvider,
-  personalization?: AvatarSettings
+  userProfile?: UserProfile
 ): Promise<string> {
   if (provider) {
-    const context = buildCharacterContext(character, personalization);
+    const context = buildCharacterContext(character, userProfile);
     const { text } = await provider.generateReply({
       systemPrompt: `${buildSystemPrompt(context)}\n\n${describeNow()}`,
       history: history.map((message) => ({
@@ -212,7 +222,7 @@ async function rawReplyText(
  * removed again, so failed attempts never pile up in the history.
  */
 export async function sendMessage(params: SendMessageParams): Promise<SendMessageResult> {
-  const { session, character, content, history, provider, personalization, files = [] } = params;
+  const { session, character, content, history, provider, userProfile, files = [] } = params;
 
   const attachments = files.length > 0 ? await conversationRepository.uploadAttachments(session.userId, files) : [];
 
@@ -226,7 +236,7 @@ export async function sendMessage(params: SendMessageParams): Promise<SendMessag
 
   let replyText: string;
   try {
-    replyText = await generateReplyText(character, history, withAttachmentNote(content, attachments), provider, personalization);
+    replyText = await generateReplyText(character, history, withAttachmentNote(content, attachments), provider, userProfile);
   } catch (error) {
     await conversationRepository.deleteMessage(userMessage.id).catch(() => undefined);
     await conversationRepository.removeAttachments(attachments);
@@ -244,7 +254,7 @@ export interface RegenerateReplyParams {
   /** The whole conversation as shown; its last message must be a character reply. */
   messages: Message[];
   provider?: LLMProvider;
-  personalization?: AvatarSettings;
+  userProfile?: UserProfile;
 }
 
 /**
@@ -253,7 +263,7 @@ export interface RegenerateReplyParams {
  * failure leaves the conversation exactly as it was.
  */
 export async function regenerateReply(params: RegenerateReplyParams): Promise<Message> {
-  const { session, character, messages, provider, personalization } = params;
+  const { session, character, messages, provider, userProfile } = params;
 
   const last = messages[messages.length - 1];
   if (!last || last.role !== "character") {
@@ -276,7 +286,7 @@ export async function regenerateReply(params: RegenerateReplyParams): Promise<Me
     messages.slice(0, userIndex),
     withAttachmentNote(messages[userIndex].content, messages[userIndex].attachments),
     provider,
-    personalization
+    userProfile
   );
 
   const fresh = await conversationRepository.addMessage(session.id, "character", replyText);

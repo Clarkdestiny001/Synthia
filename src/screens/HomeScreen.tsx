@@ -2,8 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "../components/Button";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { GlassPanel } from "../components/GlassPanel";
-import { PlusIcon, SendIcon } from "../components/icons";
-import { SYNTHIA_ID } from "../characters/synthia";
+import { PlusIcon, SearchIcon } from "../components/icons";
 import type { CharacterPreview } from "../data/characters";
 import type { RouteKey } from "../navigation/BottomNav";
 
@@ -14,8 +13,6 @@ interface HomeScreenProps {
   userName?: string;
   onNavigate: (route: RouteKey) => void;
   onOpenCharacter: (characterId: string) => void;
-  /** Opens a chat with Synthia, with the typed text already in the message box. */
-  onAskSynthia: (draft: string) => void;
 }
 
 interface Category {
@@ -36,12 +33,6 @@ const CATEGORIES: Category[] = [
   { key: "coach", label: "Coach", hint: "Goals and motivation", emoji: "💪", words: ["coach", "motivat", "driven", "disciplin", "encourag", "confident"] },
   { key: "stories", label: "Storytellers", hint: "Tales and worlds", emoji: "🌙", words: ["story", "imagin", "dream", "creative", "adventur", "mysterious"] },
   { key: "deep", label: "Deep talks", hint: "Calm and thoughtful", emoji: "🧠", words: ["thoughtful", "calm", "deep", "reflect", "philosoph", "gentle", "listen"] },
-];
-
-const STARTERS = [
-  { label: "Report an avatar", text: "I want to report an avatar: " },
-  { label: "Settle a dispute", text: "An avatar and I have a disagreement: " },
-  { label: "I need help", text: "I need help with: " },
 ];
 
 function matchesCategory(character: CharacterPreview, category: Category): boolean {
@@ -106,20 +97,21 @@ export function HomeScreen({
   userName,
   onNavigate,
   onOpenCharacter,
-  onAskSynthia,
 }: HomeScreenProps) {
-  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
   const ownIds = new Set(ownCharacters.map((character) => character.id));
   const discoverCharacters = characters.filter((character) => !ownIds.has(character.id));
   const activeCategory = CATEGORIES.find((category) => category.key === activeKey) ?? null;
   const everyone = [...ownCharacters, ...discoverCharacters];
+  const needle = query.trim().toLowerCase();
   const inCategory = activeCategory ? everyone.filter((character) => matchesCategory(character, activeCategory)) : [];
-
-  function ask() {
-    onAskSynthia(draft.trim());
-  }
+  const found = needle
+    ? everyone.filter((character) =>
+        [character.name, character.tag, character.tagline].filter(Boolean).join(" ").toLowerCase().includes(needle)
+      )
+    : [];
 
   return (
     <div className="enter-rise mx-auto flex max-w-xl flex-col gap-7 px-4 pb-4 pt-6 sm:px-8 sm:pt-10">
@@ -130,58 +122,29 @@ export function HomeScreen({
           Who do you want to talk to today?
         </h1>
         <p className="max-w-xs text-body text-text-secondary">
-          Meet characters who remember you. Got a problem? Synthia sorts it out.
+          Meet characters who remember you. Tap the shield any time if you need Synthia.
         </p>
       </div>
 
-      {/* Synthia, on everyone's page */}
-      <GlassPanel level={2} className="flex flex-col gap-3 p-3.5">
-        <div className="flex items-center gap-3 px-1">
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full">
-            <CharacterPortrait id={SYNTHIA_ID} name="Synthia" hue={215} motif="star" size="fill" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-caption font-semibold text-text-primary">Synthia</p>
-            <p className="text-[0.7rem] text-text-tertiary">Head of conduct. Every avatar answers to her.</p>
-          </div>
-        </div>
-
-        <textarea
-          rows={2}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              ask();
-            }
-          }}
-          placeholder="Report a problem, settle a dispute, or ask for help..."
-          className="w-full resize-none bg-transparent px-1 text-[1rem] leading-snug text-text-primary placeholder:text-text-tertiary focus:outline-none"
+      {/* Search */}
+      <GlassPanel level={2} className="flex items-center gap-2 !rounded-full p-1.5 pl-4">
+        <SearchIcon className="h-[1.1rem] w-[1.1rem] shrink-0 text-text-tertiary" />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label="Search characters"
+          placeholder="Search characters"
+          className="min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-text-primary placeholder:text-text-tertiary focus:outline-none"
         />
-
-        <div className="flex items-end gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap gap-2">
-            {STARTERS.map((starter) => (
-              <button
-                key={starter.label}
-                type="button"
-                onClick={() => setDraft(starter.text)}
-                className="rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-3 py-1.5 text-[0.75rem] font-medium text-text-secondary active:scale-95"
-              >
-                {starter.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={ask}
-            aria-label="Talk to Synthia"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition duration-fast ease-out active:scale-95"
-          >
-            <SendIcon className="h-4 w-4" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate("create")}
+          aria-label="Create a character"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-strong text-white transition duration-fast ease-out active:scale-90"
+        >
+          <PlusIcon className="h-5 w-5" />
+        </button>
       </GlassPanel>
 
       {/* Categories */}
@@ -216,7 +179,25 @@ export function HomeScreen({
       </section>
 
       {/* Results */}
-      {activeCategory ? (
+      {needle ? (
+        <section className="flex flex-col gap-3">
+          <p className="text-body font-semibold text-text-primary">Results</p>
+          {found.length > 0 ? (
+            <Row>
+              {found.map((character) => (
+                <CharacterCard
+                  key={character.id}
+                  character={character}
+                  badge={ownIds.has(character.id) ? "Yours" : character.tag}
+                  onOpen={onOpenCharacter}
+                />
+              ))}
+            </Row>
+          ) : (
+            <p className="text-body text-text-secondary">No one matches that. Try another name.</p>
+          )}
+        </section>
+      ) : activeCategory ? (
         <section className="flex flex-col gap-3">
           <p className="text-body font-semibold text-text-primary">{activeCategory.label}</p>
           {inCategory.length > 0 ? (
