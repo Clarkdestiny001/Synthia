@@ -4,6 +4,7 @@ import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
 import { MessageActions } from "../components/MessageActions";
+import { MessageContent } from "../components/MessageContent";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
@@ -398,12 +399,12 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
                   )}
                   {isCharacter ? (
                     <div className="flex min-w-0 max-w-[88%] flex-col">
-                      <p
-                        className="break-words border-l-2 pl-3 text-body leading-relaxed text-text-primary"
+                      <div
+                        className="min-w-0 border-l-2 pl-3 text-body leading-relaxed text-text-primary"
                         style={{ borderColor: accent }}
                       >
-                        {message.content}
-                      </p>
+                        <MessageContent text={message.content} />
+                      </div>
                       <MessageActions
                         message={message}
                         characterName={character.name}
@@ -425,7 +426,7 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
                         <AttachmentView key={attachment.path} attachment={attachment} />
                       ))}
                       {message.content && (
-                        <p className="rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
+                        <p className="whitespace-pre-wrap break-words rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
                           {message.content}
                         </p>
                       )}

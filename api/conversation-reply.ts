@@ -60,7 +60,7 @@ interface HistoryTurn {
 
 type Provider = "groq" | "gemini";
 
-type UpstreamResult = { ok: true; text: string } | { ok: false; response: Response };
+type UpstreamResult = { ok: true; text: string; model?: string } | { ok: false; response: Response };
 
 interface AuthedUser {
   id: string;
@@ -177,10 +177,17 @@ interface ReplyContext {
  * The newest messages only (a bounded window), never the whole chat.
  */
 async function loadContext(user: AuthedUser, sessionId: string, userMessageId: string): Promise<ReplyContext | null> {
-  const sessions = await rest<{ id: string; user_id: string; character_id: string }[]>(
-    user.token,
-    `sessions?id=eq.${sessionId}&select=id,user_id,character_id`
-  );
+  // The session and its messages do not depend on each other, so ask for both at once.
+  const [sessions, newestFirst] = await Promise.all([
+    rest<{ id: string; user_id: string; character_id: string }[]>(
+      user.token,
+      `sessions?id=eq.${sessionId}&select=id,user_id,character_id`
+    ),
+    rest<MessageRow[]>(
+      user.token,
+      `messages?session_id=eq.${sessionId}&select=id,role,content,attachments&order=created_at.desc&limit=80`
+    ),
+  ]);
   const session = sessions?.[0];
   if (!session || session.user_id !== user.id || !UUID.test(session.character_id)) return null;
 
@@ -190,11 +197,6 @@ async function loadContext(user: AuthedUser, sessionId: string, userMessageId: s
   );
   const row = characters?.[0];
   if (!row) return null;
-
-  const newestFirst = await rest<MessageRow[]>(
-    user.token,
-    `messages?session_id=eq.${sessionId}&select=id,role,content,attachments&order=created_at.desc&limit=200`
-  );
   if (!newestFirst) return null;
   const messages = [...newestFirst].reverse();
 
@@ -271,8 +273,10 @@ export default async function handler(req: Request): Promise<Response> {
 
 async function handlePost(req: Request): Promise<Response> {
   // Auth first, before anything that could spend AI quota.
+  const startedAt = Date.now();
   const user = await getAuthenticatedUser(req);
-  console.log("[api/conversation-reply] auth check", { authenticated: Boolean(user) });
+  const authMs = Date.now() - startedAt;
+  console.log("[api/conversation-reply] auth check", { authenticated: Boolean(user), authMs });
   if (!user) {
     return json({ error: "Unauthorized" }, 401);
   }
@@ -297,7 +301,9 @@ async function handlePost(req: Request): Promise<Response> {
   if (typeof body.userMessageId !== "string" || !UUID.test(body.userMessageId)) return json({ error: "Invalid request." }, 400);
   const timeZone = typeof body.timeZone === "string" ? body.timeZone : undefined;
 
+  const contextStarted = Date.now();
   const context = await loadContext(user, body.sessionId, body.userMessageId);
+  const contextMs = Date.now() - contextStarted;
   if (!context) {
     return json({ error: "Couldn't find that conversation." }, 404);
   }
@@ -311,6 +317,7 @@ async function handlePost(req: Request): Promise<Response> {
   const tier = classifyTier(context.userMessage);
   console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier });
 
+  const modelStarted = Date.now();
   let result: UpstreamResult | null = null;
   if (hasProvider("groq")) {
     result = await callGroq(systemPrompt, context.history, context.userMessage, tier);
@@ -321,6 +328,15 @@ async function handlePost(req: Request): Promise<Response> {
     result = await callGemini(systemPrompt, context.history, context.userMessage, tier);
   }
   if (!result) return json({ error: "not_configured" }, 503);
+  console.log("[api/conversation-reply] timing", {
+    authMs,
+    contextMs,
+    modelMs: Date.now() - modelStarted,
+    totalMs: Date.now() - startedAt,
+    model: result.ok ? result.model : "none",
+    ok: result.ok,
+    tier,
+  });
 
   if (!result.ok) return result.response;
   return json({ text: result.text });
@@ -399,7 +415,7 @@ async function callGroq(
     }
     if (outcome.kind === "ok") {
       lastWorkingGroqModel = model;
-      return { ok: true, text: outcome.text };
+      return { ok: true, text: outcome.text, model };
     }
     if (outcome.kind === "network") {
       last = networkFailure("Groq", outcome.error);
@@ -538,6 +554,7 @@ const GEMINI_TOKENS: Record<Tier, number> = { light: 250, standard: 700, deep: 1
 type GeminiOutcome =
   | { kind: "ok"; text: string; cutOff: boolean; usage: unknown }
   | { kind: "empty_length" }
+  | { kind: "bad_param" }
   | { kind: "empty"; data: unknown }
   | { kind: "error"; status: number; detail: string }
   | { kind: "network"; error: unknown };
@@ -547,7 +564,8 @@ async function geminiCall(
   systemPrompt: string,
   history: HistoryTurn[],
   userMessage: string,
-  maxTokens: number
+  maxTokens: number,
+  minimalThinking: boolean
 ): Promise<GeminiOutcome> {
   const apiKey = process.env.GEMINI_API_KEY as string;
 
@@ -562,7 +580,13 @@ async function geminiCall(
   const requestBody = {
     contents,
     systemInstruction: { parts: [{ text: systemPrompt }] },
-    generationConfig: { temperature: 0.75, maxOutputTokens: maxTokens },
+    generationConfig: {
+      temperature: 0.75,
+      maxOutputTokens: maxTokens,
+      // Newer Gemini models think silently before answering, which is slow and eats the
+      // reply budget. Chat does not need it.
+      ...(minimalThinking ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+    },
   };
 
   console.log("[api/conversation-reply] calling Gemini", { model, maxTokens });
@@ -580,6 +604,9 @@ async function geminiCall(
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    if (response.status === 400 && minimalThinking && detail.toLowerCase().includes("thinking")) {
+      return { kind: "bad_param" };
+    }
     return { kind: "error", status: response.status, detail };
   }
 
@@ -608,8 +635,13 @@ async function runGeminiModel(
   tier: Tier
 ): Promise<GeminiOutcome> {
   let cap = GEMINI_TOKENS[tier];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap);
+  let minimalThinking = true;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking);
+    if (outcome.kind === "bad_param") {
+      minimalThinking = false;
+      continue;
+    }
     if (outcome.kind === "empty_length") {
       cap = Math.min(cap * 3, 6000);
       continue;
@@ -626,7 +658,7 @@ async function callGemini(
   tier: Tier
 ): Promise<UpstreamResult> {
   const outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier);
-  if (outcome.kind === "ok") return { ok: true, text: outcome.text };
+  if (outcome.kind === "ok") return { ok: true, text: outcome.text, model: geminiModelName() };
   if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
   if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
   return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);

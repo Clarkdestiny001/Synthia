@@ -14,7 +14,7 @@ type View = "landing" | "form";
 // The big picture in the middle of the page. This is placeholder art in the
 // public folder. To use your own picture, put it in the "public" folder
 // (for example public/login-hero.jpg) and change this one line.
-const HERO_SRC = "/login-hero.svg";
+const HERO_SRC = "/synthia-login.webp";
 
 const inputClass =
   "w-full rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] text-[#0f1b2e] shadow-[inset_0_1px_3px_rgba(15,27,46,0.08)] placeholder:text-[#7b879c] focus:outline-none focus:ring-2 focus:ring-[#0f1b2e]/20 dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7] dark:shadow-none dark:placeholder:text-[#7f8aa3] dark:focus:ring-white/25";
@@ -116,22 +116,16 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       </button>
       <ThemeToggle className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 !h-10 !w-10 bg-white/80 shadow-[0_2px_10px_rgba(15,27,46,0.1)] dark:bg-white/10 dark:shadow-none" />
 
-      {/* Wordmark and picture */}
-      <div className="flex flex-1 flex-col items-center justify-start px-4 pt-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))]">
-        <p
-          aria-hidden="true"
-          className="select-none text-[clamp(3.2rem,17vw,5.5rem)] font-black leading-none tracking-tighter text-white [text-shadow:0_2px_0_rgba(15,27,46,0.06)] dark:text-white/10 dark:[text-shadow:none]"
-        >
-          SYNTHIA
-        </p>
-        <img
-          src={HERO_SRC}
-          alt=""
-          className={`mt-2 w-full max-w-sm object-contain transition-all duration-300 ${
-            view === "form" ? "max-h-28 opacity-90" : "max-h-72"
-          }`}
-        />
-      </div>
+      {/* Picture: Synthia herself. It fades into the page so the card sits on top of it. */}
+      <img
+        src={HERO_SRC}
+        alt=""
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-0 w-full select-none object-cover transition-[height,object-position] duration-500 [mask-image:linear-gradient(to_bottom,black_62%,transparent)] dark:[filter:brightness(0.6)_saturate(1.05)] ${
+          view === "form" ? "h-[36dvh] object-[50%_34%]" : "h-[68dvh] object-[50%_14%]"
+        }`}
+      />
+      <div className="flex-1" />
 
       {/* Card */}
       <div className="enter-rise mx-3 mb-3 flex flex-col gap-4 rounded-[2rem] border border-white bg-[#f6f7fa] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_30px_rgba(15,27,46,0.08)] dark:border-white/10 dark:bg-[#131c2e] dark:shadow-none">
