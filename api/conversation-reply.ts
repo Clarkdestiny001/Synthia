@@ -1,49 +1,65 @@
+import {
+  CANDIDATE_MODELS,
+  DEFAULT_GROQ_MODEL,
+  GROQ_FALLBACK_MODELS,
+  HISTORY_MAX_CHARS,
+  HISTORY_MAX_MESSAGES,
+  profileFor,
+  supportsReasoningEffort,
+  type Tier,
+} from "./_lib/models";
+import { buildSystemPrompt, classifyTier, type PromptCharacter, type PromptUser } from "./_lib/prompt";
+import { MODEL_TESTS, TEST_CHARACTERS } from "./_lib/tests";
+
 // Minimal type shim so this checks cleanly without adding @types/node as a
 // dependency. Kept inline (not a separate .d.ts) because Vercel treats every
-// file directly under /api as its own function route.
+// file directly under /api as its own function route. (Helper files live in
+// /api/_lib, and Vercel ignores folders that start with an underscore.)
 declare const process: { env: Record<string, string | undefined> };
 
 // Server-side only. This is the one place in the app that reads AI provider
-// keys and the one place that talks to an AI provider. The browser never sees
-// a key and never calls a provider directly.
+// keys, the one place that talks to an AI provider, and now the one place
+// that builds the prompt. The browser only says WHICH chat and WHICH message
+// to answer; it never sends a system prompt, so it cannot fake one.
 export const config = { runtime: "edge" };
 
 // Which provider answers is decided by which key exists in the environment:
-//   GROQ_API_KEY   -> Groq (Llama by default). Preferred when present.
+//   GROQ_API_KEY   -> Groq. Preferred when present.
 //   GEMINI_API_KEY -> Google Gemini. Used only if there is no Groq key.
-// GROQ_MODEL (optional) overrides the Groq model without a code change.
-const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
-// If Groq says an account has no access to a model (404 model_not_found), the
-// next one in this list is tried, so one missing model never breaks the chat.
-const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-120b", "llama-3.1-8b-instant", "openai/gpt-oss-20b"];
+// GROQ_MODEL (optional) overrides the first Groq model without a code change.
+// DIAGNOSTICS_ENABLED=true (optional, temporary) switches on the model test.
 
 // Remembers which model last worked for this account, so later messages go
 // straight to it instead of retrying models that returned "not available".
 let lastWorkingGroqModel: string | null = null;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
 
 const GEMINI_MODEL = "gemini-3.5-flash";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 // Same Supabase project the client already talks to. The anon key is public
-// by design, so verifying a user's token with it needs no service-role key.
+// by design. Every database read below also carries the USER's own token, so
+// row level security decides what can be read, exactly as in the browser.
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface HistoryTurn {
   role: "user" | "assistant";
   content: string;
 }
 
-interface ReplyRequestBody {
-  systemPrompt?: string;
-  history?: HistoryTurn[];
-  userMessage?: string;
-}
-
 type Provider = "groq" | "gemini";
 
 type UpstreamResult = { ok: true; text: string } | { ok: false; response: Response };
+
+interface AuthedUser {
+  id: string;
+  token: string;
+  metadata: Record<string, unknown>;
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -60,10 +76,10 @@ function pickProvider(): Provider | null {
 
 /**
  * Verifies the caller's Supabase access token (the same session AuthProvider
- * manages client-side). Returns the user's id, or null for anything invalid.
- * Plain fetch on purpose: the Supabase SDK assumes a browser.
+ * manages client-side). Returns the user's id, token and account details, or
+ * null for anything invalid. Plain fetch on purpose: the SDK assumes a browser.
  */
-async function getAuthenticatedUserId(req: Request): Promise<string | null> {
+async function getAuthenticatedUser(req: Request): Promise<AuthedUser | null> {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     console.error("[api/conversation-reply] Supabase URL/anon key missing in this environment");
     return null;
@@ -75,25 +91,160 @@ async function getAuthenticatedUserId(req: Request): Promise<string | null> {
 
   try {
     const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: {
-        authorization: `Bearer ${match[1]}`,
-        apikey: SUPABASE_ANON_KEY,
-      },
+      headers: { authorization: `Bearer ${match[1]}`, apikey: SUPABASE_ANON_KEY },
     });
-
     if (!response.ok) {
       console.log("[api/conversation-reply] token verification rejected", { status: response.status });
       return null;
     }
-
-    const data = (await response.json()) as { id?: unknown };
-    return typeof data.id === "string" ? data.id : null;
+    const data = (await response.json()) as { id?: unknown; user_metadata?: unknown };
+    if (typeof data.id !== "string") return null;
+    const metadata =
+      typeof data.user_metadata === "object" && data.user_metadata !== null
+        ? (data.user_metadata as Record<string, unknown>)
+        : {};
+    return { id: data.id, token: match[1], metadata };
   } catch (error) {
     console.error("[api/conversation-reply] token verification threw", error);
     return null;
   }
 }
 
+// ---------------------------------------------------------------------------
+// Reading the chat from the database, as the user
+// ---------------------------------------------------------------------------
+async function rest<T>(token: string, path: string): Promise<T | null> {
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      headers: { apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      console.error("[api/conversation-reply] database read failed", { status: response.status });
+      return null;
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    console.error("[api/conversation-reply] database read threw", error);
+    return null;
+  }
+}
+
+interface AttachmentRow {
+  name?: string;
+  mime?: string;
+}
+
+interface MessageRow {
+  id: string;
+  role: "user" | "character";
+  content: string;
+  attachments?: AttachmentRow[] | null;
+}
+
+interface CharacterRow {
+  name: string;
+  traits: string[] | null;
+  speaking_style: string | null;
+  temperament: string | null;
+  backstory: string | null;
+  behavioral_rules: string[] | null;
+  is_system: boolean | null;
+}
+
+/** Tells the model that files were sent, since it can't see them. */
+function withAttachmentNote(content: string, attachments?: AttachmentRow[] | null): string {
+  if (!Array.isArray(attachments) || attachments.length === 0) return content;
+  const list = attachments
+    .map((a) => `${a.name ?? "file"} (${(a.mime ?? "").startsWith("image/") ? "photo" : "file"})`)
+    .join(", ");
+  const note = `[Attached: ${list}]`;
+  return content ? `${content}\n${note}` : note;
+}
+
+interface ReplyContext {
+  character: PromptCharacter;
+  history: HistoryTurn[];
+  userMessage: string;
+}
+
+/**
+ * Loads everything needed to answer one message, using the user's own token.
+ * The newest messages only (a bounded window), never the whole chat.
+ */
+async function loadContext(user: AuthedUser, sessionId: string, userMessageId: string): Promise<ReplyContext | null> {
+  const sessions = await rest<{ id: string; user_id: string; character_id: string }[]>(
+    user.token,
+    `sessions?id=eq.${sessionId}&select=id,user_id,character_id`
+  );
+  const session = sessions?.[0];
+  if (!session || session.user_id !== user.id || !UUID.test(session.character_id)) return null;
+
+  const characters = await rest<CharacterRow[]>(
+    user.token,
+    `characters?id=eq.${session.character_id}&select=name,traits,speaking_style,temperament,backstory,behavioral_rules,is_system`
+  );
+  const row = characters?.[0];
+  if (!row) return null;
+
+  const newestFirst = await rest<MessageRow[]>(
+    user.token,
+    `messages?session_id=eq.${sessionId}&select=id,role,content,attachments&order=created_at.desc&limit=200`
+  );
+  if (!newestFirst) return null;
+  const messages = [...newestFirst].reverse();
+
+  const index = messages.findIndex((message) => message.id === userMessageId);
+  if (index === -1 || messages[index].role !== "user") return null;
+
+  let before = messages.slice(0, index).slice(-HISTORY_MAX_MESSAGES);
+  let total = before.reduce((sum, message) => sum + message.content.length, 0);
+  while (before.length > 2 && total > HISTORY_MAX_CHARS) {
+    total -= before[0].content.length;
+    before = before.slice(1);
+  }
+
+  return {
+    character: {
+      name: row.name,
+      traits: row.traits ?? [],
+      speakingStyle: row.speaking_style,
+      temperament: row.temperament,
+      backstory: row.backstory,
+      behavioralRules: row.behavioral_rules ?? [],
+      isSystem: Boolean(row.is_system),
+    },
+    history: before.map((message) => ({
+      role: message.role === "character" ? ("assistant" as const) : ("user" as const),
+      content: withAttachmentNote(message.content, message.attachments),
+    })),
+    userMessage: withAttachmentNote(messages[index].content, messages[index].attachments),
+  };
+}
+
+/** Name, gender and an age band from the account. Never the date of birth. */
+function userForPrompt(metadata: Record<string, unknown>): PromptUser {
+  const rawName = typeof metadata.full_name === "string" ? metadata.full_name : typeof metadata.name === "string" ? metadata.name : "";
+  const name = rawName.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
+  const gender = metadata.gender === "male" || metadata.gender === "female" ? metadata.gender : undefined;
+
+  let isMinor = false;
+  const dob = typeof metadata.date_of_birth === "string" ? metadata.date_of_birth : "";
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  if (parts) {
+    const now = new Date();
+    let age = now.getUTCFullYear() - Number(parts[1]);
+    const beforeBirthday =
+      now.getUTCMonth() + 1 < Number(parts[2]) ||
+      (now.getUTCMonth() + 1 === Number(parts[2]) && now.getUTCDate() < Number(parts[3]));
+    if (beforeBirthday) age -= 1;
+    isMinor = age >= 0 && age < 18;
+  }
+  return { name, gender, isMinor };
+}
+
+// ---------------------------------------------------------------------------
+// Handler
+// ---------------------------------------------------------------------------
 export default async function handler(req: Request): Promise<Response> {
   // Cheap capability check: tells the client whether any AI provider is set
   // up, without spending a call. Unauthenticated, reveals only a boolean.
@@ -115,9 +266,9 @@ export default async function handler(req: Request): Promise<Response> {
 
 async function handlePost(req: Request): Promise<Response> {
   // Auth first, before anything that could spend AI quota.
-  const userId = await getAuthenticatedUserId(req);
-  console.log("[api/conversation-reply] auth check", { authenticated: Boolean(userId) });
-  if (!userId) {
+  const user = await getAuthenticatedUser(req);
+  console.log("[api/conversation-reply] auth check", { authenticated: Boolean(user) });
+  if (!user) {
     return json({ error: "Unauthorized" }, 401);
   }
 
@@ -127,27 +278,39 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "not_configured" }, 503);
   }
 
-  let body: ReplyRequestBody;
+  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown; diagnose?: unknown };
   try {
     body = await req.json();
   } catch {
     return json({ error: "Invalid request." }, 400);
   }
 
-  if (!body.userMessage || typeof body.userMessage !== "string") {
-    return json({ error: "Invalid request." }, 400);
+  if (body.diagnose !== undefined) {
+    return handleDiagnose(provider, body.diagnose);
   }
 
-  const history = Array.isArray(body.history) ? body.history : [];
-  console.log("[api/conversation-reply] request body shape", {
-    hasSystemPrompt: Boolean(body.systemPrompt),
-    historyLength: history.length,
+  if (typeof body.sessionId !== "string" || !UUID.test(body.sessionId)) return json({ error: "Invalid request." }, 400);
+  if (typeof body.userMessageId !== "string" || !UUID.test(body.userMessageId)) return json({ error: "Invalid request." }, 400);
+  const timeZone = typeof body.timeZone === "string" ? body.timeZone : undefined;
+
+  const context = await loadContext(user, body.sessionId, body.userMessageId);
+  if (!context) {
+    return json({ error: "Couldn't find that conversation." }, 404);
+  }
+
+  const systemPrompt = buildSystemPrompt({
+    character: context.character,
+    user: userForPrompt(user.metadata),
+    now: new Date(),
+    timeZone,
   });
+  const tier = classifyTier(context.userMessage);
+  console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier });
 
   const result =
     provider === "groq"
-      ? await callGroq(body.systemPrompt, history, body.userMessage)
-      : await callGemini(body.systemPrompt, history, body.userMessage);
+      ? await callGroq(systemPrompt, context.history, context.userMessage, tier)
+      : await callGemini(systemPrompt, context.history, context.userMessage, tier);
 
   if (!result.ok) return result.response;
   return json({ text: result.text });
@@ -180,10 +343,30 @@ function emptyFailure(provider: string, data: unknown): UpstreamResult {
 // ---------------------------------------------------------------------------
 // Groq (OpenAI-compatible chat completions)
 // ---------------------------------------------------------------------------
+type GroqMessage = { role: string; content: string };
+
+type GroqOutcome =
+  | { kind: "ok"; text: string; finishReason: string | null; usage: unknown; cutOff: boolean }
+  | { kind: "unavailable" }
+  | { kind: "bad_param" }
+  | { kind: "empty_length" }
+  | { kind: "empty"; data: unknown }
+  | { kind: "error"; status: number; detail: string }
+  | { kind: "network"; error: unknown };
+
+function groqMessages(systemPrompt: string, history: HistoryTurn[], userMessage: string): GroqMessage[] {
+  return [
+    { role: "system", content: systemPrompt },
+    ...history.map((turn) => ({ role: turn.role === "assistant" ? "assistant" : "user", content: turn.content })),
+    { role: "user", content: userMessage },
+  ];
+}
+
 async function callGroq(
-  systemPrompt: string | undefined,
+  systemPrompt: string,
   history: HistoryTurn[],
-  userMessage: string
+  userMessage: string,
+  tier: Tier
 ): Promise<UpstreamResult> {
   const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
   const ordered = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
@@ -191,104 +374,154 @@ async function callGroq(
     ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
     : ordered;
 
-  const messages = [
-    ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
-    ...history.map((turn) => ({
-      role: turn.role === "assistant" ? "assistant" : "user",
-      content: turn.content,
-    })),
-    { role: "user", content: userMessage },
-  ];
+  const messages = groqMessages(systemPrompt, history, userMessage);
 
-  let lastResult: UpstreamResult | null = null;
+  let last: UpstreamResult = {
+    ok: false,
+    response: json({ error: "The character couldn't respond right now." }, 502),
+  };
   for (const model of candidates) {
-    const outcome = await callGroqModel(model, messages);
-    if (outcome !== "model_unavailable") {
-      if (outcome.ok) lastWorkingGroqModel = model;
-      return outcome;
+    const outcome = await runGroqModel(model, messages, tier);
+    if (outcome.kind === "unavailable") {
+      if (model === lastWorkingGroqModel) lastWorkingGroqModel = null;
+      console.log("[api/conversation-reply] Groq model not available for this account, trying next", { model });
+      continue;
     }
-    if (model === lastWorkingGroqModel) lastWorkingGroqModel = null;
-    console.log("[api/conversation-reply] Groq model not available for this account, trying next", { model });
-    lastResult = {
-      ok: false,
-      response: json({ error: "The character couldn't respond right now." }, 502),
-    };
+    if (outcome.kind === "ok") {
+      lastWorkingGroqModel = model;
+      return { ok: true, text: outcome.text };
+    }
+    if (outcome.kind === "network") return networkFailure("Groq", outcome.error);
+    if (outcome.kind === "error") return upstreamFailure("Groq", outcome.status, outcome.detail);
+    last = emptyFailure("Groq", null);
+    return last;
   }
-  return lastResult as UpstreamResult;
+  return last;
 }
 
-async function callGroqModel(
+/**
+ * One model, with the per message budget. Handles two reasoning model quirks:
+ * a parameter the model rejects is dropped and retried, and a reply that ran
+ * out of budget while thinking is retried once with more room.
+ */
+async function runGroqModel(model: string, messages: GroqMessage[], tier: Tier): Promise<GroqOutcome> {
+  const profile = profileFor(model);
+  let cap = profile.maxTokens[tier];
+  let effort: "low" | "medium" | "high" | null =
+    supportsReasoningEffort(model) && profile.reasoningEffort ? profile.reasoningEffort[tier] : null;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const outcome = await groqCall(model, messages, profile.temperature, cap, effort);
+    if (outcome.kind === "bad_param" && effort) {
+      effort = null;
+      continue;
+    }
+    if (outcome.kind === "empty_length") {
+      cap = Math.min(cap * 2, 6000);
+      if (effort) effort = "low";
+      continue;
+    }
+    return outcome;
+  }
+  return { kind: "empty", data: "retries exhausted" };
+}
+
+async function groqCall(
   model: string,
-  messages: { role: string; content: string }[]
-): Promise<UpstreamResult | "model_unavailable"> {
+  messages: GroqMessage[],
+  temperature: number,
+  maxTokens: number,
+  effort: "low" | "medium" | "high" | null
+): Promise<GroqOutcome> {
   const apiKey = process.env.GROQ_API_KEY as string;
-
-  // Reasoning-style models (Qwen, gpt-oss) spend part of the budget
-  // "thinking", so they get a bigger cap than a plain chat model like Llama.
-  const lower = model.toLowerCase();
-  const maxTokens = lower.includes("qwen") || lower.includes("gpt-oss") ? 1500 : 300;
-
-  console.log("[api/conversation-reply] calling Groq", { model });
+  console.log("[api/conversation-reply] calling Groq", { model, maxTokens, effort });
 
   let response: Response;
   try {
     response = await fetch(GROQ_URL, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.9,
+        temperature,
         max_completion_tokens: maxTokens,
+        ...(effort ? { reasoning_effort: effort } : {}),
       }),
     });
   } catch (error) {
-    return networkFailure("Groq", error);
+    return { kind: "network", error };
   }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     if (response.status === 404 || detail.includes("model_not_found")) {
       console.error("[api/conversation-reply] Groq model_not_found", model, detail);
-      return "model_unavailable";
+      return { kind: "unavailable" };
     }
-    return upstreamFailure("Groq", response.status, detail);
+    if (response.status === 400 && effort && detail.toLowerCase().includes("reasoning")) {
+      return { kind: "bad_param" };
+    }
+    return { kind: "error", status: response.status, detail };
   }
 
   let data: unknown;
   try {
     data = await response.json();
   } catch {
-    return emptyFailure("Groq", null);
+    return { kind: "empty", data: null };
   }
 
-  const text = extractGroqText(data);
-  return text ? { ok: true, text } : emptyFailure("Groq", data);
+  const parsed = extractGroq(data);
+  if (!parsed.text) {
+    return parsed.finishReason === "length" ? { kind: "empty_length" } : { kind: "empty", data };
+  }
+  const cutOff = parsed.finishReason === "length";
+  return {
+    kind: "ok",
+    text: cutOff ? trimToSentence(parsed.text) : parsed.text,
+    finishReason: parsed.finishReason,
+    usage: parsed.usage,
+    cutOff,
+  };
 }
 
-function extractGroqText(data: unknown): string | null {
-  if (typeof data !== "object" || data === null) return null;
+function extractGroq(data: unknown): { text: string | null; finishReason: string | null; usage: unknown } {
+  const empty = { text: null, finishReason: null, usage: null };
+  if (typeof data !== "object" || data === null) return empty;
+  const usage = (data as { usage?: unknown }).usage ?? null;
   const choices = (data as { choices?: unknown }).choices;
-  if (!Array.isArray(choices) || choices.length === 0) return null;
+  if (!Array.isArray(choices) || choices.length === 0) return { ...empty, usage };
 
-  const content = (choices[0] as { message?: { content?: unknown } })?.message?.content;
-  if (typeof content !== "string") return null;
+  const choice = choices[0] as { message?: { content?: unknown }; finish_reason?: unknown };
+  const finishReason = typeof choice.finish_reason === "string" ? choice.finish_reason : null;
+  const content = choice.message?.content;
+  if (typeof content !== "string") return { text: null, finishReason, usage };
 
   // Some models wrap their reasoning in <think>...</think>; users never see it.
   const cleaned = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-  return cleaned.length > 0 ? cleaned : null;
+  return { text: cleaned.length > 0 ? cleaned : null, finishReason, usage };
+}
+
+/** If a reply was cut off by the limit, end it at the last full sentence. */
+function trimToSentence(text: string): string {
+  const matches = [...text.matchAll(/[.!?]["')\]]?(?=\s|$)/g)];
+  const last = matches[matches.length - 1];
+  if (!last || last.index === undefined) return text;
+  const end = last.index + last[0].length;
+  return end >= text.length * 0.5 ? text.slice(0, end).trim() : text;
 }
 
 // ---------------------------------------------------------------------------
 // Gemini (kept as an option; used only when there is no Groq key)
 // ---------------------------------------------------------------------------
+const GEMINI_TOKENS: Record<Tier, number> = { light: 250, standard: 700, deep: 1500 };
+
 async function callGemini(
-  systemPrompt: string | undefined,
+  systemPrompt: string,
   history: HistoryTurn[],
-  userMessage: string
+  userMessage: string,
+  tier: Tier
 ): Promise<UpstreamResult> {
   const apiKey = process.env.GEMINI_API_KEY as string;
 
@@ -302,11 +535,8 @@ async function callGemini(
 
   const requestBody = {
     contents,
-    ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
-    generationConfig: {
-      temperature: 0.9,
-      maxOutputTokens: 300,
-    },
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    generationConfig: { temperature: 0.75, maxOutputTokens: GEMINI_TOKENS[tier] },
   };
 
   console.log("[api/conversation-reply] calling Gemini", { model: GEMINI_MODEL });
@@ -315,10 +545,7 @@ async function callGemini(
   try {
     response = await fetch(GEMINI_URL, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(requestBody),
     });
   } catch (error) {
@@ -351,4 +578,61 @@ function extractGeminiText(data: unknown): string | null {
 
   const text = (parts[0] as { text?: unknown })?.text;
   return typeof text === "string" && text.trim().length > 0 ? text : null;
+}
+
+// ---------------------------------------------------------------------------
+// Model test (temporary). Switched on with DIAGNOSTICS_ENABLED=true.
+// Runs one fixed test on one model so Clark can compare models side by side.
+// ---------------------------------------------------------------------------
+async function handleDiagnose(provider: Provider, raw: unknown): Promise<Response> {
+  if (process.env.DIAGNOSTICS_ENABLED !== "true") {
+    return json({ error: "diagnostics_off" }, 403);
+  }
+  if (provider !== "groq") return json({ error: "diagnostics_need_groq" }, 400);
+  const request = (typeof raw === "object" && raw !== null ? raw : {}) as { list?: unknown; model?: unknown; testId?: unknown };
+
+  if (request.list) {
+    let listed: string[] = [];
+    try {
+      const response = await fetch(GROQ_MODELS_URL, {
+        headers: { authorization: `Bearer ${process.env.GROQ_API_KEY as string}` },
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { data?: { id?: unknown }[] };
+        listed = (data.data ?? []).map((model) => String(model.id));
+      }
+    } catch (error) {
+      console.error("[api/conversation-reply] model list failed", error);
+    }
+    return json({
+      candidates: CANDIDATE_MODELS.map((id) => ({ id, listed: listed.includes(id) })),
+      tests: MODEL_TESTS.map(({ id, label, character, message, lookFor }) => ({ id, label, character, message, lookFor })),
+    });
+  }
+
+  const test = MODEL_TESTS.find((candidate) => candidate.id === request.testId);
+  const model = typeof request.model === "string" && CANDIDATE_MODELS.includes(request.model) ? request.model : null;
+  if (!test || !model) return json({ error: "Invalid request." }, 400);
+
+  const systemPrompt = buildSystemPrompt({
+    character: TEST_CHARACTERS[test.character],
+    user: { name: "Tester", isMinor: false },
+    now: new Date(),
+    timeZone: "Africa/Lagos",
+  });
+  const tier = classifyTier(test.message);
+  const profile = profileFor(model);
+
+  const started = Date.now();
+  const outcome = await runGroqModel(model, groqMessages(systemPrompt, test.history, test.message), tier);
+  const ms = Date.now() - started;
+
+  const base = { model, testId: test.id, tier, maxTokens: profile.maxTokens[tier], ms };
+  if (outcome.kind === "ok") {
+    return json({ ...base, ok: true, text: outcome.text, finishReason: outcome.finishReason, cutOff: outcome.cutOff, usage: outcome.usage });
+  }
+  if (outcome.kind === "unavailable") return json({ ...base, ok: false, problem: "not available for this account" });
+  if (outcome.kind === "error") return json({ ...base, ok: false, problem: `error ${outcome.status}` });
+  if (outcome.kind === "network") return json({ ...base, ok: false, problem: "network error" });
+  return json({ ...base, ok: false, problem: "empty reply" });
 }

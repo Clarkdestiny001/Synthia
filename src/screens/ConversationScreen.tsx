@@ -16,7 +16,6 @@ import {
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { ProviderError, geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
 import { isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
-import { readUserProfile } from "../lib/userProfile";
 
 const MAX_ATTACHMENTS = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -47,7 +46,6 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
   const [draft, setDraft] = useState(initialDraft ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   // Name, gender and age, so the character talks to the right person the right way.
-  const userProfile = readUserProfile(user);
   const [isTyping, setIsTyping] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
@@ -203,7 +201,6 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
         files: sending.map((item) => item.file),
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
-        userProfile,
       });
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
@@ -253,7 +250,6 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
         character,
         messages: snapshot,
         provider: useGemini ? geminiProvider : undefined,
-        userProfile,
       });
       setMessages([...snapshot.slice(0, -1), fresh]);
     } catch (error) {

@@ -7,7 +7,7 @@ const ENDPOINT = "/api/conversation-reply";
 export class ProviderError extends Error {}
 
 /**
- * Cached for the lifetime of the page load — one cheap capability check
+ * Cached for the lifetime of the page load, one cheap capability check
  * instead of one per message. Resolves false on any error, so a network
  * hiccup degrades to the mock layer rather than blocking sending.
  */
@@ -31,8 +31,8 @@ export function isGeminiConfigured(): Promise < boolean > {
  * all beyond this one fetch call.
  */
 export const geminiProvider: LLMProvider = {
-  async generateReply({ systemPrompt, history, userMessage }) {
-    // Same session AuthProvider already manages — the server verifies this
+  async generateReply({ sessionId, userMessageId, timeZone }) {
+    // Same session AuthProvider already manages, the server verifies this
     // exact token, so an unauthenticated caller (no session, no token)
     // never gets past the endpoint's auth check.
     const { data: sessionData } = await supabase.auth.getSession();
@@ -46,7 +46,7 @@ export const geminiProvider: LLMProvider = {
           "content-type": "application/json",
           ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
         },
-        body: JSON.stringify({ systemPrompt, history, userMessage }),
+        body: JSON.stringify({ sessionId, userMessageId, timeZone }),
       });
     } catch {
       throw new ProviderError("Couldn't reach the server. Check your connection and try again.");
@@ -65,6 +65,9 @@ export const geminiProvider: LLMProvider = {
       }
       if (code === "ai_busy") {
         throw new ProviderError("The AI is busy right now. Wait a minute and try again.");
+      }
+      if (response.status === 404) {
+        throw new ProviderError("Couldn't find that conversation. Go back and open it again.");
       }
       throw new ProviderError("The character couldn't respond right now.");
     }

@@ -1,4 +1,5 @@
 import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
+import { ModelTestPanel } from "../components/ModelTestPanel";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 import { readUserProfile } from "../lib/userProfile";
@@ -22,7 +23,7 @@ interface ProfileScreenProps {
   onReportProblem: () => void;
 }
 
-type View = "main" | "appearance" | "feedback" | "notifications" | "chat";
+type View = "main" | "appearance" | "feedback" | "notifications" | "chat" | "modeltest";
 
 type IconComponent = ComponentType<{ className?: string }>;
 
@@ -32,6 +33,7 @@ const PAGE_TITLES: Record<View, string> = {
   feedback: "Send feedback",
   notifications: "Notifications",
   chat: "Chat settings",
+  modeltest: "Model test",
 };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -231,6 +233,7 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
             <Section title="Support">
               <Row icon={FlagIcon} label="Report a problem" onClick={onReportProblem} />
               <Row icon={SendIcon} label="Send feedback" onClick={() => setView("feedback")} />
+              <Row icon={ChatIcon} label="Model test" value="Temporary" onClick={() => setView("modeltest")} />
             </Section>
 
             <button
@@ -247,6 +250,7 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
         {view === "feedback" && <FeedbackPage onSent={() => setView("main")} />}
         {view === "notifications" && <SoonPage what="Notification settings" />}
         {view === "chat" && <SoonPage what="Chat settings" />}
+        {view === "modeltest" && <ModelTestPanel />}
       </main>
     </div>
   );
