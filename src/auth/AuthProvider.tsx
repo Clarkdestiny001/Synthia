@@ -160,11 +160,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function saveProfile(details: ProfileDetails): Promise<{ error: string | null }> {
     if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
     // Saved on the account so every device and every character sees it.
-    const { data, error } = await supabase.auth.updateUser({
-      data: { full_name: details.name, date_of_birth: details.dateOfBirth, gender: details.gender },
-    });
-    if (error) return { error: "Couldn't save that. Please try again." };
-    const updated = data.user;
+    const payload = { data: { full_name: details.name, date_of_birth: details.dateOfBirth, gender: details.gender } };
+    let result = await supabase.auth.updateUser(payload);
+    if (result.error) {
+      // Right after an email link the stored sign-in can be stale. Refresh it once and try again.
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.data.session) result = await supabase.auth.updateUser(payload);
+    }
+    if (result.error) {
+      const reason = result.error.message.toLowerCase();
+      if (reason.includes("session") || reason.includes("jwt") || reason.includes("token")) {
+        return {
+          error: 'Your sign-in expired. Tap "Use a different account" below, then sign in again with your email and password.',
+        };
+      }
+      return { error: "Couldn't save that. Please try again." };
+    }
+    const updated = result.data.user;
     if (updated) setSession((current) => (current ? { ...current, user: updated } : current));
     return { error: null };
   }
