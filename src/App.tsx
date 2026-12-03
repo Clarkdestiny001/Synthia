@@ -44,7 +44,7 @@ function CenteredMessage({ label }: { label: string }) {
 }
 
 function AppShell() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, linkError, clearLinkError } = useAuth();
 
   const [route, setRoute] = useState<RouteKey>("home");
   const [showProfile, setShowProfile] = useState(false);
@@ -183,6 +183,14 @@ function AppShell() {
 
   return (
     <div className="atmosphere min-h-screen">
+      {linkError && (
+        <div role="alert" className="flex items-start gap-3 bg-[#fdecea] px-4 py-3 text-[0.9rem] text-[#7a271a] dark:bg-[#3a1d19] dark:text-[#ffb4a8]">
+          <p className="flex-1">{linkError}</p>
+          <button type="button" onClick={clearLinkError} className="shrink-0 font-semibold underline underline-offset-2">
+            Dismiss
+          </button>
+        </div>
+      )}
       <AppHeader onOpenProfile={() => setShowProfile(true)} />
       <main className="pb-32">
         {route === "home" &&

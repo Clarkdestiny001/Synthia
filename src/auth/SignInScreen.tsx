@@ -26,7 +26,7 @@ const lightButton =
   "flex w-full items-center justify-center gap-2.5 rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] font-semibold text-[#0f1b2e] shadow-[0_4px_14px_rgba(15,27,46,0.08)] transition duration-fast ease-out active:scale-[0.98] dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7] dark:shadow-none";
 
 export function SignInScreen({ onBack }: SignInScreenProps) {
-  const { signInWithEmail, signInWithPassword, signUpWithPassword } = useAuth();
+  const { signInWithEmail, signInWithPassword, signUpWithPassword, resendConfirmation } = useAuth();
 
   const [view, setView] = useState<View>("landing");
   const [mode, setMode] = useState<Mode>("signup");
@@ -36,6 +36,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [confirmationRequired, setConfirmationRequired] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
 
   function openForm(next: Mode) {
     setMode(next);
@@ -77,6 +78,27 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     const { error: magicLinkError } = await signInWithEmail(trimmedEmail);
     if (magicLinkError) setError(magicLinkError);
     else setMagicLinkSent(true);
+    setSubmitting(false);
+  }
+
+  /** After the email link is opened (maybe on another page or device), sign in here. */
+  async function handleVerified() {
+    setError(null);
+    setNote(null);
+    setSubmitting(true);
+    const { error: signInError } = await signInWithPassword(email.trim(), password);
+    if (signInError) setError(signInError);
+    // On success the session updates and the app moves on to the next page.
+    setSubmitting(false);
+  }
+
+  async function handleResend() {
+    setError(null);
+    setNote(null);
+    setSubmitting(true);
+    const { error: resendError } = await resendConfirmation(email.trim());
+    if (resendError) setError(resendError);
+    else setNote("Sent again. Check your inbox and your spam folder.");
     setSubmitting(false);
   }
 
@@ -155,10 +177,20 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                 Check <span className="font-semibold text-[#0f1b2e] dark:text-white">{email}</span> for a sign-in link.
               </p>
             ) : confirmationRequired ? (
-              <p className="text-[0.95rem] text-[#4a566b] dark:text-[#9aa6bd]">
-                We sent a confirmation link to <span className="font-semibold text-[#0f1b2e] dark:text-white">{email}</span>. Open it to
-                finish creating your account.
-              </p>
+              <div className="flex flex-col gap-3">
+                <p className="text-[0.95rem] text-[#4a566b] dark:text-[#9aa6bd]">
+                  We sent a confirmation link to <span className="font-semibold text-[#0f1b2e] dark:text-white">{email}</span>. Open it,
+                  then come back here and tap the button below. Check your spam folder if you can't see it.
+                </p>
+                <button type="button" onClick={() => void handleVerified()} disabled={submitting} className={darkButton}>
+                  {submitting ? "Checking..." : "I've verified my email"}
+                </button>
+                <button type="button" onClick={() => void handleResend()} disabled={submitting} className={lightButton}>
+                  Send the email again
+                </button>
+                {note && <p className="px-1 text-[0.85rem] text-[#4a566b] dark:text-[#9aa6bd]">{note}</p>}
+                {error && <p className="px-1 text-[0.85rem] text-[#c2412d] dark:text-[#ff8a75]">{error}</p>}
+              </div>
             ) : (
               <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-2.5">
                 <input

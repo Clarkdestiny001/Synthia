@@ -22,10 +22,36 @@ interface AuthContextValue {
   signUpWithPassword: (email: string, password: string) => Promise<{ error: string | null; needsConfirmation: boolean }>;
   /** Saves name, date of birth and gender on the account. */
   saveProfile: (details: ProfileDetails) => Promise<{ error: string | null }>;
+  /** Sends the confirmation email again. */
+  resendConfirmation: (email: string) => Promise<{ error: string | null }>;
+  /** Set when the person opened an email link that was expired or already used. */
+  linkError: string | null;
+  clearLinkError: () => void;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+/**
+ * Where email links should send the person back to. Set VITE_SITE_URL to your
+ * live address so links never point at localhost. Falls back to the page the
+ * person is on. The address must also be allowed in Supabase (Authentication,
+ * URL Configuration).
+ */
+function siteUrl(): string {
+  const configured = (import.meta.env as unknown as Record<string, unknown>).VITE_SITE_URL;
+  if (typeof configured === "string" && configured.startsWith("http")) return configured.replace(/\/+$/, "");
+  return window.location.origin;
+}
+
+/** Reads a problem Supabase puts in the address when an email link fails. */
+function readLinkError(): string | null {
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const code = params.get("error_code");
+  if (!code && !params.get("error")) return null;
+  if (code === "otp_expired") return "That email link has expired or was already used. Sign in with your email and password, or ask for a new link.";
+  return "That email link didn't work. Try signing in with your email and password.";
+}
 
 const NOT_CONFIGURED_ERROR = "Sign-in isn't available yet. Supabase hasn't been configured.";
 
@@ -61,6 +87,16 @@ function mapAuthError(message: string): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const problem = readLinkError();
+    if (problem) {
+      setLinkError(problem);
+      // Tidy the address bar so the error isn't shown again on refresh.
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -81,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: siteUrl() },
     });
     return { error: error ? mapAuthError(error.message) : null };
   }
@@ -102,13 +138,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password,
       options: {
-        emailRedirectTo: window.location.origin,
+        emailRedirectTo: siteUrl(),
       },
     });
     if (error) return { error: mapAuthError(error.message), needsConfirmation: false };
 
     // Supabase returns a user but no session when email confirmation is required.
     return { error: null, needsConfirmation: !data.session };
+  }
+
+  async function resendConfirmation(email: string): Promise<{ error: string | null }> {
+    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email,
+      options: { emailRedirectTo: siteUrl() },
+    });
+    return { error: error ? mapAuthError(error.message) : null };
   }
 
   async function saveProfile(details: ProfileDetails): Promise<{ error: string | null }> {
@@ -136,6 +182,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signInWithPassword,
     signUpWithPassword,
     saveProfile,
+    resendConfirmation,
+    linkError,
+    clearLinkError: () => setLinkError(null),
     signOut,
   };
 
