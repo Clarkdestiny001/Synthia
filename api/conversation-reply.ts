@@ -24,9 +24,11 @@ declare const process: { env: Record<string, string | undefined> };
 export const config = { runtime: "edge" };
 
 // Which provider answers is decided by which key exists in the environment:
-//   GROQ_API_KEY   -> Groq. Preferred when present.
-//   GEMINI_API_KEY -> Google Gemini. Used only if there is no Groq key.
+//   GROQ_API_KEY   -> Groq. Tried first when present.
+//   GEMINI_API_KEY -> Google Gemini. The backup when Groq is busy or down,
+//                     or the only provider if there is no Groq key.
 // GROQ_MODEL (optional) overrides the first Groq model without a code change.
+// GEMINI_MODEL (optional) sets the Gemini model name (default below).
 // DIAGNOSTICS_ENABLED=true (optional, temporary) switches on the model test.
 
 // Remembers which model last worked for this account, so later messages go
@@ -35,8 +37,13 @@ let lastWorkingGroqModel: string | null = null;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
 
-const GEMINI_MODEL = "gemini-3.5-flash";
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
+function geminiModelName(): string {
+  return process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+}
+function geminiUrl(model: string): string {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+}
 
 // Same Supabase project the client already talks to. The anon key is public
 // by design. Every database read below also carries the USER's own token, so
@@ -68,10 +75,8 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-function pickProvider(): Provider | null {
-  if (process.env.GROQ_API_KEY) return "groq";
-  if (process.env.GEMINI_API_KEY) return "gemini";
-  return null;
+function hasProvider(provider: Provider): boolean {
+  return Boolean(provider === "groq" ? process.env.GROQ_API_KEY : process.env.GEMINI_API_KEY);
 }
 
 /**
@@ -249,7 +254,7 @@ export default async function handler(req: Request): Promise<Response> {
   // Cheap capability check: tells the client whether any AI provider is set
   // up, without spending a call. Unauthenticated, reveals only a boolean.
   if (req.method === "GET") {
-    return json({ configured: pickProvider() !== null });
+    return json({ configured: hasProvider("groq") || hasProvider("gemini") });
   }
 
   if (req.method !== "POST") {
@@ -272,9 +277,8 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "Unauthorized" }, 401);
   }
 
-  const provider = pickProvider();
-  console.log("[api/conversation-reply] config check", { provider });
-  if (!provider) {
+  console.log("[api/conversation-reply] config check", { groq: hasProvider("groq"), gemini: hasProvider("gemini") });
+  if (!hasProvider("groq") && !hasProvider("gemini")) {
     return json({ error: "not_configured" }, 503);
   }
 
@@ -286,7 +290,7 @@ async function handlePost(req: Request): Promise<Response> {
   }
 
   if (body.diagnose !== undefined) {
-    return handleDiagnose(provider, body.diagnose);
+    return handleDiagnose(body.diagnose);
   }
 
   if (typeof body.sessionId !== "string" || !UUID.test(body.sessionId)) return json({ error: "Invalid request." }, 400);
@@ -307,10 +311,16 @@ async function handlePost(req: Request): Promise<Response> {
   const tier = classifyTier(context.userMessage);
   console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier });
 
-  const result =
-    provider === "groq"
-      ? await callGroq(systemPrompt, context.history, context.userMessage, tier)
-      : await callGemini(systemPrompt, context.history, context.userMessage, tier);
+  let result: UpstreamResult | null = null;
+  if (hasProvider("groq")) {
+    result = await callGroq(systemPrompt, context.history, context.userMessage, tier);
+  }
+  // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
+  if ((!result || !result.ok) && hasProvider("gemini")) {
+    if (result) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
+    result = await callGemini(systemPrompt, context.history, context.userMessage, tier);
+  }
+  if (!result) return json({ error: "not_configured" }, 503);
 
   if (!result.ok) return result.response;
   return json({ text: result.text });
@@ -391,10 +401,18 @@ async function callGroq(
       lastWorkingGroqModel = model;
       return { ok: true, text: outcome.text };
     }
-    if (outcome.kind === "network") return networkFailure("Groq", outcome.error);
-    if (outcome.kind === "error") return upstreamFailure("Groq", outcome.status, outcome.detail);
+    if (outcome.kind === "network") {
+      last = networkFailure("Groq", outcome.error);
+      continue;
+    }
+    if (outcome.kind === "error") {
+      last = upstreamFailure("Groq", outcome.status, outcome.detail);
+      // A rate limit or a server hiccup on one model says nothing about the next.
+      // A bad key or billing problem (401, 402, 403) would fail every model, so stop.
+      if (outcome.status === 429 || outcome.status >= 500) continue;
+      return last;
+    }
     last = emptyFailure("Groq", null);
-    return last;
   }
   return last;
 }
@@ -513,16 +531,24 @@ function trimToSentence(text: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Gemini (kept as an option; used only when there is no Groq key)
+// Gemini (the backup when Groq is busy, or the only provider without a Groq key)
 // ---------------------------------------------------------------------------
 const GEMINI_TOKENS: Record<Tier, number> = { light: 250, standard: 700, deep: 1500 };
 
-async function callGemini(
+type GeminiOutcome =
+  | { kind: "ok"; text: string; cutOff: boolean; usage: unknown }
+  | { kind: "empty_length" }
+  | { kind: "empty"; data: unknown }
+  | { kind: "error"; status: number; detail: string }
+  | { kind: "network"; error: unknown };
+
+async function geminiCall(
+  model: string,
   systemPrompt: string,
   history: HistoryTurn[],
   userMessage: string,
-  tier: Tier
-): Promise<UpstreamResult> {
+  maxTokens: number
+): Promise<GeminiOutcome> {
   const apiKey = process.env.GEMINI_API_KEY as string;
 
   const contents = [
@@ -536,36 +562,74 @@ async function callGemini(
   const requestBody = {
     contents,
     systemInstruction: { parts: [{ text: systemPrompt }] },
-    generationConfig: { temperature: 0.75, maxOutputTokens: GEMINI_TOKENS[tier] },
+    generationConfig: { temperature: 0.75, maxOutputTokens: maxTokens },
   };
 
-  console.log("[api/conversation-reply] calling Gemini", { model: GEMINI_MODEL });
+  console.log("[api/conversation-reply] calling Gemini", { model, maxTokens });
 
   let response: Response;
   try {
-    response = await fetch(GEMINI_URL, {
+    response = await fetch(geminiUrl(model), {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(requestBody),
     });
   } catch (error) {
-    return networkFailure("Gemini", error);
+    return { kind: "network", error };
   }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    return upstreamFailure("Gemini", response.status, detail);
+    return { kind: "error", status: response.status, detail };
   }
 
   let data: unknown;
   try {
     data = await response.json();
   } catch {
-    return emptyFailure("Gemini", null);
+    return { kind: "empty", data: null };
   }
 
   const text = extractGeminiText(data);
-  return text ? { ok: true, text } : emptyFailure("Gemini", data);
+  const finish = (data as { candidates?: { finishReason?: unknown }[] })?.candidates?.[0]?.finishReason;
+  const usage = (data as { usageMetadata?: unknown })?.usageMetadata ?? null;
+  if (!text) return finish === "MAX_TOKENS" ? { kind: "empty_length" } : { kind: "empty", data };
+  const cutOff = finish === "MAX_TOKENS";
+  return { kind: "ok", text: cutOff ? trimToSentence(text) : text, cutOff, usage };
+}
+
+/** One Gemini model with the per message budget. Thinking models can use up the
+ *  budget before writing anything, so an empty, cut off reply is retried once with more room. */
+async function runGeminiModel(
+  model: string,
+  systemPrompt: string,
+  history: HistoryTurn[],
+  userMessage: string,
+  tier: Tier
+): Promise<GeminiOutcome> {
+  let cap = GEMINI_TOKENS[tier];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap);
+    if (outcome.kind === "empty_length") {
+      cap = Math.min(cap * 3, 6000);
+      continue;
+    }
+    return outcome;
+  }
+  return { kind: "empty", data: "retries exhausted" };
+}
+
+async function callGemini(
+  systemPrompt: string,
+  history: HistoryTurn[],
+  userMessage: string,
+  tier: Tier
+): Promise<UpstreamResult> {
+  const outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier);
+  if (outcome.kind === "ok") return { ok: true, text: outcome.text };
+  if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
+  if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
+  return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);
 }
 
 function extractGeminiText(data: unknown): string | null {
@@ -584,16 +648,18 @@ function extractGeminiText(data: unknown): string | null {
 // Model test (temporary). Switched on with DIAGNOSTICS_ENABLED=true.
 // Runs one fixed test on one model so Clark can compare models side by side.
 // ---------------------------------------------------------------------------
-async function handleDiagnose(provider: Provider, raw: unknown): Promise<Response> {
+const GEMINI_TEST_PREFIX = "gemini:";
+
+async function handleDiagnose(raw: unknown): Promise<Response> {
   if (process.env.DIAGNOSTICS_ENABLED !== "true") {
     return json({ error: "diagnostics_off" }, 403);
   }
-  if (provider !== "groq") return json({ error: "diagnostics_need_groq" }, 400);
   const request = (typeof raw === "object" && raw !== null ? raw : {}) as { list?: unknown; model?: unknown; testId?: unknown };
 
   if (request.list) {
     let listed: string[] = [];
     try {
+      if (!hasProvider("groq")) throw new Error("no Groq key");
       const response = await fetch(GROQ_MODELS_URL, {
         headers: { authorization: `Bearer ${process.env.GROQ_API_KEY as string}` },
       });
@@ -605,13 +671,20 @@ async function handleDiagnose(provider: Provider, raw: unknown): Promise<Respons
       console.error("[api/conversation-reply] model list failed", error);
     }
     return json({
-      candidates: CANDIDATE_MODELS.map((id) => ({ id, listed: listed.includes(id) })),
+      candidates: [
+        ...CANDIDATE_MODELS.map((id) => ({ id, listed: listed.includes(id) })),
+        { id: GEMINI_TEST_PREFIX + geminiModelName(), listed: hasProvider("gemini") },
+      ],
       tests: MODEL_TESTS.map(({ id, label, character, message, lookFor }) => ({ id, label, character, message, lookFor })),
     });
   }
 
   const test = MODEL_TESTS.find((candidate) => candidate.id === request.testId);
-  const model = typeof request.model === "string" && CANDIDATE_MODELS.includes(request.model) ? request.model : null;
+  const geminiTestId = GEMINI_TEST_PREFIX + geminiModelName();
+  const model =
+    typeof request.model === "string" && (CANDIDATE_MODELS.includes(request.model) || request.model === geminiTestId)
+      ? request.model
+      : null;
   if (!test || !model) return json({ error: "Invalid request." }, 400);
 
   const systemPrompt = buildSystemPrompt({
@@ -622,6 +695,19 @@ async function handleDiagnose(provider: Provider, raw: unknown): Promise<Respons
   });
   const tier = classifyTier(test.message);
   const profile = profileFor(model);
+
+  if (model.startsWith(GEMINI_TEST_PREFIX)) {
+    const geminiStarted = Date.now();
+    const gOutcome = await runGeminiModel(model.slice(GEMINI_TEST_PREFIX.length), systemPrompt, test.history, test.message, tier);
+    const gBase = { model, testId: test.id, tier, maxTokens: GEMINI_TOKENS[tier], ms: Date.now() - geminiStarted };
+    if (gOutcome.kind === "ok") {
+      const tokens = (gOutcome.usage as { candidatesTokenCount?: number } | null)?.candidatesTokenCount;
+      return json({ ...gBase, ok: true, text: gOutcome.text, finishReason: gOutcome.cutOff ? "length" : "stop", cutOff: gOutcome.cutOff, usage: { completion_tokens: tokens } });
+    }
+    if (gOutcome.kind === "error") return json({ ...gBase, ok: false, problem: `error ${gOutcome.status}` });
+    if (gOutcome.kind === "network") return json({ ...gBase, ok: false, problem: "network error" });
+    return json({ ...gBase, ok: false, problem: "empty reply" });
+  }
 
   const started = Date.now();
   const outcome = await runGroqModel(model, groqMessages(systemPrompt, test.history, test.message), tier);
