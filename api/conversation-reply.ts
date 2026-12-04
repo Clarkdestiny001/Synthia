@@ -7,6 +7,7 @@ import {
   supportsReasoningEffort,
   type Tier,
 } from "./_lib/models";
+import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
   DEFAULT_CAPABILITIES,
   buildSystemPrompt,
@@ -359,6 +360,27 @@ async function isVerifiedOwner(token: string): Promise<boolean> {
   }
 }
 
+/**
+ * Writes one suspicious attempt against the signed in account and returns the
+ * response level (1 to 3). The count lives in the database, keyed to the account,
+ * so a new chat does not reset it. If the call fails the answer is level 1, the
+ * mildest, so a database hiccup can never lock anyone out.
+ */
+async function recordProbe(token: string, category: ProbeCategory, message: string, sessionId: string): Promise<1 | 2 | 3> {
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/record_probe_attempt`, {
+      method: "POST",
+      headers: { "content-type": "application/json", apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
+      body: JSON.stringify({ p_category: category, p_excerpt: message.replace(/\s+/g, " ").trim().slice(0, 160), p_session_id: sessionId }),
+    });
+    if (!response.ok) return 1;
+    const level = await response.json();
+    return level === 3 ? 3 : level === 2 ? 2 : 1;
+  } catch {
+    return 1;
+  }
+}
+
 async function loadCapabilities(token: string): Promise<CapabilityRow[]> {
   const rows = await rest<CapabilityRow[]>(token, "synthia_capabilities?select=key,label,level,implemented,enabled");
   return Array.isArray(rows) && rows.length > 0 ? rows : DEFAULT_CAPABILITIES;
@@ -420,13 +442,13 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
     }
 
     if (name === "owner_recent_activity" && isOwner) {
-      const rows = await rest<{ capability_key: string; outcome: string; created_at: string }[]>(
+      const rows = await rest<{ capability_key: string; outcome: string; created_at: string; user_id: string | null; details: { category?: string; excerpt?: string } | null }[]>(
         user.token,
-        "synthia_actions?select=capability_key,outcome,created_at&order=created_at.desc&limit=20"
+        "synthia_actions?select=capability_key,outcome,created_at,user_id,details&order=created_at.desc&limit=20"
       );
       if (!rows) return { ok: false, message: "Could not read activity right now." };
       if (rows.length === 0) return { ok: true, message: "There is no recorded activity yet." };
-      return { ok: true, message: rows.map((r) => `${r.created_at.slice(0, 16)} ${r.capability_key}: ${r.outcome}`).join("\n") };
+      return { ok: true, message: rows.map((r) => `${r.created_at.slice(0, 16)} ${r.capability_key}: ${r.outcome}${r.user_id ? ` (user ${r.user_id.slice(0, 8)})` : ""}${r.details?.category ? ` [${r.details.category}] ${String(r.details.excerpt ?? "").slice(0, 100)}` : ""}`).join("\n") };
     }
 
     if (name === "inspect_my_report" && live("check_report_status")) {
@@ -558,6 +580,19 @@ async function handlePost(req: Request): Promise<Response> {
   const capabilities = isSynthia ? await loadCapabilities(user.token) : undefined;
   // Owner status is checked by the server only in Synthia's chat. Ordinary avatars never get it.
   const isOwner = isSynthia ? await isVerifiedOwner(user.token) : false;
+
+  // Repeated attempts to extract confidential information. Checked here, on the server, on the
+  // message itself, never left to the AI. A verified owner is never tracked or warned.
+  let probeLevel = 0;
+  if (isSynthia && !isOwner) {
+    const category = classifyProbe(context.userMessage);
+    if (category) {
+      probeLevel = await recordProbe(user.token, category, context.userMessage, body.sessionId);
+      console.log("[api/conversation-reply] confidential request noted", { category, probeLevel });
+      // Levels 2 and 3 get a fixed reply and the AI is not called at all.
+      if (probeLevel >= 2) return json({ text: PROBE_REPLIES[probeLevel as 2 | 3] });
+    }
+  }
   const toolKit = isSynthia && capabilities ? makeToolKit(user, body.sessionId, capabilities, isOwner) : null;
   const hasTools = Boolean(toolKit && toolKit.defs.length > 0);
 
@@ -568,6 +603,7 @@ async function handlePost(req: Request): Promise<Response> {
     timeZone,
     capabilities,
     isOwner,
+    probeNotice: probeLevel === 1,
   };
   // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
   const prompts = {
