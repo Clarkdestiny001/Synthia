@@ -37,7 +37,7 @@ export interface MyReport {
 /** Why a submit failed, in words a person can use. */
 export function reportErrorMessage(error: unknown): string {
   const text = String((error as { message?: unknown })?.message ?? "");
-  if (text.includes("rate_limited")) return "You have sent 5 reports in the last hour. Please try again a bit later.";
+  if (text.includes("rate_limited")) return "You have reached the report limit for now. Please try again a bit later.";
   if (text.includes("too_many_messages")) return `You can attach up to ${MAX_REPORT_MESSAGES} messages.`;
   if (text.includes("no_messages_selected")) return "Pick at least one message to attach.";
   if (text.includes("reports_unavailable")) return "Reports are switched off right now.";

@@ -313,8 +313,50 @@ const TOOL_DEFS = [
   },
 ];
 
+const OWNER_TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "owner_list_escalations",
+      description: "Owner only. List escalations sent to the owner, newest first.",
+      parameters: {
+        type: "object",
+        properties: { status: { type: "string", enum: ["open", "approved", "rejected", "resolved", "dismissed", "any"] } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "owner_recent_activity",
+      description: "Owner only. List the most recent actions in the audit log.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+];
+
 function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/**
+ * Is this signed in account a platform owner? Asked of the database as the user
+ * (is_platform_admin reads the caller's own id from the verified token), never
+ * decided from anything the person typed. Any failure means "not an owner".
+ */
+async function isVerifiedOwner(token: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_platform_admin`, {
+      method: "POST",
+      headers: { "content-type": "application/json", apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
+      body: "{}",
+    });
+    if (!response.ok) return false;
+    return (await response.json()) === true;
+  } catch {
+    return false;
+  }
 }
 
 async function loadCapabilities(token: string): Promise<CapabilityRow[]> {
@@ -322,9 +364,14 @@ async function loadCapabilities(token: string): Promise<CapabilityRow[]> {
   return Array.isArray(rows) && rows.length > 0 ? rows : DEFAULT_CAPABILITIES;
 }
 
-function makeToolKit(user: AuthedUser, sessionId: string, capabilities: CapabilityRow[]): ToolKit {
+function makeToolKit(user: AuthedUser, sessionId: string, capabilities: CapabilityRow[], isOwner: boolean): ToolKit {
   const live = (key: string) => capabilities.some((c) => c.key === key && c.enabled && c.implemented && c.level === "independent");
-  const defs = TOOL_DEFS.filter((def) => live(def.function.name === "escalate_to_owner" ? "escalate_to_owner" : "check_report_status"));
+  const defs: unknown[] = [
+    ...TOOL_DEFS.filter((def) => live(def.function.name === "escalate_to_owner" ? "escalate_to_owner" : "check_report_status")),
+    // Owner tools exist only when the server verified an owner. The database also
+    // refuses these reads for anyone else, so this is not just a prompt rule.
+    ...(isOwner ? OWNER_TOOL_DEFS : []),
+  ];
 
   /** Finds one of THIS user's reports by its short reference. The database only returns their own rows. */
   async function findOwnReport(ref: string): Promise<{ id: string; row: Record<string, unknown> } | null> {
@@ -351,6 +398,35 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
         ok: true,
         message: `Their latest reports (newest first):\n${lines.join("\n")}\nStatus "received" only means it is saved. Nobody has promised a review.`,
       };
+    }
+
+    if (name === "owner_list_escalations" && isOwner) {
+      const wanted = text(args.status, 12);
+      const filter = ["open", "approved", "rejected", "resolved", "dismissed"].includes(wanted) ? `&status=eq.${wanted}` : "";
+      const rows = await rest<
+        { id: string; summary: string; priority: string; status: string; recommended_action: string; created_at: string; report_id: string | null }[]
+      >(user.token, `escalations?select=id,summary,priority,status,recommended_action,created_at,report_id&order=created_at.desc&limit=15${filter}`);
+      if (!rows) return { ok: false, message: "Could not read escalations right now." };
+      if (rows.length === 0) return { ok: true, message: "There are no escalations matching that." };
+      return {
+        ok: true,
+        message: rows
+          .map(
+            (r) =>
+              `${r.created_at.slice(0, 10)} [${r.priority}, ${r.status}] ${r.summary} | recommended: ${r.recommended_action || "none"} | report: ${r.report_id ? r.report_id.slice(0, 8).toUpperCase() : "none"}`
+          )
+          .join("\n"),
+      };
+    }
+
+    if (name === "owner_recent_activity" && isOwner) {
+      const rows = await rest<{ capability_key: string; outcome: string; created_at: string }[]>(
+        user.token,
+        "synthia_actions?select=capability_key,outcome,created_at&order=created_at.desc&limit=20"
+      );
+      if (!rows) return { ok: false, message: "Could not read activity right now." };
+      if (rows.length === 0) return { ok: true, message: "There is no recorded activity yet." };
+      return { ok: true, message: rows.map((r) => `${r.created_at.slice(0, 16)} ${r.capability_key}: ${r.outcome}`).join("\n") };
     }
 
     if (name === "inspect_my_report" && live("check_report_status")) {
@@ -480,7 +556,9 @@ async function handlePost(req: Request): Promise<Response> {
 
   const isSynthia = context.character.isSystem;
   const capabilities = isSynthia ? await loadCapabilities(user.token) : undefined;
-  const toolKit = isSynthia && capabilities ? makeToolKit(user, body.sessionId, capabilities) : null;
+  // Owner status is checked by the server only in Synthia's chat. Ordinary avatars never get it.
+  const isOwner = isSynthia ? await isVerifiedOwner(user.token) : false;
+  const toolKit = isSynthia && capabilities ? makeToolKit(user, body.sessionId, capabilities, isOwner) : null;
   const hasTools = Boolean(toolKit && toolKit.defs.length > 0);
 
   const promptInput = {
@@ -489,6 +567,7 @@ async function handlePost(req: Request): Promise<Response> {
     now: new Date(),
     timeZone,
     capabilities,
+    isOwner,
   };
   // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
   const prompts = {
