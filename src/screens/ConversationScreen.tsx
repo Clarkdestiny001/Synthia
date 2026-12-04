@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
+import { ChatBackground, ChatBackgroundSheet, PictureIcon } from "../components/BackgroundPicker";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
 import { MessageActions } from "../components/MessageActions";
@@ -46,6 +47,7 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
 
   const [draft, setDraft] = useState(initialDraft ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
   // Name, gender and age, so the character talks to the right person the right way.
   const [isTyping, setIsTyping] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -100,7 +102,11 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
 
   function speakMessage(messageId: string, content: string) {
     setSpeakingId(messageId);
-    speakText(content, () => setSpeakingId((current) => (current === messageId ? null : current)));
+    speakText(
+      content,
+      () => setSpeakingId((current) => (current === messageId ? null : current)),
+      () => setSendError("Couldn't play the sound. Check that your phone isn't on silent and the volume is up, then try again.")
+    );
   }
 
   function toggleSpeak(message: Message) {
@@ -268,7 +274,8 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
   }
 
   return (
-    <div className="atmosphere flex h-dvh flex-col overflow-hidden">
+    <div className="atmosphere isolate flex h-dvh flex-col overflow-hidden">
+      <ChatBackground characterId={character.id} />
       {/* Compact character-first header */}
       <header className="chrome-surface z-10 flex shrink-0 items-center gap-3 border-b border-[var(--glass-1-border)] px-3 py-2.5 sm:px-6">
         <button
@@ -301,6 +308,14 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
             {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
           </p>
         </div>
+        <button
+          type="button"
+          aria-label="Chat background"
+          onClick={() => setBackgroundOpen(true)}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
+        >
+          <PictureIcon className="h-[1.15rem] w-[1.15rem]" />
+        </button>
         <div className={`relative shrink-0 ${character.isSystem || !onReport ? "hidden" : ""}`}>
           <button
             type="button"
@@ -475,6 +490,10 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
         busy={isTyping}
         error={sendError}
       />
+
+      {backgroundOpen && (
+        <ChatBackgroundSheet characterId={character.id} characterName={character.name} onClose={() => setBackgroundOpen(false)} />
+      )}
     </div>
   );
 }

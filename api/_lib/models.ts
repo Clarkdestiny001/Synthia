@@ -38,14 +38,11 @@ export function supportsReasoningEffort(model: string): boolean {
   return model.toLowerCase().includes("gpt-oss");
 }
 
-/** Models compared in the model test. The first one that works is used. */
+/** The main Groq model. The fallbacks below are tried if it is busy or missing. */
 export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 // If Groq says an account has no access to a model, the next one is tried,
 // so one missing model never breaks the chat. This is the existing chain.
 export const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-20b", "llama-3.1-8b-instant"];
-
-/** The three models Clark asked to compare. */
-export const CANDIDATE_MODELS = ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "openai/gpt-oss-120b"];
 
 // History sent to the model: the newest messages only, within a size limit.
 export const HISTORY_MAX_MESSAGES = 30;

@@ -13,6 +13,7 @@ import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./chara
 import type { CharacterPreview } from "./data/characters";
 import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
+import { AppBackground } from "./components/BackgroundPicker";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
@@ -170,19 +171,21 @@ function AppShell() {
     }
 
     return (
-      <>
+      <div className="isolate">
+        <AppBackground />
         <CharacterProfileScreen
           character={activeCharacter}
           onBack={closeCharacterView}
           onStartTalking={(characterId) => openConversation(characterId)}
         />
         <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} />
-      </>
+      </div>
     );
   }
 
   return (
-    <div className="atmosphere min-h-screen">
+    <div className="atmosphere isolate min-h-screen">
+      <AppBackground />
       {linkError && (
         <div role="alert" className="flex items-start gap-3 bg-[#fdecea] px-4 py-3 text-[0.9rem] text-[#7a271a] dark:bg-[#3a1d19] dark:text-[#ffb4a8]">
           <p className="flex-1">{linkError}</p>

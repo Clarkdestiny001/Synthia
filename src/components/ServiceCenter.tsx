@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { CharacterPortrait } from "./CharacterPortrait";
-import { SendIcon, ServiceIcon, CloseIcon } from "./icons";
-import { SYNTHIA_ID } from "../characters/synthia";
+import { SendIcon, CloseIcon } from "./icons";
+
+const SERVICE_PICTURE = "/synthia-service.webp";
 
 interface ServiceCenterProps {
   /** Opens a chat with Synthia, with this text already in the message box. */
@@ -59,9 +59,7 @@ export function ServiceCenter({ onAsk }: ServiceCenterProps) {
               className="enter-rise flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-[1.5rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-4 shadow-[0_12px_40px_var(--shadow-color)]"
             >
               <div className="flex items-center gap-3">
-                <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full">
-                  <CharacterPortrait id={SYNTHIA_ID} name="Synthia" hue={215} motif="star" size="fill" />
-                </div>
+                <img src={SERVICE_PICTURE} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" draggable={false} />
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-semibold text-text-primary">Synthia</p>
                   <p className="text-[0.75rem] text-text-tertiary">Service center. Every avatar answers to me.</p>
@@ -121,9 +119,9 @@ export function ServiceCenter({ onAsk }: ServiceCenterProps) {
             onClick={() => setOpen((value) => !value)}
             aria-label="Synthia service center"
             aria-expanded={open}
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-strong text-white shadow-[0_8px_24px_rgba(22,35,58,0.3)] ring-4 ring-[color-mix(in_srgb,var(--sky-400)_28%,transparent)] transition duration-fast ease-out active:scale-90"
+            className="h-14 w-14 overflow-hidden rounded-full bg-accent-strong shadow-[0_8px_24px_rgba(22,35,58,0.3)] ring-4 ring-[color-mix(in_srgb,var(--sky-400)_28%,transparent)] transition duration-fast ease-out active:scale-90"
           >
-            <ServiceIcon className="h-7 w-7" />
+            <img src={SERVICE_PICTURE} alt="" className="h-full w-full object-cover" draggable={false} />
           </button>
         </div>
       </div>

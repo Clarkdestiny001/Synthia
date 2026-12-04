@@ -1,5 +1,4 @@
 import {
-  CANDIDATE_MODELS,
   DEFAULT_GROQ_MODEL,
   GROQ_FALLBACK_MODELS,
   HISTORY_MAX_CHARS,
@@ -9,7 +8,6 @@ import {
   type Tier,
 } from "./_lib/models";
 import { buildSystemPrompt, classifyTier, type PromptCharacter, type PromptUser } from "./_lib/prompt";
-import { MODEL_TESTS, TEST_CHARACTERS } from "./_lib/tests";
 
 // Minimal type shim so this checks cleanly without adding @types/node as a
 // dependency. Kept inline (not a separate .d.ts) because Vercel treats every
@@ -29,13 +27,11 @@ export const config = { runtime: "edge" };
 //                     or the only provider if there is no Groq key.
 // GROQ_MODEL (optional) overrides the first Groq model without a code change.
 // GEMINI_MODEL (optional) sets the Gemini model name (default below).
-// DIAGNOSTICS_ENABLED=true (optional, temporary) switches on the model test.
 
 // Remembers which model last worked for this account, so later messages go
 // straight to it instead of retrying models that returned "not available".
 let lastWorkingGroqModel: string | null = null;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 function geminiModelName(): string {
@@ -286,15 +282,11 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "not_configured" }, 503);
   }
 
-  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown; diagnose?: unknown };
+  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown };
   try {
     body = await req.json();
   } catch {
     return json({ error: "Invalid request." }, 400);
-  }
-
-  if (body.diagnose !== undefined) {
-    return handleDiagnose(body.diagnose);
   }
 
   if (typeof body.sessionId !== "string" || !UUID.test(body.sessionId)) return json({ error: "Invalid request." }, 400);
@@ -674,83 +666,4 @@ function extractGeminiText(data: unknown): string | null {
 
   const text = (parts[0] as { text?: unknown })?.text;
   return typeof text === "string" && text.trim().length > 0 ? text : null;
-}
-
-// ---------------------------------------------------------------------------
-// Model test (temporary). Switched on with DIAGNOSTICS_ENABLED=true.
-// Runs one fixed test on one model so Clark can compare models side by side.
-// ---------------------------------------------------------------------------
-const GEMINI_TEST_PREFIX = "gemini:";
-
-async function handleDiagnose(raw: unknown): Promise<Response> {
-  if (process.env.DIAGNOSTICS_ENABLED !== "true") {
-    return json({ error: "diagnostics_off" }, 403);
-  }
-  const request = (typeof raw === "object" && raw !== null ? raw : {}) as { list?: unknown; model?: unknown; testId?: unknown };
-
-  if (request.list) {
-    let listed: string[] = [];
-    try {
-      if (!hasProvider("groq")) throw new Error("no Groq key");
-      const response = await fetch(GROQ_MODELS_URL, {
-        headers: { authorization: `Bearer ${process.env.GROQ_API_KEY as string}` },
-      });
-      if (response.ok) {
-        const data = (await response.json()) as { data?: { id?: unknown }[] };
-        listed = (data.data ?? []).map((model) => String(model.id));
-      }
-    } catch (error) {
-      console.error("[api/conversation-reply] model list failed", error);
-    }
-    return json({
-      candidates: [
-        ...CANDIDATE_MODELS.map((id) => ({ id, listed: listed.includes(id) })),
-        { id: GEMINI_TEST_PREFIX + geminiModelName(), listed: hasProvider("gemini") },
-      ],
-      tests: MODEL_TESTS.map(({ id, label, character, message, lookFor }) => ({ id, label, character, message, lookFor })),
-    });
-  }
-
-  const test = MODEL_TESTS.find((candidate) => candidate.id === request.testId);
-  const geminiTestId = GEMINI_TEST_PREFIX + geminiModelName();
-  const model =
-    typeof request.model === "string" && (CANDIDATE_MODELS.includes(request.model) || request.model === geminiTestId)
-      ? request.model
-      : null;
-  if (!test || !model) return json({ error: "Invalid request." }, 400);
-
-  const systemPrompt = buildSystemPrompt({
-    character: TEST_CHARACTERS[test.character],
-    user: { name: "Tester", isMinor: false },
-    now: new Date(),
-    timeZone: "Africa/Lagos",
-  });
-  const tier = classifyTier(test.message);
-  const profile = profileFor(model);
-
-  if (model.startsWith(GEMINI_TEST_PREFIX)) {
-    const geminiStarted = Date.now();
-    const gOutcome = await runGeminiModel(model.slice(GEMINI_TEST_PREFIX.length), systemPrompt, test.history, test.message, tier);
-    const gBase = { model, testId: test.id, tier, maxTokens: GEMINI_TOKENS[tier], ms: Date.now() - geminiStarted };
-    if (gOutcome.kind === "ok") {
-      const tokens = (gOutcome.usage as { candidatesTokenCount?: number } | null)?.candidatesTokenCount;
-      return json({ ...gBase, ok: true, text: gOutcome.text, finishReason: gOutcome.cutOff ? "length" : "stop", cutOff: gOutcome.cutOff, usage: { completion_tokens: tokens } });
-    }
-    if (gOutcome.kind === "error") return json({ ...gBase, ok: false, problem: `error ${gOutcome.status}` });
-    if (gOutcome.kind === "network") return json({ ...gBase, ok: false, problem: "network error" });
-    return json({ ...gBase, ok: false, problem: "empty reply" });
-  }
-
-  const started = Date.now();
-  const outcome = await runGroqModel(model, groqMessages(systemPrompt, test.history, test.message), tier);
-  const ms = Date.now() - started;
-
-  const base = { model, testId: test.id, tier, maxTokens: profile.maxTokens[tier], ms };
-  if (outcome.kind === "ok") {
-    return json({ ...base, ok: true, text: outcome.text, finishReason: outcome.finishReason, cutOff: outcome.cutOff, usage: outcome.usage });
-  }
-  if (outcome.kind === "unavailable") return json({ ...base, ok: false, problem: "not available for this account" });
-  if (outcome.kind === "error") return json({ ...base, ok: false, problem: `error ${outcome.status}` });
-  if (outcome.kind === "network") return json({ ...base, ok: false, problem: "network error" });
-  return json({ ...base, ok: false, problem: "empty reply" });
 }

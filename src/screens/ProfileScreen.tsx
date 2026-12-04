@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
-import { ModelTestPanel } from "../components/ModelTestPanel";
+import { AppBackground, AppBackgroundSetting } from "../components/BackgroundPicker";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 import { readUserProfile } from "../lib/userProfile";
@@ -23,7 +23,7 @@ interface ProfileScreenProps {
   onReportProblem: () => void;
 }
 
-type View = "main" | "appearance" | "feedback" | "notifications" | "chat" | "modeltest";
+type View = "main" | "appearance" | "feedback" | "notifications" | "chat";
 
 type IconComponent = ComponentType<{ className?: string }>;
 
@@ -33,7 +33,6 @@ const PAGE_TITLES: Record<View, string> = {
   feedback: "Send feedback",
   notifications: "Notifications",
   chat: "Chat settings",
-  modeltest: "Model test",
 };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -195,7 +194,8 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
   const initial = (profile.name ?? user?.email ?? "?").charAt(0).toUpperCase();
 
   return (
-    <div className="atmosphere min-h-screen">
+    <div className="atmosphere isolate min-h-screen">
+      <AppBackground />
       <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2.5">
         <div className="mx-auto flex max-w-xl items-center gap-2">
           <button
@@ -226,14 +226,13 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
 
             <Section title="General">
               <Row icon={BellIcon} label="Notifications" onClick={() => setView("notifications")} />
-              <Row icon={theme === "dark" ? MoonIcon : SunIcon} label="Appearance" value="Theme" onClick={() => setView("appearance")} />
+              <Row icon={theme === "dark" ? MoonIcon : SunIcon} label="Appearance" value="Theme and background" onClick={() => setView("appearance")} />
               <Row icon={ChatIcon} label="Chat settings" onClick={() => setView("chat")} />
             </Section>
 
             <Section title="Support">
               <Row icon={FlagIcon} label="Report a problem" onClick={onReportProblem} />
               <Row icon={SendIcon} label="Send feedback" onClick={() => setView("feedback")} />
-              <Row icon={ChatIcon} label="Model test" value="Temporary" onClick={() => setView("modeltest")} />
             </Section>
 
             <button
@@ -246,11 +245,19 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
             </button>
           </>
         )}
-        {view === "appearance" && <ThemePage />}
+        {view === "appearance" && (
+          <>
+            <ThemePage />
+            <Section title="Background">
+              <div className="p-3">
+                <AppBackgroundSetting />
+              </div>
+            </Section>
+          </>
+        )}
         {view === "feedback" && <FeedbackPage onSent={() => setView("main")} />}
         {view === "notifications" && <SoonPage what="Notification settings" />}
         {view === "chat" && <SoonPage what="Chat settings" />}
-        {view === "modeltest" && <ModelTestPanel />}
       </main>
     </div>
   );
