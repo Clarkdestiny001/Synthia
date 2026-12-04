@@ -280,6 +280,20 @@ const TOOL_DEFS = [
   {
     type: "function",
     function: {
+      name: "inspect_my_report",
+      description:
+        "Look at one of this person's own reports in detail, using its reference (the 8 character code they were given). Only their own reports can be opened.",
+      parameters: {
+        type: "object",
+        properties: { report_ref: { type: "string", description: "The reference code, for example A1B2C3D4." } },
+        required: ["report_ref"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "escalate_to_owner",
       description:
         "Send a serious issue to the platform owner. Only for real safety or conduct problems the owner should see. Not for casual complaints.",
@@ -290,6 +304,7 @@ const TOOL_DEFS = [
           reason: { type: "string", description: "Why the owner should see this." },
           priority: { type: "string", enum: ["low", "normal", "high", "urgent"] },
           recommended_action: { type: "string", description: "What you suggest the owner does." },
+          report_ref: { type: "string", description: "Optional. The reference of one of this person's own reports to attach." },
         },
         required: ["summary", "reason", "priority", "recommended_action"],
         additionalProperties: false,
@@ -309,7 +324,19 @@ async function loadCapabilities(token: string): Promise<CapabilityRow[]> {
 
 function makeToolKit(user: AuthedUser, sessionId: string, capabilities: CapabilityRow[]): ToolKit {
   const live = (key: string) => capabilities.some((c) => c.key === key && c.enabled && c.implemented && c.level === "independent");
-  const defs = TOOL_DEFS.filter((def) => live(def.function.name === "check_my_reports" ? "check_report_status" : "escalate_to_owner"));
+  const defs = TOOL_DEFS.filter((def) => live(def.function.name === "escalate_to_owner" ? "escalate_to_owner" : "check_report_status"));
+
+  /** Finds one of THIS user's reports by its short reference. The database only returns their own rows. */
+  async function findOwnReport(ref: string): Promise<{ id: string; row: Record<string, unknown> } | null> {
+    const code = ref.replace(/[^0-9a-f]/gi, "").toLowerCase().slice(0, 8);
+    if (code.length < 8) return null;
+    const rows = await rest<Record<string, unknown>[]>(
+      user.token,
+      "reports?select=id,character_name,category,reason,status,evidence,evidence_count,created_at&order=created_at.desc&limit=50"
+    );
+    const match = rows?.find((r) => typeof r.id === "string" && r.id.slice(0, 8).toLowerCase() === code);
+    return match ? { id: match.id as string, row: match } : null;
+  }
 
   async function run(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (name === "check_my_reports" && live("check_report_status")) {
@@ -326,8 +353,30 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
       };
     }
 
+    if (name === "inspect_my_report" && live("check_report_status")) {
+      const found = await findOwnReport(text(args.report_ref, 40));
+      if (!found) return { ok: false, message: "No report of this person's matches that reference." };
+      const r = found.row;
+      const evidence = Array.isArray(r.evidence) ? (r.evidence as { role?: string; content?: string }[]) : [];
+      const sample = evidence
+        .slice(0, 5)
+        .map((m) => `${m.role === "user" ? "person" : "character"}: ${String(m.content ?? "").slice(0, 160)}`)
+        .join("\n");
+      return {
+        ok: true,
+        message: `Report about ${String(r.character_name)}. Category ${String(r.category)}. Status ${String(r.status)}. ${String(r.evidence_count)} messages attached. Their note: ${String(r.reason) || "(none)"}.\nFirst attached messages:\n${sample}\nThis is private to the person. Do not repeat it anywhere else.`,
+      };
+    }
+
     if (name === "escalate_to_owner" && live("escalate_to_owner")) {
       const summary = text(args.summary, 1000);
+      const refText = text(args.report_ref, 40);
+      let reportId: string | null = null;
+      if (refText) {
+        const found = await findOwnReport(refText);
+        if (!found) return { ok: false, message: "Nothing was sent: no report of this person's matches that reference." };
+        reportId = found.id;
+      }
       if (!summary) return { ok: false, message: "Nothing was sent: a summary is required." };
       try {
         const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/synthia_escalate`, {
@@ -343,6 +392,7 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
             p_reason: text(args.reason, 1000),
             p_priority: text(args.priority, 10),
             p_recommended_action: text(args.recommended_action, 500),
+            p_report_id: reportId,
           }),
         });
         if (response.ok) return { ok: true, message: "Done. The issue was saved for the platform owner. No outcome is promised." };
