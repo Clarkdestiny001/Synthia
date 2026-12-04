@@ -14,22 +14,45 @@ export const isSpeechSupported: boolean =
 /** Bumped on every new request so callbacks from cancelled speech are ignored. */
 let generation = 0;
 
-/** Removes things that sound wrong read aloud: *actions*, markdown, emoji. */
+/**
+ * Browsers can throw away an utterance that nothing points to while it is
+ * still queued, which makes speech silently never start. Keeping them in a
+ * list until the reading ends prevents that.
+ */
+let queued: SpeechSynthesisUtterance[] = [];
+
+// Voices load a moment after the page opens. Asking early gets them ready.
+if (isSpeechSupported) {
+  try {
+    window.speechSynthesis.getVoices();
+  } catch {
+    // Speech is a bonus feature; never let it break the page.
+  }
+}
+
+/** Removes things that sound wrong read aloud: *actions*, code, markdown, emoji. */
 export function cleanForSpeech(text: string): string {
   return text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/`[^`\n]*`/g, " ")
     .replace(/\*[^*]*\*/g, " ")
     .replace(/[_`#>~]/g, "")
     .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/[‍️]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Novelty voices on iPhone and Mac (robots, bells, whispers). They sound silly or fail. */
+const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|eloquence/i;
 
 function pickVoice(): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   if (voices.length === 0) return null;
 
-  const english = voices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-  const pool = english.length > 0 ? english : voices;
+  const english = voices.filter((voice) => voice.lang.toLowerCase().startsWith("en") && !NOVELTY.test(voice.name));
+  const pool = english.length > 0 ? english : voices.filter((voice) => !NOVELTY.test(voice.name));
+  if (pool.length === 0) return null;
 
   return (
     pool.find((voice) => /natural|enhanced|premium|neural/i.test(voice.name)) ??
@@ -56,11 +79,15 @@ export function unlockSpeech(): void {
 export function stopSpeaking(): void {
   if (!isSpeechSupported) return;
   generation += 1;
+  queued = [];
   window.speechSynthesis.cancel();
 }
 
-/** Speaks `text`. `onEnd` runs when it finishes, fails, or is replaced. */
-export function speakText(text: string, onEnd?: () => void): void {
+/**
+ * Speaks `text`. `onEnd` runs when it finishes, fails, or is replaced.
+ * `onProblem` runs first if nothing was heard, so the screen can explain.
+ */
+export function speakText(text: string, onEnd?: () => void, onProblem?: () => void): void {
   if (!isSpeechSupported) {
     onEnd?.();
     return;
@@ -72,13 +99,58 @@ export function speakText(text: string, onEnd?: () => void): void {
     return;
   }
 
-  window.speechSynthesis.cancel();
+  const synth = window.speechSynthesis;
+  // Cancelling and speaking in the same instant makes iPhones stay silent, so
+  // only cancel when something is really playing, and give it a moment.
+  const busy = synth.speaking || synth.pending;
   generation += 1;
-  const myGeneration = generation;
+  const request = generation;
+  if (busy) synth.cancel();
+
+  const begin = () => {
+    if (request === generation) read(cleaned, true, onEnd, onProblem);
+  };
+  if (busy) window.setTimeout(begin, 120);
+  else begin();
+}
+
+function read(cleaned: string, useVoice: boolean, onEnd?: () => void, onProblem?: () => void): void {
+  const synth = window.speechSynthesis;
+  const mine = generation;
+
+  try {
+    // A paused queue (it happens after switching apps) never plays until resumed.
+    synth.resume();
+  } catch {
+    // ignore
+  }
 
   // Some browsers cut off long utterances, so speak sentence by sentence.
   const sentences = (cleaned.match(/[^.!?…]+[.!?…]*/g) ?? [cleaned]).map((s) => s.trim()).filter(Boolean);
-  const voice = pickVoice();
+  const voice = useVoice ? pickVoice() : null;
+
+  let started = false;
+  let finished = false;
+  let watchdog: number | undefined;
+  queued = [];
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(watchdog);
+    if (mine === generation) {
+      queued = [];
+      onEnd?.();
+    }
+  };
+
+  // Nothing started after a few seconds: give up and tell the screen why.
+  watchdog = window.setTimeout(() => {
+    if (started || finished || mine !== generation) return;
+    synth.cancel();
+    onProblem?.();
+    finish();
+  }, 4500);
 
   sentences.forEach((sentence, index) => {
     const utterance = new SpeechSynthesisUtterance(sentence);
@@ -88,17 +160,35 @@ export function speakText(text: string, onEnd?: () => void): void {
     }
     utterance.rate = 1;
     utterance.pitch = 1;
+    utterance.volume = 1;
 
-    const isLast = index === sentences.length - 1;
-    const finish = () => {
-      if (myGeneration === generation) onEnd?.();
+    utterance.onstart = () => {
+      started = true;
+      window.clearTimeout(watchdog);
     };
-    if (isLast) {
-      utterance.onend = finish;
-    }
-    // An error on any sentence ends the whole reading.
-    utterance.onerror = finish;
+    if (index === sentences.length - 1) utterance.onend = finish;
+    utterance.onerror = (event) => {
+      const reason = (event as SpeechSynthesisErrorEvent).error;
+      if (reason === "canceled" || reason === "interrupted") {
+        finish();
+        return;
+      }
+      // The chosen voice failed before anything played: try once with the device default.
+      if (voice && !started && mine === generation) {
+        window.clearTimeout(watchdog);
+        finished = true;
+        synth.cancel();
+        generation += 1;
+        const next = generation;
+        window.setTimeout(() => {
+          if (next === generation) read(cleaned, false, onEnd, onProblem);
+        }, 120);
+        return;
+      }
+      finish();
+    };
 
-    window.speechSynthesis.speak(utterance);
+    queued.push(utterance);
+    synth.speak(utterance);
   });
 }
