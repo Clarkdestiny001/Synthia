@@ -226,7 +226,7 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
 
             <Section title="General">
               <Row icon={BellIcon} label="Notifications" onClick={() => setView("notifications")} />
-              <Row icon={theme === "dark" ? MoonIcon : SunIcon} label="Appearance" value="Theme and background" onClick={() => setView("appearance")} />
+              <Row icon={theme === "dark" ? MoonIcon : SunIcon} label="Appearance" onClick={() => setView("appearance")} />
               <Row icon={ChatIcon} label="Chat settings" onClick={() => setView("chat")} />
             </Section>
 

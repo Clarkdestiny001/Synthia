@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
-import { ChatBackground, ChatBackgroundSheet, PictureIcon } from "../components/BackgroundPicker";
+import { ChatBackground, ChatBackgroundSheet } from "../components/BackgroundPicker";
+import { effectiveChatBackground, useBackgroundVersion } from "../lib/backgrounds";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
 import { MessageActions } from "../components/MessageActions";
@@ -48,6 +49,8 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
   const [draft, setDraft] = useState(initialDraft ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
+  useBackgroundVersion();
+  const hasBackground = effectiveChatBackground(character.id) !== null;
   // Name, gender and age, so the character talks to the right person the right way.
   const [isTyping, setIsTyping] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -308,15 +311,7 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
             {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="Chat background"
-          onClick={() => setBackgroundOpen(true)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
-        >
-          <PictureIcon className="h-[1.15rem] w-[1.15rem]" />
-        </button>
-        <div className={`relative shrink-0 ${character.isSystem || !onReport ? "hidden" : ""}`}>
+        <div className="relative shrink-0">
           <button
             type="button"
             aria-label="More"
@@ -338,6 +333,17 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
                 role="menu"
                 className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_rgba(8,16,32,0.3)]"
               >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setBackgroundOpen(true);
+                  }}
+                  className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                >
+                  Chat background
+                </button>
                 {!character.isSystem && onReport && (
                   <button
                     type="button"
@@ -413,7 +419,13 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
                     </div>
                   )}
                   {isCharacter ? (
-                    <div className="flex min-w-0 max-w-[88%] flex-col">
+                    <div
+                      className={`flex min-w-0 max-w-[88%] flex-col ${
+                        hasBackground
+                          ? "rounded-2xl bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] py-2.5 pr-2 shadow-[0_2px_10px_rgba(8,16,32,0.08)] backdrop-blur-sm"
+                          : ""
+                      }`}
+                    >
                       <div
                         className="min-w-0 border-l-2 pl-3 text-body leading-relaxed text-text-primary"
                         style={{ borderColor: accent }}

@@ -42,7 +42,7 @@ export function BackgroundLayer({ src }: { src: string | null }) {
       <style>{".atmosphere{background:transparent !important}"}</style>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
         <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${src}")` }} />
-        <div className="absolute inset-0 bg-white/35 dark:bg-[#0b1220]/60" />
+        <div className="absolute inset-0 bg-white/55 dark:bg-[#0b1220]/70" />
       </div>
     </>
   );
@@ -193,22 +193,60 @@ export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
         onChange={(event) => void handleFile(event.target.files?.[0])}
       />
       {error && <p className="px-1 text-caption text-coral">{error}</p>}
-      <p className="px-1 text-[0.75rem] text-text-tertiary">
-        Your photos stay on this device. Up to {MAX_UPLOADS} photos.
-      </p>
     </div>
   );
 }
 
-/** The Appearance page section for the app wide background. */
+/** The Appearance page section for the app wide background. A pick is only applied after Save. */
 export function AppBackgroundSetting() {
   useBackgroundVersion();
-  return <BackgroundGrid value={getAppChoice()} onChange={setAppChoice} />;
+  const saved = getAppChoice();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const value = draft ?? saved;
+  const changed = value !== saved;
+
+  function save() {
+    setAppChoice(value);
+    setDraft(null);
+    setJustSaved(true);
+    window.setTimeout(() => setJustSaved(false), 1800);
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <BackgroundGrid
+        value={value}
+        onChange={(choice) => {
+          setJustSaved(false);
+          setDraft(choice);
+        }}
+      />
+      <button
+        type="button"
+        onClick={save}
+        disabled={!changed}
+        className="rounded-full bg-accent-strong px-5 py-3 text-body font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
+      >
+        {justSaved && !changed ? "Saved" : "Save background"}
+      </button>
+    </div>
+  );
 }
 
 /** Bottom sheet opened from a chat's header to pick that chat's background. */
 export function ChatBackgroundSheet({ characterId, characterName, onClose }: { characterId: string; characterName: string; onClose: () => void }) {
   useBackgroundVersion();
+  const saved = getChatChoice(characterId);
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? saved;
+  const changed = value !== saved;
+
+  function save() {
+    setChatChoice(characterId, value);
+    onClose();
+  }
+
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 cursor-default bg-black/40" />
@@ -222,12 +260,20 @@ export function ChatBackgroundSheet({ characterId, characterName, onClose }: { c
             <p className="text-body font-semibold text-text-primary">Chat background</p>
             <p className="truncate text-[0.75rem] text-text-tertiary">Only for your chat with {characterName}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Done" className="rounded-full bg-accent-strong px-4 py-1.5 text-caption font-semibold text-white active:scale-95">
-            Done
+          <button type="button" onClick={onClose} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={!changed}
+            className="rounded-full bg-accent-strong px-4 py-1.5 text-caption font-semibold text-white active:scale-95 disabled:opacity-40"
+          >
+            Save
           </button>
         </div>
         <div className="overflow-y-auto pb-1">
-          <BackgroundGrid allowDefault value={getChatChoice(characterId)} onChange={(choice) => setChatChoice(characterId, choice)} />
+          <BackgroundGrid allowDefault value={value} onChange={setDraft} />
         </div>
       </div>
     </div>
