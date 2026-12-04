@@ -3,13 +3,25 @@ import { SendIcon, CloseIcon } from "./icons";
 
 const SERVICE_PICTURE = "/synthia-service.webp";
 
+/** Shows the picture, or a clean "S" badge if the picture file is missing, never a broken image icon. */
+function ServicePicture({ className }: { className: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <span className={`${className} flex items-center justify-center bg-accent-strong text-[1.1rem] font-bold text-white`}>S</span>
+    );
+  }
+  return <img src={SERVICE_PICTURE} alt="" className={className} draggable={false} onError={() => setBroken(true)} />;
+}
+
 interface ServiceCenterProps {
   /** Opens a chat with Synthia, with this text already in the message box. */
   onAsk: (draft: string) => void;
+  /** Opens the report screen. */
+  onReportAvatar: () => void;
 }
 
 const STARTERS = [
-  { label: "Report an avatar", text: "I want to report an avatar: " },
   { label: "Settle a dispute", text: "An avatar and I have a disagreement: " },
   { label: "I need help", text: "I need help with: " },
 ];
@@ -19,7 +31,7 @@ const STARTERS = [
  * page. Tapping it opens a small panel to report a problem, settle a dispute
  * or ask for help, then takes the person to a chat with Synthia.
  */
-export function ServiceCenter({ onAsk }: ServiceCenterProps) {
+export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   
@@ -59,7 +71,7 @@ export function ServiceCenter({ onAsk }: ServiceCenterProps) {
               className="enter-rise flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-[1.5rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-4 shadow-[0_12px_40px_var(--shadow-color)]"
             >
               <div className="flex items-center gap-3">
-                <img src={SERVICE_PICTURE} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" draggable={false} />
+                <ServicePicture className="h-11 w-11 shrink-0 rounded-full object-cover" />
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-semibold text-text-primary">Synthia</p>
                   <p className="text-[0.75rem] text-text-tertiary">Service center. Every avatar answers to me.</p>
@@ -75,6 +87,16 @@ export function ServiceCenter({ onAsk }: ServiceCenterProps) {
               </div>
 
               <div className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onReportAvatar();
+                  }}
+                  className="rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-left text-body text-text-primary transition duration-fast ease-out active:scale-[0.98]"
+                >
+                  Report an avatar
+                </button>
                 {STARTERS.map((starter) => (
                   <button
                     key={starter.label}
@@ -121,7 +143,7 @@ export function ServiceCenter({ onAsk }: ServiceCenterProps) {
             aria-expanded={open}
             className="h-14 w-14 overflow-hidden rounded-full bg-accent-strong shadow-[0_8px_24px_rgba(22,35,58,0.3)] ring-4 ring-[color-mix(in_srgb,var(--sky-400)_28%,transparent)] transition duration-fast ease-out active:scale-90"
           >
-            <img src={SERVICE_PICTURE} alt="" className="h-full w-full object-cover" draggable={false} />
+            <ServicePicture className="h-full w-full object-cover" />
           </button>
         </div>
       </div>

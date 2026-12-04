@@ -77,10 +77,10 @@ export function getUploads(): UploadedBackground[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (item): item is UploadedBackground =>
-        typeof item === "object" &&
-        item !== null &&
-        typeof (item as UploadedBackground).id === "string" &&
-        typeof (item as UploadedBackground).dataUrl === "string"
+      typeof item === "object" &&
+      item !== null &&
+      typeof(item as UploadedBackground).id === "string" &&
+      typeof(item as UploadedBackground).dataUrl === "string"
     );
   } catch {
     return [];
@@ -114,28 +114,46 @@ export function resolveBackground(choice: string): string | null {
 }
 
 
+/**
+ * A try-on: shows a choice on screen before it is saved. Lives only in memory,
+ * so closing the page or cancelling puts everything back.
+ * The scope is "app" or a character id.
+ */
+const previews = new Map < string,
+  string > ();
+
+export function setPreview(scope: string, choice: string | null): void {
+  if (choice === null) previews.delete(scope);
+  else previews.set(scope, choice);
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+export function appBackgroundNow(): string | null {
+  return resolveBackground(previews.get("app") ?? getAppChoice());
+}
+
 /** What a chat actually shows: its own choice, or the app background when set to default. */
 export function effectiveChatBackground(characterId: string): string | null {
-  const chat = getChatChoice(characterId);
-  if (chat === "default") return resolveBackground(getAppChoice());
+  const chat = previews.get(characterId) ?? getChatChoice(characterId);
+  if (chat === "default") return appBackgroundNow();
   return resolveBackground(chat);
 }
 
 /** Shrinks a photo and saves it. Returns the new choice, or an error message. */
-export async function addUpload(file: File): Promise<{ choice: string } | { error: string }> {
+export async function addUpload(file: File): Promise < { choice: string } | { error: string } > {
   if (!file.type.startsWith("image/")) return { error: "Please choose a photo." };
   const existing = getUploads();
   if (existing.length >= MAX_UPLOADS) {
     return { error: `You can keep ${MAX_UPLOADS} photos. Remove one first.` };
   }
-
+  
   let dataUrl: string;
   try {
     dataUrl = await shrink(file);
   } catch {
     return { error: "That photo couldn't be read. Try a different one." };
   }
-
+  
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const saved = write(UPLOADS_KEY, JSON.stringify([...existing, { id, dataUrl }]));
   if (!saved) return { error: "Your phone has no room to keep that. Remove a photo and try again." };
@@ -160,7 +178,7 @@ export function removeUpload(id: string): void {
 }
 
 /** Resizes to fit 900 by 1600 and saves as a JPEG, so a big camera photo becomes about 150 KB. */
-function shrink(file: File): Promise<string> {
+function shrink(file: File): Promise < string > {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const image = new Image();

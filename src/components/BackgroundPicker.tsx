@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode, type SVGProps } from "react";
+import { useEffect, useRef, useState, type ReactNode, type SVGProps } from "react";
 import {
   BUILTIN_BACKGROUNDS,
   MAX_UPLOADS,
   addUpload,
+  appBackgroundNow,
   effectiveChatBackground,
   getAppChoice,
   getChatChoice,
@@ -11,6 +12,7 @@ import {
   resolveBackground,
   setAppChoice,
   setChatChoice,
+  setPreview,
   useBackgroundVersion,
 } from "../lib/backgrounds";
 import { CheckIcon, CloseIcon } from "./icons";
@@ -51,7 +53,7 @@ export function BackgroundLayer({ src }: { src: string | null }) {
 /** The app wide background. Used by screens that are not a chat. */
 export function AppBackground() {
   useBackgroundVersion();
-  return <BackgroundLayer src={resolveBackground(getAppChoice())} />;
+  return <BackgroundLayer src={appBackgroundNow()} />;
 }
 
 /** The background for one chat: its own pick, or the app background. */
@@ -197,39 +199,57 @@ export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
   );
 }
 
-/** The Appearance page section for the app wide background. A pick is only applied after Save. */
+/** A small bar that pops up near the top the moment a new picture is picked. */
+function SavePopup({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] z-50 flex justify-center px-4">
+      <div
+        role="status"
+        className="enter-rise pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] py-1.5 pl-4 pr-1.5 shadow-[0_8px_30px_var(--shadow-color)]"
+      >
+        <span className="text-caption font-medium text-text-secondary">Previewing</span>
+        <button type="button" onClick={onCancel} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
+          Cancel
+        </button>
+        <button type="button" onClick={onSave} className="rounded-full bg-accent-strong px-4 py-1.5 text-caption font-semibold text-white active:scale-95">
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The Appearance page section for the app wide background. A pick previews at once and is kept only after Save. */
 export function AppBackgroundSetting() {
   useBackgroundVersion();
   const saved = getAppChoice();
   const [draft, setDraft] = useState<string | null>(null);
-  const [justSaved, setJustSaved] = useState(false);
   const value = draft ?? saved;
   const changed = value !== saved;
 
+  // Leaving the page without saving drops the preview.
+  useEffect(() => () => setPreview("app", null), []);
+
+  function pick(choice: string) {
+    setDraft(choice);
+    setPreview("app", choice === saved ? null : choice);
+  }
+
   function save() {
+    setPreview("app", null);
     setAppChoice(value);
     setDraft(null);
-    setJustSaved(true);
-    window.setTimeout(() => setJustSaved(false), 1800);
+  }
+
+  function cancel() {
+    setPreview("app", null);
+    setDraft(null);
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <BackgroundGrid
-        value={value}
-        onChange={(choice) => {
-          setJustSaved(false);
-          setDraft(choice);
-        }}
-      />
-      <button
-        type="button"
-        onClick={save}
-        disabled={!changed}
-        className="rounded-full bg-accent-strong px-5 py-3 text-body font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
-      >
-        {justSaved && !changed ? "Saved" : "Save background"}
-      </button>
+      <BackgroundGrid value={value} onChange={pick} />
+      {changed && <SavePopup onSave={save} onCancel={cancel} />}
     </div>
   );
 }
@@ -242,14 +262,28 @@ export function ChatBackgroundSheet({ characterId, characterName, onClose }: { c
   const value = draft ?? saved;
   const changed = value !== saved;
 
+  useEffect(() => () => setPreview(characterId, null), [characterId]);
+
+  function pick(choice: string) {
+    setDraft(choice);
+    setPreview(characterId, choice === saved ? null : choice);
+  }
+
   function save() {
+    setPreview(characterId, null);
     setChatChoice(characterId, value);
+    onClose();
+  }
+
+  function close() {
+    setPreview(characterId, null);
     onClose();
   }
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 cursor-default bg-black/40" />
+      <button type="button" aria-label="Close" onClick={close} className="absolute inset-0 cursor-default bg-black/25" />
+      {changed && <SavePopup onSave={save} onCancel={close} />}
       <div
         role="dialog"
         aria-label="Chat background"
@@ -260,20 +294,12 @@ export function ChatBackgroundSheet({ characterId, characterName, onClose }: { c
             <p className="text-body font-semibold text-text-primary">Chat background</p>
             <p className="truncate text-[0.75rem] text-text-tertiary">Only for your chat with {characterName}</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={save}
-            disabled={!changed}
-            className="rounded-full bg-accent-strong px-4 py-1.5 text-caption font-semibold text-white active:scale-95 disabled:opacity-40"
-          >
-            Save
+          <button type="button" onClick={close} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
+            Close
           </button>
         </div>
         <div className="overflow-y-auto pb-1">
-          <BackgroundGrid allowDefault value={value} onChange={setDraft} />
+          <BackgroundGrid allowDefault value={value} onChange={pick} />
         </div>
       </div>
     </div>

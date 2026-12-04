@@ -1,5 +1,6 @@
 import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { AppBackground, AppBackgroundSetting } from "../components/BackgroundPicker";
+import { MyReportsPage } from "../components/MyReportsPage";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 import { readUserProfile } from "../lib/userProfile";
@@ -21,9 +22,11 @@ interface ProfileScreenProps {
   onBack: () => void;
   /** Opens a chat with Synthia to report a problem. */
   onReportProblem: () => void;
+  /** Opens the report screen so the person can report an avatar. */
+  onReportAvatar: () => void;
 }
 
-type View = "main" | "appearance" | "feedback" | "notifications" | "chat";
+type View = "main" | "appearance" | "feedback" | "notifications" | "chat" | "reports";
 
 type IconComponent = ComponentType<{ className?: string }>;
 
@@ -33,6 +36,7 @@ const PAGE_TITLES: Record<View, string> = {
   feedback: "Send feedback",
   notifications: "Notifications",
   chat: "Chat settings",
+  reports: "My reports",
 };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -186,7 +190,7 @@ function SoonPage({ what }: { what: string }) {
   );
 }
 
-export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
+export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: ProfileScreenProps) {
   const { user, signOut } = useAuth();
   const { theme } = useTheme();
   const [view, setView] = useState<View>("main");
@@ -231,7 +235,9 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
             </Section>
 
             <Section title="Support">
-              <Row icon={FlagIcon} label="Report a problem" onClick={onReportProblem} />
+              <Row icon={FlagIcon} label="Report an avatar" onClick={onReportAvatar} />
+              <Row icon={FlagIcon} label="My reports" onClick={() => setView("reports")} />
+              <Row icon={ChatIcon} label="Report a problem" onClick={onReportProblem} />
               <Row icon={SendIcon} label="Send feedback" onClick={() => setView("feedback")} />
             </Section>
 
@@ -255,6 +261,7 @@ export function ProfileScreen({ onBack, onReportProblem }: ProfileScreenProps) {
             </Section>
           </>
         )}
+        {view === "reports" && <MyReportsPage />}
         {view === "feedback" && <FeedbackPage onSent={() => setView("main")} />}
         {view === "notifications" && <SoonPage what="Notification settings" />}
         {view === "chat" && <SoonPage what="Chat settings" />}

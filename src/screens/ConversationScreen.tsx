@@ -27,7 +27,9 @@ interface ConversationScreenProps {
   character: CharacterPreview;
   onBack: () => void;
   /** Opens a chat with Synthia about this avatar. Not offered for platform characters. */
-  onReport?: (character: CharacterPreview) => void;
+  onReport?: (character: CharacterPreview, sessionId: string) => void;
+  /** In the chat with Synthia: opens the report screen with a list of chats to pick from. */
+  onPickReport?: () => void;
   /** Text already typed in the box when the chat opens. */
   initialDraft?: string;
 }
@@ -38,7 +40,7 @@ interface ConversationScreenProps {
  * once on open, renders whatever messages come back, and calls
  * `sendMessage` on send. No Supabase calls happen here.
  */
-export function ConversationScreen({ character, onBack, onReport, initialDraft }: ConversationScreenProps) {
+export function ConversationScreen({ character, onBack, onReport, onPickReport, initialDraft }: ConversationScreenProps) {
   const { user } = useAuth();
 
   const [session, setSession] = useState<Session | null>(null);
@@ -344,17 +346,30 @@ export function ConversationScreen({ character, onBack, onReport, initialDraft }
                 >
                   Chat background
                 </button>
-                {!character.isSystem && onReport && (
+                {!character.isSystem && onReport && session && (
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
-                      onReport(character);
+                      onReport(character, session.id);
                     }}
                     className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-coral active:scale-[0.98]"
                   >
-                    Report to Synthia
+                    Report this avatar
+                  </button>
+                )}
+                {character.isSystem && onPickReport && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onPickReport();
+                    }}
+                    className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-coral active:scale-[0.98]"
+                  >
+                    Report an avatar
                   </button>
                 )}
               </div>

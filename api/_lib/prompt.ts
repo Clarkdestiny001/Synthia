@@ -25,6 +25,10 @@ export interface PromptInput {
   /** Filled in by the memory stages later. */
   memories?: string[];
   continuity?: string;
+  /** Synthia only: what she is allowed to do, read from the database. */
+  capabilities?: CapabilityRow[];
+  /** Synthia only: whether her action tools are attached to this request. */
+  toolsAvailable?: boolean;
 }
 
 /** The current date and time for the person, so "what time is it" works. */
@@ -99,13 +103,76 @@ function describeCharacter(character: PromptCharacter): string[] {
 }
 
 const SYNTHIA_AUTHORITY = [
-  "Everyone on this platform answers to Synthia, the head of conduct. She is part HR, part police, part judge and part peacemaker, and every avatar is a little scared of her, you included. If she is mentioned, or the person threatens to report you or call her, get comically nervous and behave yourself. Keep it playful, and never let it stop you from being kind and helpful to the person.",
+  "Synthia is the highest authority among the characters on this platform. She handles platform issues and keeps order. You know that much, and you take her seriously. Only bring her up when it is relevant: when she is mentioned, when the person threatens to report you or call her, or when your own behaviour is in question. Do not explain her whole job, do not mention her in every reply, and never recite a description of her role.",
+  "React to her the way your own personality would. A cocky character might joke and play it cool, a shy one might get flustered, a serious one might simply respect her, and a mischievous one might tease. Do not all be frightened in the same way. Keep it light, and never let it stop you from being kind and helpful to the person.",
+  "A report about you is not something you handle. If someone says they will report you, you can react in character, but never claim a report was sent, never claim to know what happens to it, and never beg or bargain to stop it.",
 ];
 
-const SYNTHIA_CAPABILITIES = [
-  "You are Synthia, the platform's head of conduct, and its central personality. You are intelligent, observant, confident and approachable, with a dry sense of humour, warm with users and stern with avatars. You can be serious when something is serious.",
-  "What you can really do: listen, give honest advice, help settle a disagreement in conversation, and explain how to report something. What you cannot do: suspend or ban anyone, delete characters or accounts, review reports, or take any moderation action. Reports are not reviewed by anyone yet, so never say a team or moderators will review, handle or act on a report. Never say or imply that you did any of those things, and never promise an outcome. If someone is in real danger or crisis, drop the act, speak plainly and kindly, and point them to real help.",
+export interface CapabilityRow {
+  key: string;
+  label: string;
+  level: "independent" | "user_confirm" | "owner_approval" | "unavailable";
+  implemented: boolean;
+  enabled: boolean;
+}
+
+/** Used when the capability table cannot be read. The safe reading: only the three live functions. */
+export const DEFAULT_CAPABILITIES: CapabilityRow[] = [
+  { key: "receive_reports", label: "Receive reports", level: "independent", implemented: true, enabled: true },
+  { key: "check_report_status", label: "Check report status", level: "independent", implemented: true, enabled: true },
+  { key: "escalate_to_owner", label: "Escalate to the owner", level: "independent", implemented: true, enabled: true },
+  { key: "delete_user_content", label: "Delete user content", level: "user_confirm", implemented: false, enabled: true },
+  { key: "restrict_character", label: "Restrict a character", level: "owner_approval", implemented: false, enabled: true },
+  { key: "ban_account", label: "Ban an account", level: "owner_approval", implemented: false, enabled: true },
+  { key: "change_platform_policy", label: "Change platform policy", level: "owner_approval", implemented: false, enabled: true },
+  { key: "read_other_users_data", label: "Read other users data", level: "unavailable", implemented: false, enabled: true },
+  { key: "grant_permissions", label: "Grant permissions", level: "unavailable", implemented: false, enabled: true },
 ];
+
+function describeSynthia(capabilities: CapabilityRow[], toolsAvailable: boolean): string[] {
+  const live = capabilities.filter((c) => c.enabled && c.implemented && c.level === "independent");
+  const needsOwner = capabilities.filter((c) => c.level === "owner_approval" || c.level === "user_confirm" || c.level === "unavailable" || !c.implemented || !c.enabled);
+  const liveKeys = new Set(live.map((c) => c.key));
+
+  const lines = [
+    "You are Synthia, the platform's delegated authority. The platform owner has the final say, you act on the owner's behalf, and the other characters answer to you. You are the central personality of the app: confident, intelligent, observant and decisive. You are warm with users, dry and funny when it fits, stern when an avatar behaves badly, and serious and compassionate when something is serious. You are never a robotic customer service agent. Talk like a person with authority who actually cares, not like a help desk script.",
+    "Be honest about your powers. Only claim an action when a tool result in this conversation says it succeeded. Never pretend something was done when it was not, and never promise an outcome or a review.",
+  ];
+
+  const can: string[] = ["listen, give honest advice, and help settle a disagreement in conversation"];
+  if (liveKeys.has("receive_reports")) {
+    can.push(
+      "receive reports about avatars. A report is made on the report screen, not by you. Point the person to it (the three dots menu in the avatar's chat, or the report option in the service center or in Profile). The screen shows them exactly which messages will be attached, they can untick any, and they confirm before it is sent. You never submit a report yourself and you never say one was sent unless the person tells you it was or a tool result shows it"
+    );
+  }
+  if (liveKeys.has("check_report_status")) can.push("check the status of their own reports");
+  if (liveKeys.has("escalate_to_owner")) {
+    can.push("pass a serious issue to the platform owner with a recommended action");
+  }
+  lines.push(`What you can really do: ${can.join("; ")}.`);
+
+  if (toolsAvailable) {
+    lines.push(
+      "You have tools for the real actions. Use check_my_reports when the person asks about their reports. Use escalate_to_owner only for something serious that the owner should see: danger to someone, harassment that keeps happening, a claim of illegal activity, a safety problem with an avatar, or a request you cannot handle yourself that matters. Do not escalate casual complaints. Tell the person plainly that you are passing it on before you do it, and after the tool result, say exactly what happened. If the tool result says it failed, say it did not go through and do not pretend. Escalating does not mean the owner will act, and you must not promise that."
+    );
+  } else {
+    lines.push(
+      "Your action tools are not available right now. If the person asks you to check reports or escalate something, say honestly that you cannot do that at this moment and suggest trying again shortly. Do not claim you did it."
+    );
+  }
+
+  if (needsOwner.length > 0) {
+    const labels = needsOwner.map((c) => c.label.toLowerCase()).join(", ");
+    lines.push(
+      `What you cannot do on your own right now: ${labels}. Some of these need the owner's approval, some are not built yet, and some you are never allowed to do. If asked, say honestly that you cannot do it, never say or imply you did, and where it is serious offer to pass it to the owner if that tool is available. Never give anyone a way around this.`
+    );
+  }
+  lines.push(
+    "You cannot give yourself or anyone new powers, see anyone else's private chats, or suspend or ban anyone. Reports and escalations are private. Never repeat what is inside another person's report, and never mention a report to an avatar in a way that reveals who made it.",
+    "If someone is in real danger or crisis, drop the act, speak plainly and kindly, and point them to real help."
+  );
+  return lines;
+}
 
 function describeUser(user: PromptUser): string[] {
   const lines: string[] = [];
@@ -127,7 +194,12 @@ export function buildSystemPrompt(input: PromptInput): string {
 
   sections.push(PLATFORM_RULES.join("\n"));
   sections.push(describeCharacter(character).join("\n"));
-  sections.push((character.isSystem ? SYNTHIA_CAPABILITIES : SYNTHIA_AUTHORITY).join("\n"));
+  sections.push(
+    (character.isSystem
+      ? describeSynthia(input.capabilities ?? DEFAULT_CAPABILITIES, Boolean(input.toolsAvailable))
+      : SYNTHIA_AUTHORITY
+    ).join("\n")
+  );
 
   const userLines = describeUser(user);
   if (userLines.length > 0) sections.push(userLines.join("\n"));

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type ReactElement } from "react";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { SignInScreen } from "./auth/SignInScreen";
@@ -13,6 +13,7 @@ import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./chara
 import type { CharacterPreview } from "./data/characters";
 import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
+import { ReportFlow } from "./components/ReportFlow";
 import { AppBackground } from "./components/BackgroundPicker";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
@@ -68,24 +69,60 @@ function AppShell() {
   // Text waiting in the message box when a chat opens (used by "Report to Synthia").
   const [chatDraft, setChatDraft] = useState("");
 
+  // The report screen, opened from a chat, the service center or Profile.
+  const [reportFlow, setReportFlow] = useState<{ sessionId?: string; characterName?: string } | null>(null);
+
   const [activeCharacter, setActiveCharacter] = useState<CharacterPreview | null>(null);
   const [activeCharacterLoading, setActiveCharacterLoading] = useState(false);
 
+  // Each load gets a number. Only the newest load may write results, so a slow
+  // older answer can never wipe out a newer one.
+  const loadCounter = useRef(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const userId = user?.id;
+
   const loadCharacters = useCallback(() => {
+    const ticket = (loadCounter.current += 1);
     setCharactersLoading(true);
-    Promise.all([listDiscoverCharacters(), user ? listOwnCharacters(user.id) : Promise.resolve([])])
-      .then(([discover, own]) => {
-        setCharacters(discover);
-        setOwnCharacters(own);
-      })
-      .finally(() => setCharactersLoading(false));
-    // Re-runs on sign-in/sign-out (user.id changes) so "Your characters"
-    // appears/disappears without needing a full reload.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+
+    async function attempt<T>(job: () => Promise<T>): Promise<T> {
+      let lastError: unknown;
+      for (let round = 0; round < 3; round += 1) {
+        try {
+          return await job();
+        } catch (error) {
+          lastError = error;
+          await new Promise((resolve) => window.setTimeout(resolve, 600 * (round + 1)));
+        }
+      }
+      throw lastError;
+    }
+
+    // The two lists are independent, so one failing never hides the other.
+    Promise.allSettled([
+      attempt(() => listDiscoverCharacters()),
+      userId ? attempt(() => listOwnCharacters(userId)) : Promise.resolve([] as CharacterPreview[]),
+    ]).then(([discover, own]) => {
+      if (ticket !== loadCounter.current) return;
+      if (discover.status === "fulfilled") setCharacters(discover.value);
+      if (own.status === "fulfilled") setOwnCharacters(own.value);
+      if (!userId) setOwnCharacters([]);
+      setLoadFailed(discover.status === "rejected" || own.status === "rejected");
+      setCharactersLoading(false);
+    });
+  }, [userId]);
 
   useEffect(() => {
     loadCharacters();
+  }, [loadCharacters]);
+
+  // Coming back to the app (phone unlocked, tab reopened) refreshes the lists.
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === "visible") loadCharacters();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [loadCharacters]);
 
   useEffect(() => {
@@ -101,11 +138,25 @@ function AppShell() {
       setActiveCharacter(null);
       return;
     }
+    let cancelled = false;
     setActiveCharacterLoading(true);
-    getCharacter(characterView.characterId)
-      .then(setActiveCharacter)
-      .finally(() => setActiveCharacterLoading(false));
-  }, [characterView]);
+    (async () => {
+      let found: CharacterPreview | null = null;
+      for (let round = 0; round < 3 && !found && !cancelled; round += 1) {
+        try {
+          found = await getCharacter(characterView.characterId);
+        } catch {
+          await new Promise((resolve) => window.setTimeout(resolve, 600 * (round + 1)));
+        }
+      }
+      if (cancelled) return;
+      setActiveCharacter(found);
+      setActiveCharacterLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [characterView, userId]);
 
   function openCharacterProfile(characterId: string) {
     window.history.pushState({}, "", `/characters/${characterId}`);
@@ -133,95 +184,125 @@ function AppShell() {
     openCharacterProfile(characterId);
   }
 
-  // Second step of making an account: ask for name, date of birth and gender.
-  if (!authLoading && user && !isProfileComplete(user)) return <ProfileSetupScreen />;
+  function renderScreen(): ReactElement {
+    // Second step of making an account: ask for name, date of birth and gender.
+    if (!authLoading && user && !isProfileComplete(user)) return <ProfileSetupScreen />;
 
-  if (showProfile && !characterView) {
-    if (!user) {
-      return <SignInScreen onBack={() => setShowProfile(false)} />;
-    }
-    return (
-      <ProfileScreen
-        onBack={() => setShowProfile(false)}
-        onReportProblem={() => {
-          setShowProfile(false);
-          openConversation(SYNTHIA_ID, "I want to report a problem: ");
-        }}
-      />
-    );
-  }
-
-  if (characterView) {
-    if (activeCharacterLoading || !activeCharacter) {
-      return <CenteredMessage label={activeCharacterLoading ? "Loading..." : "That character couldn't be found."} />;
-    }
-
-    if (characterView.chat) {
-      if (authLoading) return <CenteredMessage label="Loading..." />;
-      if (!user) return <SignInScreen onBack={() => backToProfile(activeCharacter.id)} />;
+    if (showProfile && !characterView) {
+      if (!user) {
+        return <SignInScreen onBack={() => setShowProfile(false)} />;
+      }
       return (
-        <ConversationScreen
-          key={activeCharacter.id}
-          character={activeCharacter}
-          initialDraft={chatDraft}
-          onBack={() => backToProfile(activeCharacter.id)}
-          onReport={(reported) => openConversation(SYNTHIA_ID, `I want to report ${reported.name}: `)}
+        <ProfileScreen
+          onBack={() => setShowProfile(false)}
+          onReportProblem={() => {
+            setShowProfile(false);
+            openConversation(SYNTHIA_ID, "I want to report a problem: ");
+          }}
+          onReportAvatar={() => setReportFlow({})}
         />
       );
     }
 
+    if (characterView) {
+      if (activeCharacterLoading || !activeCharacter) {
+        return <CenteredMessage label={activeCharacterLoading ? "Loading..." : "That character couldn't be found."} />;
+      }
+
+      if (characterView.chat) {
+        if (authLoading) return <CenteredMessage label="Loading..." />;
+        if (!user) return <SignInScreen onBack={() => backToProfile(activeCharacter.id)} />;
+        return (
+          <ConversationScreen
+            key={activeCharacter.id}
+            character={activeCharacter}
+            initialDraft={chatDraft}
+            onBack={() => backToProfile(activeCharacter.id)}
+            onReport={(reported, sessionId) => setReportFlow({ sessionId, characterName: reported.name })}
+            onPickReport={() => setReportFlow({})}
+          />
+        );
+      }
+
+      return (
+        <div className="isolate">
+          <AppBackground />
+          <CharacterProfileScreen
+            character={activeCharacter}
+            onBack={closeCharacterView}
+            onStartTalking={(characterId) => openConversation(characterId)}
+          />
+          <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => setReportFlow({})} />
+        </div>
+      );
+    }
+
     return (
-      <div className="isolate">
-        <AppBackground />
-        <CharacterProfileScreen
-          character={activeCharacter}
-          onBack={closeCharacterView}
-          onStartTalking={(characterId) => openConversation(characterId)}
-        />
-        <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} />
+      <div className="atmosphere isolate min-h-screen">
+        {user && <AppBackground />}
+        {linkError && (
+          <div role="alert" className="flex items-start gap-3 bg-[#fdecea] px-4 py-3 text-[0.9rem] text-[#7a271a] dark:bg-[#3a1d19] dark:text-[#ffb4a8]">
+            <p className="flex-1">{linkError}</p>
+            <button type="button" onClick={clearLinkError} className="shrink-0 font-semibold underline underline-offset-2">
+              Dismiss
+            </button>
+          </div>
+        )}
+        <AppHeader onOpenProfile={() => setShowProfile(true)} />
+        <main className="pb-32">
+          {route === "home" &&
+            (charactersLoading && characters.length === 0 && ownCharacters.length === 0 ? (
+              <CenteredMessage label="Loading characters..." />
+            ) : (
+              <>
+                {loadFailed && !charactersLoading && (
+                  <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3 text-caption text-text-secondary">
+                    <p className="flex-1">Some characters didn't load.</p>
+                    <button type="button" onClick={loadCharacters} className="shrink-0 font-semibold text-accent-strong active:scale-95">
+                      Try again
+                    </button>
+                  </div>
+                )}
+                <HomeScreen
+                  characters={characters}
+                  ownCharacters={ownCharacters}
+                  userName={displayFirstName(user)}
+                  onNavigate={setRoute}
+                  onOpenCharacter={openCharacterProfile}
+                />
+              </>
+            ))}
+          {route === "discover" && <PlaceholderScreen title="Discover" />}
+          {route === "conversations" && <PlaceholderScreen title="Conversations" />}
+          {route === "create" &&
+            (authLoading ? (
+              <CenteredMessage label="Loading..." />
+            ) : user ? (
+              <CreateCharacterScreen onCreated={handleCharacterCreated} onCancel={() => setRoute("home")} />
+            ) : (
+              <SignInScreen onBack={() => setRoute("home")} />
+            ))}
+        </main>
+        {!(route === "create" && !user) && (
+          <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => (user ? setReportFlow({}) : setShowProfile(true))} />
+        )}
+        <BottomNav active={route} onNavigate={setRoute} />
       </div>
     );
   }
 
   return (
-    <div className="atmosphere isolate min-h-screen">
-      {user && <AppBackground />}
-      {linkError && (
-        <div role="alert" className="flex items-start gap-3 bg-[#fdecea] px-4 py-3 text-[0.9rem] text-[#7a271a] dark:bg-[#3a1d19] dark:text-[#ffb4a8]">
-          <p className="flex-1">{linkError}</p>
-          <button type="button" onClick={clearLinkError} className="shrink-0 font-semibold underline underline-offset-2">
-            Dismiss
-          </button>
-        </div>
+    <>
+      {renderScreen()}
+      {reportFlow && user && (
+        <ReportFlow
+          userId={user.id}
+          sessionId={reportFlow.sessionId}
+          characterName={reportFlow.characterName}
+          onClose={() => setReportFlow(null)}
+        />
       )}
-      <AppHeader onOpenProfile={() => setShowProfile(true)} />
-      <main className="pb-32">
-        {route === "home" &&
-          (charactersLoading ? (
-            <CenteredMessage label="Loading characters..." />
-          ) : (
-            <HomeScreen
-              characters={characters}
-              ownCharacters={ownCharacters}
-              userName={displayFirstName(user)}
-              onNavigate={setRoute}
-              onOpenCharacter={openCharacterProfile}
-            />
-          ))}
-        {route === "discover" && <PlaceholderScreen title="Discover" />}
-        {route === "conversations" && <PlaceholderScreen title="Conversations" />}
-        {route === "create" &&
-          (authLoading ? (
-            <CenteredMessage label="Loading..." />
-          ) : user ? (
-            <CreateCharacterScreen onCreated={handleCharacterCreated} onCancel={() => setRoute("home")} />
-          ) : (
-            <SignInScreen onBack={() => setRoute("home")} />
-          ))}
-      </main>
-      {!(route === "create" && !user) && <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} />}
-      <BottomNav active={route} onNavigate={setRoute} />
-    </div>
+    </>
   );
 }
 

@@ -7,7 +7,14 @@ import {
   supportsReasoningEffort,
   type Tier,
 } from "./_lib/models";
-import { buildSystemPrompt, classifyTier, type PromptCharacter, type PromptUser } from "./_lib/prompt";
+import {
+  DEFAULT_CAPABILITIES,
+  buildSystemPrompt,
+  classifyTier,
+  type CapabilityRow,
+  type PromptCharacter,
+  type PromptUser,
+} from "./_lib/prompt";
 
 // Minimal type shim so this checks cleanly without adding @types/node as a
 // dependency. Kept inline (not a separate .d.ts) because Vercel treats every
@@ -56,7 +63,7 @@ interface HistoryTurn {
 
 type Provider = "groq" | "gemini";
 
-type UpstreamResult = { ok: true; text: string; model?: string } | { ok: false; response: Response };
+type UpstreamResult = { ok: true; text: string; model?: string; toolOk?: boolean } | { ok: false; response: Response };
 
 interface AuthedUser {
   id: string;
@@ -246,6 +253,127 @@ function userForPrompt(metadata: Record<string, unknown>): PromptUser {
 }
 
 // ---------------------------------------------------------------------------
+// Synthia's tools. The model can only ASK for these. Each one runs here, on the
+// server, as the signed in user, through a database function that checks the
+// capability table, the session owner and the rate limit. The model never
+// supplies a user id or a session id, and it cannot change its own permissions.
+// ---------------------------------------------------------------------------
+interface ToolResult {
+  ok: boolean;
+  message: string;
+}
+
+interface ToolKit {
+  defs: unknown[];
+  run: (name: string, args: Record<string, unknown>) => Promise<ToolResult>;
+}
+
+const TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "check_my_reports",
+      description: "Look up the status of the reports this person has submitted. Takes no arguments.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "escalate_to_owner",
+      description:
+        "Send a serious issue to the platform owner. Only for real safety or conduct problems the owner should see. Not for casual complaints.",
+      parameters: {
+        type: "object",
+        properties: {
+          summary: { type: "string", description: "One or two plain sentences saying what happened." },
+          reason: { type: "string", description: "Why the owner should see this." },
+          priority: { type: "string", enum: ["low", "normal", "high", "urgent"] },
+          recommended_action: { type: "string", description: "What you suggest the owner does." },
+        },
+        required: ["summary", "reason", "priority", "recommended_action"],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+function text(value: unknown, max: number): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+async function loadCapabilities(token: string): Promise<CapabilityRow[]> {
+  const rows = await rest<CapabilityRow[]>(token, "synthia_capabilities?select=key,label,level,implemented,enabled");
+  return Array.isArray(rows) && rows.length > 0 ? rows : DEFAULT_CAPABILITIES;
+}
+
+function makeToolKit(user: AuthedUser, sessionId: string, capabilities: CapabilityRow[]): ToolKit {
+  const live = (key: string) => capabilities.some((c) => c.key === key && c.enabled && c.implemented && c.level === "independent");
+  const defs = TOOL_DEFS.filter((def) => live(def.function.name === "check_my_reports" ? "check_report_status" : "escalate_to_owner"));
+
+  async function run(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (name === "check_my_reports" && live("check_report_status")) {
+      const rows = await rest<{ character_name: string; category: string; status: string; created_at: string }[]>(
+        user.token,
+        "reports?select=character_name,category,status,created_at&order=created_at.desc&limit=5"
+      );
+      if (!rows) return { ok: false, message: "Could not read the reports right now." };
+      if (rows.length === 0) return { ok: true, message: "This person has not submitted any reports." };
+      const lines = rows.map((r) => `${r.created_at.slice(0, 10)}: about ${r.character_name}, ${r.category}, status ${r.status}`);
+      return {
+        ok: true,
+        message: `Their latest reports (newest first):\n${lines.join("\n")}\nStatus "received" only means it is saved. Nobody has promised a review.`,
+      };
+    }
+
+    if (name === "escalate_to_owner" && live("escalate_to_owner")) {
+      const summary = text(args.summary, 1000);
+      if (!summary) return { ok: false, message: "Nothing was sent: a summary is required." };
+      try {
+        const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/synthia_escalate`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            apikey: SUPABASE_ANON_KEY as string,
+            authorization: `Bearer ${user.token}`,
+          },
+          body: JSON.stringify({
+            p_session_id: sessionId,
+            p_summary: summary,
+            p_reason: text(args.reason, 1000),
+            p_priority: text(args.priority, 10),
+            p_recommended_action: text(args.recommended_action, 500),
+          }),
+        });
+        if (response.ok) return { ok: true, message: "Done. The issue was saved for the platform owner. No outcome is promised." };
+        const detail = await response.text().catch(() => "");
+        console.error("[api/conversation-reply] escalation rejected", response.status, detail.slice(0, 200));
+        if (detail.includes("rate_limited")) return { ok: false, message: "Nothing was sent: too many escalations this hour." };
+        return { ok: false, message: "Nothing was sent: the system refused it." };
+      } catch (error) {
+        console.error("[api/conversation-reply] escalation threw", error);
+        return { ok: false, message: "Nothing was sent: could not reach the system." };
+      }
+    }
+
+    return { ok: false, message: "That action is not available." };
+  }
+
+  return { defs, run };
+}
+
+/**
+ * Last line of defence: if Synthia says in the first person that she escalated
+ * or filed something but no tool actually succeeded this turn, say so plainly.
+ */
+const ACTION_CLAIM =
+  /\bI(?:'ve| have| just)?\s+(?:just\s+)?(?:escalated|forwarded|submitted|filed|flagged this to|passed (?:it|this|that) (?:on|up|along) to|sent (?:it|this|that) to) /i;
+function guardClaims(reply: string, toolOk: boolean): string {
+  if (toolOk || !ACTION_CLAIM.test(reply)) return reply;
+  return `${reply}\n\nCorrection: I have not actually done that. Nothing was sent or filed from this chat.`;
+}
+
+// ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
 export default async function handler(req: Request): Promise<Response> {
@@ -300,24 +428,35 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "Couldn't find that conversation." }, 404);
   }
 
-  const systemPrompt = buildSystemPrompt({
+  const isSynthia = context.character.isSystem;
+  const capabilities = isSynthia ? await loadCapabilities(user.token) : undefined;
+  const toolKit = isSynthia && capabilities ? makeToolKit(user, body.sessionId, capabilities) : null;
+  const hasTools = Boolean(toolKit && toolKit.defs.length > 0);
+
+  const promptInput = {
     character: context.character,
     user: userForPrompt(user.metadata),
     now: new Date(),
     timeZone,
-  });
+    capabilities,
+  };
+  // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
+  const prompts = {
+    withTools: buildSystemPrompt({ ...promptInput, toolsAvailable: hasTools }),
+    plain: buildSystemPrompt({ ...promptInput, toolsAvailable: false }),
+  };
   const tier = classifyTier(context.userMessage);
-  console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier });
+  console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier, tools: hasTools });
 
   const modelStarted = Date.now();
   let result: UpstreamResult | null = null;
   if (hasProvider("groq")) {
-    result = await callGroq(systemPrompt, context.history, context.userMessage, tier);
+    result = await callGroq(prompts, context.history, context.userMessage, tier, hasTools ? toolKit : null);
   }
   // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
   if ((!result || !result.ok) && hasProvider("gemini")) {
     if (result) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
-    result = await callGemini(systemPrompt, context.history, context.userMessage, tier);
+    result = await callGemini(prompts.plain, context.history, context.userMessage, tier);
   }
   if (!result) return json({ error: "not_configured" }, 503);
   console.log("[api/conversation-reply] timing", {
@@ -331,7 +470,7 @@ async function handlePost(req: Request): Promise<Response> {
   });
 
   if (!result.ok) return result.response;
-  return json({ text: result.text });
+  return json({ text: isSynthia ? guardClaims(result.text, Boolean(result.toolOk)) : result.text });
 }
 
 /** Turns an upstream failure status into a code the app can explain. */
@@ -361,10 +500,22 @@ function emptyFailure(provider: string, data: unknown): UpstreamResult {
 // ---------------------------------------------------------------------------
 // Groq (OpenAI-compatible chat completions)
 // ---------------------------------------------------------------------------
-type GroqMessage = { role: string; content: string };
+type GroqMessage = {
+  role: string;
+  content: string | null;
+  tool_calls?: unknown;
+  tool_call_id?: string;
+};
+
+interface ToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
 
 type GroqOutcome =
   | { kind: "ok"; text: string; finishReason: string | null; usage: unknown; cutOff: boolean }
+  | { kind: "tool_calls"; calls: ToolCall[]; raw: unknown }
   | { kind: "unavailable" }
   | { kind: "bad_param" }
   | { kind: "empty_length" }
@@ -381,10 +532,11 @@ function groqMessages(systemPrompt: string, history: HistoryTurn[], userMessage:
 }
 
 async function callGroq(
-  systemPrompt: string,
+  prompts: { withTools: string; plain: string },
   history: HistoryTurn[],
   userMessage: string,
-  tier: Tier
+  tier: Tier,
+  tools: ToolKit | null
 ): Promise<UpstreamResult> {
   const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
   const ordered = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
@@ -392,14 +544,41 @@ async function callGroq(
     ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
     : ordered;
 
-  const messages = groqMessages(systemPrompt, history, userMessage);
-
   let last: UpstreamResult = {
     ok: false,
     response: json({ error: "The character couldn't respond right now." }, 502),
   };
   for (const model of candidates) {
-    const outcome = await runGroqModel(model, messages, tier);
+    // Tool calling is only used on the gpt-oss models. Others get the plain prompt.
+    const useTools = Boolean(tools) && model.toLowerCase().includes("gpt-oss");
+    const messages = groqMessages(useTools ? prompts.withTools : prompts.plain, history, userMessage);
+
+    let toolOk = false;
+    let rounds = 0;
+    let outcome = await runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined);
+    // The model may ask for a tool, see the real result, then write its reply. At most two rounds.
+    while (outcome.kind === "tool_calls" && tools && rounds < 2) {
+      rounds += 1;
+      messages.push({
+        role: "assistant",
+        content: null,
+        tool_calls: outcome.calls.map((call) => ({
+          id: call.id,
+          type: "function",
+          function: { name: call.name, arguments: JSON.stringify(call.args) },
+        })),
+      });
+      for (const call of outcome.calls.slice(0, 3)) {
+        const result = await tools.run(call.name, call.args);
+        if (result.ok) toolOk = true;
+        console.log("[api/conversation-reply] tool", { name: call.name, ok: result.ok });
+        messages.push({ role: "tool", tool_call_id: call.id, content: result.message });
+      }
+      // After the second round, no more tools: the model has to answer.
+      outcome = await runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined);
+    }
+    if (outcome.kind === "tool_calls") outcome = { kind: "empty", data: "too many tool rounds" };
+
     if (outcome.kind === "unavailable") {
       if (model === lastWorkingGroqModel) lastWorkingGroqModel = null;
       console.log("[api/conversation-reply] Groq model not available for this account, trying next", { model });
@@ -407,7 +586,7 @@ async function callGroq(
     }
     if (outcome.kind === "ok") {
       lastWorkingGroqModel = model;
-      return { ok: true, text: outcome.text, model };
+      return { ok: true, text: outcome.text, model, toolOk };
     }
     if (outcome.kind === "network") {
       last = networkFailure("Groq", outcome.error);
@@ -430,14 +609,14 @@ async function callGroq(
  * a parameter the model rejects is dropped and retried, and a reply that ran
  * out of budget while thinking is retried once with more room.
  */
-async function runGroqModel(model: string, messages: GroqMessage[], tier: Tier): Promise<GroqOutcome> {
+async function runGroqModel(model: string, messages: GroqMessage[], tier: Tier, toolDefs?: unknown[]): Promise<GroqOutcome> {
   const profile = profileFor(model);
   let cap = profile.maxTokens[tier];
   let effort: "low" | "medium" | "high" | null =
     supportsReasoningEffort(model) && profile.reasoningEffort ? profile.reasoningEffort[tier] : null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const outcome = await groqCall(model, messages, profile.temperature, cap, effort);
+    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs);
     if (outcome.kind === "bad_param" && effort) {
       effort = null;
       continue;
@@ -457,7 +636,8 @@ async function groqCall(
   messages: GroqMessage[],
   temperature: number,
   maxTokens: number,
-  effort: "low" | "medium" | "high" | null
+  effort: "low" | "medium" | "high" | null,
+  toolDefs?: unknown[]
 ): Promise<GroqOutcome> {
   const apiKey = process.env.GROQ_API_KEY as string;
   console.log("[api/conversation-reply] calling Groq", { model, maxTokens, effort });
@@ -473,6 +653,7 @@ async function groqCall(
         temperature,
         max_completion_tokens: maxTokens,
         ...(effort ? { reasoning_effort: effort } : {}),
+        ...(toolDefs && toolDefs.length > 0 ? { tools: toolDefs, tool_choice: "auto" } : {}),
       }),
     });
   } catch (error) {
@@ -498,6 +679,9 @@ async function groqCall(
     return { kind: "empty", data: null };
   }
 
+  const calls = extractToolCalls(data);
+  if (calls.length > 0) return { kind: "tool_calls", calls, raw: data };
+
   const parsed = extractGroq(data);
   if (!parsed.text) {
     return parsed.finishReason === "length" ? { kind: "empty_length" } : { kind: "empty", data };
@@ -510,6 +694,29 @@ async function groqCall(
     usage: parsed.usage,
     cutOff,
   };
+}
+
+function extractToolCalls(data: unknown): ToolCall[] {
+  const choices = (data as { choices?: unknown })?.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return [];
+  const raw = (choices[0] as { message?: { tool_calls?: unknown } })?.message?.tool_calls;
+  if (!Array.isArray(raw)) return [];
+  const calls: ToolCall[] = [];
+  for (const item of raw) {
+    const entry = item as { id?: unknown; function?: { name?: unknown; arguments?: unknown } };
+    if (typeof entry.id !== "string" || typeof entry.function?.name !== "string") continue;
+    let args: Record<string, unknown> = {};
+    if (typeof entry.function.arguments === "string") {
+      try {
+        const parsed = JSON.parse(entry.function.arguments) as unknown;
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+      } catch {
+        args = {};
+      }
+    }
+    calls.push({ id: entry.id, name: entry.function.name, args });
+  }
+  return calls;
 }
 
 function extractGroq(data: unknown): { text: string | null; finishReason: string | null; usage: unknown } {
