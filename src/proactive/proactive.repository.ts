@@ -15,6 +15,11 @@ export interface Schedule {
   dueAt: string;
   createdAt: string;
   seenAt: string | null;
+  /** The proposed time falls inside the person's quiet hours, so it needs a choice before it can be confirmed. */
+  quietConflict: boolean;
+  quietEndAt: string | null;
+  /** Why it was moved or not sent, when that happened. */
+  note: string | null;
 }
 
 export interface ProactiveSettings {
@@ -33,7 +38,7 @@ export interface CharacterToggle {
 
 export const DEFAULT_SETTINGS: ProactiveSettings = { enabled: true, pausedUntil: null, quietStart: "22:00", quietEnd: "08:00", maxPerDay: 5 };
 
-const COLUMNS = "id, character_id, session_id, kind, status, event_title, event_at, due_at, created_at, seen_at, characters(name)";
+const COLUMNS = "id, character_id, session_id, kind, status, event_title, event_at, due_at, created_at, seen_at, quiet_conflict, quiet_end_at, last_error, characters(name)";
 
 interface Row {
   id: string;
@@ -46,6 +51,9 @@ interface Row {
   due_at: string;
   created_at: string;
   seen_at: string | null;
+  quiet_conflict: boolean;
+  quiet_end_at: string | null;
+  last_error: string | null;
   characters: { name: string } | { name: string } [] | null;
 }
 
@@ -63,6 +71,9 @@ function toSchedule(row: Row): Schedule {
     dueAt: row.due_at,
     createdAt: row.created_at,
     seenAt: row.seen_at,
+    quietConflict: row.quiet_conflict,
+    quietEndAt: row.quiet_end_at,
+    note: row.last_error,
   };
 }
 
@@ -80,6 +91,35 @@ export function formatWhen(iso: string): string {
 }
 
 /** Turns a refusal from the database into something a person can use. */
+/** Plain words for a schedule that was moved or could not be sent. Nothing is dropped without saying why. */
+export function noteText(note: string | null): string | null {
+  switch (note) {
+    case "moved_quiet_hours":
+      return "Moved to when your quiet hours end.";
+    case "moved_daily_limit":
+      return "Moved to tomorrow because of your daily message limit.";
+    case "event_passed":
+      return "Not sent: the event had already happened.";
+    case "too_late":
+      return "Not sent: it was too late by the time it could go out.";
+    case "quiet_hours":
+      return "Not sent: it fell inside your quiet hours and would have arrived after the event.";
+    case "daily_limit":
+      return "Not sent: your daily message limit was reached and the event would have passed.";
+    case "worker_lost":
+      return "Not sent: something went wrong on our side.";
+    default:
+      return note && !note.startsWith("moved") ? "Not sent: something went wrong on our side." : null;
+  }
+}
+
+/** A date for an <input type="datetime-local">, in the person's own clock. */
+export function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function proactiveError(code: string | undefined): string {
   switch (code) {
     case "draft_old":
@@ -88,6 +128,14 @@ export function proactiveError(code: string | undefined): string {
       return "That time has already passed.";
     case "disabled":
       return "Proactive messages are switched off. You can turn them on in Profile, Notifications.";
+    case "quiet_conflict":
+      return "That time is inside your quiet hours. Pick the end of quiet hours or another time.";
+    case "too_close_to_event":
+      return "That is too close to the event. Pick an earlier time.";
+    case "before_event":
+      return "A check-in has to be after the event. Pick a later time.";
+    case "bad_time":
+      return "That time wasn't understood. Pick it again.";
     default:
       return "That didn't work. Nothing was changed. Please try again.";
   }
@@ -127,6 +175,20 @@ export const proactiveRepository = {
     return ((data ?? []) as unknown as Row[]).map(toSchedule);
   },
   
+  /** Things the person agreed to that did not go out in the last week, each with its reason. */
+  async listNotSent(): Promise < Schedule[] > {
+    const { data, error } = await supabase
+    .from("scheduled_messages")
+    .select(COLUMNS)
+    .in("status", ["expired", "failed"])
+    .not("confirmed_at", "is", null)
+    .gte("updated_at", new Date(Date.now() - 7 * 24 * 3600e3).toISOString())
+    .order("updated_at", { ascending: false })
+    .limit(10);
+    if (error) throw error;
+    return ((data ?? []) as unknown as Row[]).map(toSchedule);
+  },
+  
   /** Messages a character sent on its own that the person has not opened yet. */
   async listUnseen(): Promise < Schedule[] > {
     const { data, error } = await supabase
@@ -140,7 +202,9 @@ export const proactiveRepository = {
     return ((data ?? []) as unknown as Row[]).map(toSchedule);
   },
   
-  confirm: (id: string) => call("proactive_confirm", { p_id: id }),
+  /** choice: keep the proposed time, use the end of quiet hours, or a time the person picked (their own clock). */
+  confirm: (id: string, choice: "keep" | "quiet_end" | "custom" = "keep", dueLocal ? : string) =>
+    call("proactive_confirm", { p_id: id, p_choice: choice, p_due_local: dueLocal ?? null, p_tz: browserTimeZone() }),
   decline: (id: string) => call("proactive_decline", { p_id: id }),
   cancel: (id: string) => call("proactive_cancel", { p_id: id }),
   

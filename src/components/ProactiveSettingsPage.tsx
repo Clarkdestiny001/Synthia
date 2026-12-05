@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   DEFAULT_SETTINGS,
   formatWhen,
+  noteText,
   proactiveRepository,
   type CharacterToggle,
   type ProactiveSettings,
@@ -44,16 +45,23 @@ export function ProactiveSettingsPage() {
   const [settings, setSettings] = useState<ProactiveSettings>(DEFAULT_SETTINGS);
   const [toggles, setToggles] = useState<CharacterToggle[]>([]);
   const [live, setLive] = useState<Schedule[]>([]);
+  const [notSent, setNotSent] = useState<Schedule[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const [s, t, l] = await Promise.all([proactiveRepository.getSettings(), proactiveRepository.listCharacterToggles(), proactiveRepository.listLive()]);
+      const [s, t, l, n] = await Promise.all([
+        proactiveRepository.getSettings(),
+        proactiveRepository.listCharacterToggles(),
+        proactiveRepository.listLive(),
+        proactiveRepository.listNotSent(),
+      ]);
       setSettings(s);
       setToggles(t);
       setLive(l);
+      setNotSent(n);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -209,6 +217,7 @@ export function ProactiveSettingsPage() {
                       {item.characterName}: {item.kind === "reminder" ? "reminder" : "check-in"}, {item.title}
                     </p>
                     <p className="text-[0.75rem] text-text-tertiary">{formatWhen(item.dueAt)}</p>
+                    {noteText(item.note) && <p className="text-[0.75rem] text-text-secondary">{noteText(item.note)}</p>}
                   </div>
                   <button type="button" onClick={() => void cancel(item)} className="rounded-full border border-[var(--glass-1-border)] px-3.5 py-1.5 text-caption font-semibold text-coral active:scale-95">
                     Cancel
@@ -218,6 +227,19 @@ export function ProactiveSettingsPage() {
             )}
           </Card>
         </>
+      )}
+
+      {notSent.length > 0 && (
+        <Card title="Not sent">
+          {notSent.map((item) => (
+            <div key={item.id} className="flex flex-col gap-0.5">
+              <p className="truncate text-body text-text-primary">
+                {item.characterName}: {item.kind === "reminder" ? "reminder" : "check-in"}, {item.title}
+              </p>
+              <p className="text-[0.75rem] text-text-secondary">{noteText(item.note) ?? "Not sent."}</p>
+            </div>
+          ))}
+        </Card>
       )}
 
       {message && <p className="px-1 text-caption text-coral">{message}</p>}

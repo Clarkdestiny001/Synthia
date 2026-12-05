@@ -529,9 +529,9 @@ const SCHEDULE_TOOL_DEFS = [
         type: "object",
         properties: {
           kind: { type: "string", enum: ["reminder", "follow_up"], description: "reminder = before the event, follow_up = a check-in after it." },
-          event_title: { type: "string", description: "Short name of the event, for example: Physics exam." },
-          send_at_local: { type: "string", description: "When to send, the person's local time, format YYYY-MM-DDTHH:MM." },
-          event_local: { type: "string", description: "Optional. When the event happens, same format." },
+          event_title: { type: "string", description: "Short name of the event itself, for example: Dentist appointment. Never the word reminder or check-in." },
+          send_at_local: { type: "string", description: "When YOUR message goes out, the person's local time, format YYYY-MM-DDTHH:MM." },
+          event_local: { type: "string", description: "Optional. When the EVENT itself happens, same format. Only if the person said so. Leave it out if unknown. Never the same as send_at_local." },
         },
         required: ["kind", "event_title", "send_at_local"],
         additionalProperties: false,
@@ -548,7 +548,8 @@ const SCHEDULE_ERRORS: Record<string, string> = {
   character_disabled: "Nothing was prepared: the person turned proactive messages off for you. Tell them they can change it in Profile, Notifications.",
   time_passed: "Nothing was prepared: that time has already passed. Ask for another time.",
   too_far: "Nothing was prepared: that is too far ahead. Ask for a nearer time.",
-  reminder_after_event: "Nothing was prepared: a reminder has to come before the event. Ask what time they want.",
+  bad_event_time: "Nothing was prepared: event_local must be clearly later than the reminder time. If you do not know the event time, leave event_local out and try again.",
+  followup_before_event: "Nothing was prepared: a check-in has to come after the event. Choose a later time and try again.",
   already_scheduled: "Nothing new was prepared: something like this is already scheduled.",
   too_many: "Nothing was prepared: there are already too many waiting. Tell them they can cancel some in Profile, Notifications.",
 };
@@ -575,11 +576,22 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
         console.error("[api/conversation-reply] propose_schedule rejected", response.status);
         return { ok: false, message: "Nothing was prepared: the system refused it." };
       }
-      const result = (await response.json()) as { ok?: boolean; error?: string; due_local?: string; revised?: boolean };
+      const result = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        due_local?: string;
+        revised?: boolean;
+        title?: string;
+        quiet_conflict?: boolean;
+        quiet_end_local?: string;
+      };
       if (result.ok) {
+        const quiet = result.quiet_conflict
+          ? ` That time is inside the person's quiet hours, so the card will ask them to choose the end of quiet hours (${result.quiet_end_local}) or another time. Mention that briefly.`
+          : "";
         return {
           ok: true,
-          message: `A draft ${kind === "reminder" ? "reminder" : "check-in"} for "${title}" at ${result.due_local} was prepared${result.revised ? " (it replaces the earlier draft)" : ""}. It is NOT saved yet. A card is now shown under your message and the person must tap Confirm. Tell them that, and do not say it is set.`,
+          message: `A draft ${kind === "reminder" ? "reminder" : "check-in"} for "${result.title ?? title}" at ${result.due_local} was prepared${result.revised ? " (it replaces the earlier draft)" : ""}. It is NOT saved yet. A card is now shown under your message and the person must tap Confirm.${quiet} Tell them to check the card, and do not say it is set.`,
         };
       }
       return { ok: false, message: SCHEDULE_ERRORS[result.error ?? ""] ?? "Nothing was prepared. Ask the person to check the time and try again." };
@@ -602,6 +614,10 @@ async function proactiveAllowed(token: string, characterId: string): Promise<boo
   if (perCharacter?.[0] && !perCharacter[0].enabled) return false;
   return true;
 }
+
+/** Words that put something in time. Not about what kind of event it is. */
+const TIME_CUE =
+  /\b(today|tonight|tomorrow|yesterday|this (week|weekend|month|morning|afternoon|evening)|next (week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (\d+|a few|two|three|four|five) (days?|weeks?|months?|hours?)|(monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{1,2}(:\d{2})?\s?(am|pm)|january|february|march|april|june|july|august|september|october|november|december)\b/i;
 
 const SCHEDULE_CLAIM =
   /\b(?:I(?:'ve| have|'ll go ahead and| just)?|I went ahead and)\s+(?:set|scheduled|saved|added|created|booked)\b[^.!?\n]{0,60}\b(?:reminder|check[- ]?in|follow[- ]?up)\b|\b(?:reminder|check[- ]?in)\b[^.!?\n]{0,30}\b(?:is|'s) (?:now )?(?:set|saved|scheduled)\b/i;
@@ -717,7 +733,9 @@ async function handlePost(req: Request): Promise<Response> {
     withTools: buildSystemPrompt({ ...promptInput, toolsAvailable: hasTools, scheduleTool: scheduleOn && hasTools }),
     plain: buildSystemPrompt({ ...promptInput, toolsAvailable: false, scheduleTool: false }),
   };
-  const tier = classifyTier(context.userMessage);
+  let tier = classifyTier(context.userMessage);
+  // A message about something coming up needs a little more thought than small talk, so the offer is judged properly.
+  if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
   console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier, tools: hasTools });
 
   const modelStarted = Date.now();
