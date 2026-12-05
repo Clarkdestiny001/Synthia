@@ -57,14 +57,14 @@ const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface HistoryTurn {
+export interface HistoryTurn {
   role: "user" | "assistant";
   content: string;
 }
 
 type Provider = "groq" | "gemini";
 
-type UpstreamResult = { ok: true; text: string; model?: string; toolOk?: boolean } | { ok: false; response: Response };
+export type UpstreamResult = { ok: true; text: string; model?: string; toolOk?: boolean } | { ok: false; response: Response };
 
 interface AuthedUser {
   id: string;
@@ -79,7 +79,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-function hasProvider(provider: Provider): boolean {
+export function hasProvider(provider: Provider): boolean {
   return Boolean(provider === "groq" ? process.env.GROQ_API_KEY : process.env.GEMINI_API_KEY);
 }
 
@@ -171,6 +171,7 @@ function withAttachmentNote(content: string, attachments?: AttachmentRow[] | nul
 }
 
 interface ReplyContext {
+  characterId: string;
   character: PromptCharacter;
   history: HistoryTurn[];
   userMessage: string;
@@ -215,6 +216,7 @@ async function loadContext(user: AuthedUser, sessionId: string, userMessageId: s
   }
 
   return {
+    characterId: session.character_id,
     character: {
       name: row.name,
       traits: row.traits ?? [],
@@ -510,6 +512,104 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
   return { defs, run };
 }
 
+// ---------------------------------------------------------------------------
+// Reminders and check-ins for ordinary characters. The model can only prepare a
+// DRAFT. The database refuses anything for another person's chat, for Synthia, or
+// when the person has proactive messages off. Nothing is saved for sending until
+// the person taps Confirm, which the model cannot do.
+// ---------------------------------------------------------------------------
+const SCHEDULE_TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "propose_schedule",
+      description:
+        "Prepare a reminder or a later check-in for the person. Call this ONLY after they clearly said yes and the time is clear. It creates a draft that the person must confirm on a card. It does not send or save anything by itself.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["reminder", "follow_up"], description: "reminder = before the event, follow_up = a check-in after it." },
+          event_title: { type: "string", description: "Short name of the event, for example: Physics exam." },
+          send_at_local: { type: "string", description: "When to send, the person's local time, format YYYY-MM-DDTHH:MM." },
+          event_local: { type: "string", description: "Optional. When the event happens, same format." },
+        },
+        required: ["kind", "event_title", "send_at_local"],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+const SCHEDULE_ERRORS: Record<string, string> = {
+  disabled: "Nothing was prepared: the person has proactive messages switched off. Tell them they can turn them on in Profile, Notifications.",
+  paused: "Nothing was prepared: the person has paused proactive messages. Tell them they can resume in Profile, Notifications.",
+  character_disabled: "Nothing was prepared: the person turned proactive messages off for you. Tell them they can change it in Profile, Notifications.",
+  time_passed: "Nothing was prepared: that time has already passed. Ask for another time.",
+  too_far: "Nothing was prepared: that is too far ahead. Ask for a nearer time.",
+  reminder_after_event: "Nothing was prepared: a reminder has to come before the event. Ask what time they want.",
+  already_scheduled: "Nothing new was prepared: something like this is already scheduled.",
+  too_many: "Nothing was prepared: there are already too many waiting. Tell them they can cancel some in Profile, Notifications.",
+};
+
+function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: string): ToolKit {
+  async function run(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (name !== "propose_schedule") return { ok: false, message: "That action is not available." };
+    const kind = text(args.kind, 12);
+    const title = text(args.event_title, 80);
+    const due = text(args.send_at_local, 20);
+    const event = text(args.event_local, 20);
+    if (kind !== "reminder" && kind !== "follow_up") return { ok: false, message: "Nothing was prepared: unknown kind." };
+    if (!title) return { ok: false, message: "Nothing was prepared: the event needs a short name." };
+    if (!LOCAL_TIME.test(due) || (event && !LOCAL_TIME.test(event))) {
+      return { ok: false, message: "Nothing was prepared: the time was not in the right format. Ask the person for the time again." };
+    }
+    try {
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/proactive_propose`, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${user.token}` },
+        body: JSON.stringify({ p_session_id: sessionId, p_kind: kind, p_title: title, p_due_local: due, p_event_local: event || null, p_tz: timeZone }),
+      });
+      if (!response.ok) {
+        console.error("[api/conversation-reply] propose_schedule rejected", response.status);
+        return { ok: false, message: "Nothing was prepared: the system refused it." };
+      }
+      const result = (await response.json()) as { ok?: boolean; error?: string; due_local?: string; revised?: boolean };
+      if (result.ok) {
+        return {
+          ok: true,
+          message: `A draft ${kind === "reminder" ? "reminder" : "check-in"} for "${title}" at ${result.due_local} was prepared${result.revised ? " (it replaces the earlier draft)" : ""}. It is NOT saved yet. A card is now shown under your message and the person must tap Confirm. Tell them that, and do not say it is set.`,
+        };
+      }
+      return { ok: false, message: SCHEDULE_ERRORS[result.error ?? ""] ?? "Nothing was prepared. Ask the person to check the time and try again." };
+    } catch (error) {
+      console.error("[api/conversation-reply] propose_schedule threw", error);
+      return { ok: false, message: "Nothing was prepared: could not reach the system." };
+    }
+  }
+  return { defs: SCHEDULE_TOOL_DEFS, run };
+}
+
+/** Is the person open to proactive messages from this character? Read as the person, so row level security applies. */
+async function proactiveAllowed(token: string, characterId: string): Promise<boolean> {
+  const [settings, perCharacter] = await Promise.all([
+    rest<{ enabled: boolean; paused_until: string | null }[]>(token, "proactive_settings?select=enabled,paused_until"),
+    rest<{ enabled: boolean }[]>(token, `proactive_character_settings?select=enabled&character_id=eq.${characterId}`),
+  ]);
+  const row = settings?.[0];
+  if (row && (!row.enabled || (row.paused_until && Date.parse(row.paused_until) > Date.now()))) return false;
+  if (perCharacter?.[0] && !perCharacter[0].enabled) return false;
+  return true;
+}
+
+const SCHEDULE_CLAIM =
+  /\b(?:I(?:'ve| have|'ll go ahead and| just)?|I went ahead and)\s+(?:set|scheduled|saved|added|created|booked)\b[^.!?\n]{0,60}\b(?:reminder|check[- ]?in|follow[- ]?up)\b|\b(?:reminder|check[- ]?in)\b[^.!?\n]{0,30}\b(?:is|'s) (?:now )?(?:set|saved|scheduled)\b/i;
+function guardScheduleClaims(reply: string, toolOk: boolean): string {
+  if (toolOk || !SCHEDULE_CLAIM.test(reply)) return reply;
+  return `${reply}\n\n(Heads up: nothing is actually scheduled yet.)`;
+}
+
 /**
  * Last line of defence: if Synthia says in the first person that she escalated
  * or filed something but no tool actually succeeded this turn, say so plainly.
@@ -593,7 +693,14 @@ async function handlePost(req: Request): Promise<Response> {
       if (probeLevel >= 2) return json({ text: PROBE_REPLIES[probeLevel as 2 | 3] });
     }
   }
-  const toolKit = isSynthia && capabilities ? makeToolKit(user, body.sessionId, capabilities, isOwner) : null;
+  // Ordinary characters may offer reminders and check-ins, unless the person has switched them off.
+  const scheduleOn =
+    !isSynthia && Boolean(timeZone) && (await proactiveAllowed(user.token, context.characterId));
+  const toolKit = isSynthia && capabilities
+    ? makeToolKit(user, body.sessionId, capabilities, isOwner)
+    : scheduleOn && timeZone
+      ? makeScheduleToolKit(user, body.sessionId, timeZone)
+      : null;
   const hasTools = Boolean(toolKit && toolKit.defs.length > 0);
 
   const promptInput = {
@@ -607,8 +714,8 @@ async function handlePost(req: Request): Promise<Response> {
   };
   // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
   const prompts = {
-    withTools: buildSystemPrompt({ ...promptInput, toolsAvailable: hasTools }),
-    plain: buildSystemPrompt({ ...promptInput, toolsAvailable: false }),
+    withTools: buildSystemPrompt({ ...promptInput, toolsAvailable: hasTools, scheduleTool: scheduleOn && hasTools }),
+    plain: buildSystemPrompt({ ...promptInput, toolsAvailable: false, scheduleTool: false }),
   };
   const tier = classifyTier(context.userMessage);
   console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier, tools: hasTools });
@@ -635,7 +742,7 @@ async function handlePost(req: Request): Promise<Response> {
   });
 
   if (!result.ok) return result.response;
-  return json({ text: isSynthia ? guardClaims(result.text, Boolean(result.toolOk)) : result.text });
+  return json({ text: isSynthia ? guardClaims(result.text, Boolean(result.toolOk)) : guardScheduleClaims(result.text, Boolean(result.toolOk)) });
 }
 
 /** Turns an upstream failure status into a code the app can explain. */
@@ -696,7 +803,7 @@ function groqMessages(systemPrompt: string, history: HistoryTurn[], userMessage:
   ];
 }
 
-async function callGroq(
+export async function callGroq(
   prompts: { withTools: string; plain: string },
   history: HistoryTurn[],
   userMessage: string,
@@ -1015,7 +1122,7 @@ async function runGeminiModel(
   return { kind: "empty", data: "retries exhausted" };
 }
 
-async function callGemini(
+export async function callGemini(
   systemPrompt: string,
   history: HistoryTurn[],
   userMessage: string,
@@ -1038,4 +1145,22 @@ function extractGeminiText(data: unknown): string | null {
 
   const text = (parts[0] as { text?: unknown })?.text;
   return typeof text === "string" && text.trim().length > 0 ? text : null;
+}
+
+/**
+ * Writes one piece of text with no tools, for messages a character starts itself
+ * (the scheduler uses this). Same providers and fallbacks as a normal reply.
+ */
+export async function generateText(
+  system: string,
+  history: HistoryTurn[],
+  userMessage: string,
+  tier: Tier
+): Promise<{ ok: true; text: string; model?: string } | { ok: false; status: number }> {
+  let result: UpstreamResult | null = null;
+  if (hasProvider("groq")) result = await callGroq({ withTools: system, plain: system }, history, userMessage, tier, null);
+  if ((!result || !result.ok) && hasProvider("gemini")) result = await callGemini(system, history, userMessage, tier);
+  if (!result) return { ok: false, status: 503 };
+  if (!result.ok) return { ok: false, status: result.response.status };
+  return { ok: true, text: result.text, model: result.model };
 }

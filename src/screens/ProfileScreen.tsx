@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
 import { AppBackground, AppBackgroundSetting } from "../components/BackgroundPicker";
 import { MyReportsPage } from "../components/MyReportsPage";
+import { ProactiveSettingsPage } from "../components/ProactiveSettingsPage";
 import { useAuth } from "../auth/AuthProvider";
 import { supabase } from "../lib/supabase";
 import { readUserProfile } from "../lib/userProfile";
@@ -263,7 +264,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
         )}
         {view === "reports" && <MyReportsPage />}
         {view === "feedback" && <FeedbackPage onSent={() => setView("main")} />}
-        {view === "notifications" && <SoonPage what="Notification settings" />}
+        {view === "notifications" && <ProactiveSettingsPage />}
         {view === "chat" && <SoonPage what="Chat settings" />}
       </main>
     </div>

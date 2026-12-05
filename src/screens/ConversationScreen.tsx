@@ -7,6 +7,9 @@ import { ChatComposer, type PendingAttachment } from "../components/ChatComposer
 import { AttachmentView } from "../components/AttachmentView";
 import { MessageActions } from "../components/MessageActions";
 import { MessageContent } from "../components/MessageContent";
+import { ScheduleCards } from "../components/ScheduleCards";
+import { proactiveRepository, type Schedule } from "../proactive/proactive.repository";
+import { conversationRepository } from "../conversation/conversation.repository";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
@@ -59,6 +62,10 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   const [pending, setPending] = useState<PendingAttachment[]>([]);
 
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+
+  // Reminders and check-ins this character has offered and the person has not answered yet.
+  const [drafts, setDrafts] = useState<Schedule[]>([]);
+  const [proactiveOn, setProactiveOn] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -154,7 +161,50 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, isTyping]);
+  }, [messages, isTyping, drafts]);
+
+  async function loadDrafts(sessionId: string) {
+    if (character.isSystem) return;
+    try {
+      setDrafts(await proactiveRepository.listDrafts(sessionId));
+    } catch {
+      /* cards are optional, the chat still works */
+    }
+  }
+
+  // Opening the chat: show any offers waiting for an answer, mark proactive messages as seen, read this character's switch.
+  const sessionId = session?.id;
+  useEffect(() => {
+    if (!sessionId || character.isSystem) return;
+    void loadDrafts(sessionId);
+    void proactiveRepository.markSeen(sessionId);
+    void proactiveRepository.isCharacterEnabled(character.id).then(setProactiveOn);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  // A message the character sends on its own can arrive while the chat is open. Check now and then.
+  const messagesRef = useRef<Message[]>([]);
+  messagesRef.current = messages;
+  const typingRef = useRef(false);
+  typingRef.current = isTyping;
+  useEffect(() => {
+    if (!sessionId || character.isSystem) return;
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || typingRef.current) return;
+      try {
+        const fresh = await conversationRepository.listMessages(sessionId);
+        const current = messagesRef.current.filter((m) => !m.id.startsWith("pending-"));
+        if (typingRef.current) return;
+        if (fresh.length !== current.length || fresh[fresh.length - 1]?.id !== current[current.length - 1]?.id) {
+          setMessages(fresh);
+          void proactiveRepository.markSeen(sessionId);
+        }
+      } catch {
+        /* try again next time */
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [sessionId, character.isSystem]);
 
   function retryLoad() {
     if (!user) return;
@@ -220,6 +270,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         result.characterMessage,
       ]);
       sending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+      void loadDrafts(session.id);
     } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
@@ -346,6 +397,23 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                 >
                   Chat background
                 </button>
+                {!character.isSystem && session && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      const next = !proactiveOn;
+                      setProactiveOn(next);
+                      setMenuOpen(false);
+                      const result = await proactiveRepository.setCharacter(character.id, next);
+                      if (!result.ok) setProactiveOn(!next);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                  >
+                    <span>Reminders and check-ins</span>
+                    <span className="text-caption font-semibold text-text-tertiary">{proactiveOn ? "On" : "Off"}</span>
+                  </button>
+                )}
                 {!character.isSystem && onReport && session && (
                   <button
                     type="button"
@@ -477,6 +545,14 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                 </div>
               );
             })}
+
+          {user && !loading && !loadError && !character.isSystem && (
+            <ScheduleCards
+              drafts={drafts}
+              characterName={character.name}
+              onChanged={() => session && void loadDrafts(session.id)}
+            />
+          )}
 
           {isTyping && (
             <div className="mt-4 flex items-end gap-2">

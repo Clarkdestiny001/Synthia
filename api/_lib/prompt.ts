@@ -33,6 +33,10 @@ export interface PromptInput {
   isOwner?: boolean;
   /** Synthia only: set when the server found the latest message was a first attempt to get confidential details. */
   probeNotice?: boolean;
+  /** Ordinary characters only: the schedule tool is attached, so the character may offer reminders and check-ins. */
+  scheduleTool?: boolean;
+  /** Set only by the scheduler: this message is being written because a confirmed schedule came due. */
+  proactive?: { kind: "reminder" | "follow_up"; eventTitle: string; eventAt?: string | null };
 }
 
 /** The current date and time for the person, so "what time is it" works. */
@@ -217,6 +221,39 @@ function describeUser(user: PromptUser): string[] {
   return lines;
 }
 
+/** Offering reminders and check-ins. The offer is the character's; the saving is the person's, by tapping Confirm. */
+const PROACTIVE_OFFER = [
+  "Reminders and check-ins (optional, only when it fits):",
+  "1. If the person mentions something coming up that clearly matters to them (an exam, an interview, a deadline, a trip, a birthday, an appointment), you MAY offer, once, in your own voice and in a sentence or two, to remind them beforehand and/or to check in with them afterwards. You are only offering. Never start scheduling on your own, and do not offer for small talk or trivial plans.",
+  "2. A reminder and a check-in afterwards are two separate offers. The person can want one without the other. Only propose what they said yes to.",
+  "3. If they say no, or ignore the offer, accept it gracefully and do not offer again for that event.",
+  "4. If they say yes and gave no time, ask when they would like it. Say the time back in plain words. When the time is clear, call propose_schedule. That only prepares a draft: a card appears under your message and the person taps Confirm. Tell them to tap Confirm on the card. Never say it is set or saved until they have confirmed, and never claim you scheduled anything unless propose_schedule succeeded.",
+  "5. Times you pass to the tool are the person's own local clock time as YYYY-MM-DDTHH:MM, using the date and time given above. Use the event's time for event_local when known. A reminder goes out before the event, a check-in after it.",
+  "6. If the tool says proactive messages are switched off or paused, tell the person they can change that in Profile, Notifications. Do not argue.",
+  "7. Never pressure. A message you send later is a kindness, never an obligation: do not imply they must reply, do not guilt them, do not mention that they went quiet.",
+];
+
+const PROACTIVE_NONE =
+  "You cannot set reminders or check-ins in this chat right now. If the person asks for one, say so honestly, and tell them they can look at Profile, Notifications. Never say you set one.";
+
+/** How a character writes a message it starts itself, after a confirmed schedule comes due. */
+function describeProactive(p: NonNullable<PromptInput["proactive"]>): string {
+  const what =
+    p.kind === "reminder"
+      ? `The person agreed to a reminder about "${p.eventTitle}"${p.eventAt ? ` (it is at ${p.eventAt})` : ""}. Send it now.`
+      : `The person agreed that you would check in after "${p.eventTitle}"${p.eventAt ? ` (it was at ${p.eventAt})` : ""}. Send it now.`;
+  return [
+    "You are starting this message yourself. The person did not just write to you.",
+    what,
+    "Write one short message in your own personality, as you would really text them, using what you know from the conversation so far. One to three sentences.",
+    p.kind === "follow_up"
+      ? "You do not know how it went. Ask lightly and let them tell you. Do not assume it went well or badly."
+      : "Be warm and useful. Mention only what they told you. Do not invent details.",
+    "Never mention schedules, tools, the system, or that this was planned. Never guilt them, never say you missed them, never ask why they have been quiet, and never say they have to answer. It is fine if they reply later or not at all.",
+    "Do not add stage directions or quotation marks. Output only the message.",
+  ].join("\n");
+}
+
 export function buildSystemPrompt(input: PromptInput): string {
   const { character, user } = input;
   const sections: string[] = [];
@@ -229,6 +266,10 @@ export function buildSystemPrompt(input: PromptInput): string {
       : SYNTHIA_AUTHORITY
     ).join("\n")
   );
+
+  if (!character.isSystem && input.scheduleTool) sections.push(PROACTIVE_OFFER.join("\n"));
+  if (!character.isSystem && !input.scheduleTool && !input.proactive) sections.push(PROACTIVE_NONE);
+  if (!character.isSystem && input.proactive) sections.push(describeProactive(input.proactive));
 
   const userLines = describeUser(user);
   if (userLines.length > 0) sections.push(userLines.join("\n"));

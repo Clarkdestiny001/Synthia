@@ -14,6 +14,7 @@ import type { CharacterPreview } from "./data/characters";
 import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
 import { ReportFlow } from "./components/ReportFlow";
+import { ProactiveBanner } from "./components/ProactiveBanner";
 import { AppBackground } from "./components/BackgroundPicker";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
@@ -249,6 +250,7 @@ function AppShell() {
           </div>
         )}
         <AppHeader onOpenProfile={() => setShowProfile(true)} />
+        {user && route === "home" && <ProactiveBanner onOpenChat={(characterId) => openConversation(characterId)} />}
         <main className="pb-32">
           {route === "home" &&
             (charactersLoading && characters.length === 0 && ownCharacters.length === 0 ? (
