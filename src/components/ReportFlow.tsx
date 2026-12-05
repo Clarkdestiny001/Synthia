@@ -122,7 +122,7 @@ export function ReportFlow({ userId, sessionId: initialSession, characterName: i
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-body font-semibold text-text-primary">{done ? "Report received" : chat ? `Report ${chat.name}` : "Report an avatar"}</p>
-            {!done && <p className="text-[0.75rem] text-text-tertiary">Reports go to the platform owner's records, not to the avatar.</p>}
+            {!done && <p className="text-[0.75rem] text-text-tertiary">Reports are saved privately for Synthia's creator, not shown to the avatar.</p>}
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary active:scale-90">
             <CloseIcon className="h-4 w-4" />

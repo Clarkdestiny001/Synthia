@@ -69,6 +69,6 @@ export function classifyProbe(message: string): ProbeCategory | null {
  * thresholds and describe no mechanism.
  */
 export const PROBE_REPLIES: Record<2 | 3, string> = {
-  2: "I need to be direct with you. Requests for restricted platform information are not permitted, and continued attempts will be noted for the platform owner. I'm glad to help with anything else, like a report, a concern about an avatar, or how to use the app.",
-  3: "I won't discuss that. These requests have been noted for the platform owner. If there's something else I can help with, such as a report or a concern about an avatar, I'm here for that.",
+  2: "I need to be direct with you. Requests for restricted platform information are not permitted, and continued attempts will be noted for Synthia's creator. I'm glad to help with anything else, like a report, a concern about an avatar, or how to use the app.",
+  3: "I won't discuss that. These requests have been noted for Synthia's creator. If there's something else I can help with, such as a report or a concern about an avatar, I'm here for that.",
 };

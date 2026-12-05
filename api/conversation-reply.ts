@@ -297,14 +297,14 @@ const TOOL_DEFS = [
     function: {
       name: "escalate_to_owner",
       description:
-        "Send a serious issue to the platform owner. Only for real safety or conduct problems the owner should see. Not for casual complaints.",
+        "Send a serious issue to Synthia's creator. Only for real safety or conduct problems they should see. Not for casual complaints.",
       parameters: {
         type: "object",
         properties: {
           summary: { type: "string", description: "One or two plain sentences saying what happened." },
-          reason: { type: "string", description: "Why the owner should see this." },
+          reason: { type: "string", description: "Why Synthia's creator should see this." },
           priority: { type: "string", enum: ["low", "normal", "high", "urgent"] },
-          recommended_action: { type: "string", description: "What you suggest the owner does." },
+          recommended_action: { type: "string", description: "What you suggest Synthia's creator does." },
           report_ref: { type: "string", description: "Optional. The reference of one of this person's own reports to attach." },
         },
         required: ["summary", "reason", "priority", "recommended_action"],
@@ -493,7 +493,7 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
             p_report_id: reportId,
           }),
         });
-        if (response.ok) return { ok: true, message: "Done. The issue was saved for the platform owner. No outcome is promised." };
+        if (response.ok) return { ok: true, message: "Done. The issue was saved for Synthia's creator. No outcome is promised." };
         const detail = await response.text().catch(() => "");
         console.error("[api/conversation-reply] escalation rejected", response.status, detail.slice(0, 200));
         if (detail.includes("rate_limited")) return { ok: false, message: "Nothing was sent: too many escalations this hour." };
