@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { proactiveRepository, type Schedule } from "../proactive/proactive.repository";
 
 interface ProactiveBannerProps {
-  onOpenChat: (characterId: string) => void;
+  /** Opens the conversation the character wrote in, which may not be the one used last. */
+  onOpenChat: (characterId: string, sessionId: string) => void;
 }
 
 /**
@@ -45,7 +46,7 @@ export function ProactiveBanner({ onOpenChat }: ProactiveBannerProps) {
         <button
           key={item.characterId}
           type="button"
-          onClick={() => onOpenChat(item.characterId)}
+          onClick={() => onOpenChat(item.characterId, item.sessionId)}
           className="flex items-center gap-3 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3 text-left active:scale-[0.99]"
         >
           <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent-strong" />

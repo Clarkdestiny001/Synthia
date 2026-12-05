@@ -69,6 +69,7 @@ function AppShell() {
   // list above) still opens correctly.
   // Text waiting in the message box when a chat opens (used by "Report to Synthia").
   const [chatDraft, setChatDraft] = useState("");
+  const [chatSessionId, setChatSessionId] = useState<string | undefined>(undefined);
 
   // The report screen, opened from a chat, the service center or Profile.
   const [reportFlow, setReportFlow] = useState<{ sessionId?: string; characterName?: string } | null>(null);
@@ -164,8 +165,9 @@ function AppShell() {
     setCharacterView({ characterId, chat: false });
   }
 
-  function openConversation(characterId: string, draft = "") {
+  function openConversation(characterId: string, draft = "", sessionId?: string) {
     setChatDraft(draft);
+    setChatSessionId(sessionId);
     window.history.pushState({}, "", `/characters/${characterId}/chat`);
     setCharacterView({ characterId, chat: true });
   }
@@ -218,6 +220,7 @@ function AppShell() {
             key={activeCharacter.id}
             character={activeCharacter}
             initialDraft={chatDraft}
+            initialSessionId={chatSessionId}
             onBack={() => backToProfile(activeCharacter.id)}
             onReport={(reported, sessionId) => setReportFlow({ sessionId, characterName: reported.name })}
             onPickReport={() => setReportFlow({})}
@@ -250,7 +253,7 @@ function AppShell() {
           </div>
         )}
         <AppHeader onOpenProfile={() => setShowProfile(true)} />
-        {user && route === "home" && <ProactiveBanner onOpenChat={(characterId) => openConversation(characterId)} />}
+        {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
             (charactersLoading && characters.length === 0 && ownCharacters.length === 0 ? (

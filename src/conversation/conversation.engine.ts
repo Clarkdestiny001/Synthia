@@ -1,6 +1,6 @@
 import { conversationRepository } from "./conversation.repository";
 import { generateMockReply, getInitialMessages } from "./mockConversation";
-import type { Session, Message, MessageFeedback } from "./conversation.model";
+import type { Session, SessionSummary, Message, MessageFeedback } from "./conversation.model";
 import type { LLMProvider } from "../providers/llm-provider.interface";
 import type { CharacterPreview } from "../data/characters";
 import { stripDashes } from "../lib/text";
@@ -22,6 +22,11 @@ export async function openConversation(
   character: CharacterPreview
 ): Promise<OpenConversationResult> {
   const session = await conversationRepository.getOrCreateSession(userId, character.id);
+  return loadSession(session, character);
+}
+
+/** Loads a conversation's own messages, seeding the character's greeting once if it has none yet. */
+async function loadSession(session: Session, character: CharacterPreview): Promise<OpenConversationResult> {
   let messages = await conversationRepository.listMessages(session.id);
 
   if (messages.length === 0) {
@@ -41,6 +46,42 @@ export async function openConversation(
   }
 
   return { session, messages };
+}
+
+/**
+ * New chat: a brand-new conversation with this character, with its own session id and an empty history
+ * apart from the character's greeting. Earlier conversations are never touched. The character itself
+ * (personality, rules) and the person's profile come from the database on every reply, so they carry over.
+ * If the latest conversation is still just the greeting, that one is reused instead of piling up empty chats.
+ */
+export async function startNewConversation(
+  userId: string,
+  character: CharacterPreview
+): Promise<OpenConversationResult> {
+  const [latest] = await conversationRepository.listSessionSummaries(userId, character.id, 1);
+  if (latest && !latest.started) {
+    await conversationRepository.touchSession(latest.session.id).catch(() => undefined);
+    return loadSession(latest.session, character);
+  }
+  const session = await conversationRepository.createSession(userId, character.id);
+  return loadSession(session, character);
+}
+
+/** Reopens one earlier conversation. Refuses anything that is not this person's chat with this character. */
+export async function openConversationById(
+  userId: string,
+  character: CharacterPreview,
+  sessionId: string
+): Promise<OpenConversationResult> {
+  const session = await conversationRepository.getOwnSession(sessionId, userId, character.id);
+  if (!session) throw new Error("conversation_not_found");
+  await conversationRepository.touchSession(session.id).catch(() => undefined);
+  return loadSession(session, character);
+}
+
+/** The person's conversations with this character, newest activity first. */
+export function listConversations(userId: string, character: CharacterPreview): Promise<SessionSummary[]> {
+  return conversationRepository.listSessionSummaries(userId, character.id);
 }
 
 export interface SendMessageParams {
@@ -123,6 +164,8 @@ export async function sendMessage(params: SendMessageParams): Promise<SendMessag
   }
 
   const characterMessage = await conversationRepository.addMessage(session.id, "character", replyText);
+  // This is now the conversation that opens next time.
+  await conversationRepository.touchSession(session.id).catch(() => undefined);
 
   return { userMessage, characterMessage };
 }

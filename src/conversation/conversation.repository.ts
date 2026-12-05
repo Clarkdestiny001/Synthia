@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Session, Message, MessageRole, MessageFeedback, Attachment } from "./conversation.model";
+import type { Session, SessionSummary, Message, MessageRole, MessageFeedback, Attachment } from "./conversation.model";
 
 interface SessionRow {
   id: string;
@@ -15,8 +15,8 @@ interface MessageRow {
   role: MessageRole;
   content: string;
   created_at: string;
-  feedback?: MessageFeedback | null;
-  attachments?: Attachment[] | null;
+  feedback ? : MessageFeedback | null;
+  attachments ? : Attachment[] | null;
 }
 
 function toSession(row: SessionRow): Session {
@@ -49,79 +49,139 @@ const ATTACHMENTS_BUCKET = "attachments";
  * The only file in the conversation layer that talks to Supabase.
  * conversation.engine.ts (and everything above it, including the UI) goes
  * through these functions, never the `supabase` client directly. RLS on
- * `sessions` and `messages` is the actual security boundary — every query
+ * `sessions` and `messages` is the actual security boundary, every query
  * here already only touches rows the authenticated caller owns.
  */
 export const conversationRepository = {
-  async createSession(userId: string, characterId: string): Promise<Session> {
+  async createSession(userId: string, characterId: string): Promise < Session > {
     const { data, error } = await supabase
-      .from(SESSIONS_TABLE)
-      .insert({ user_id: userId, character_id: characterId })
-      .select()
-      .single();
+    .from(SESSIONS_TABLE)
+    .insert({ user_id: userId, character_id: characterId })
+    .select()
+    .single();
     if (error) throw error;
     return toSession(data as SessionRow);
   },
-
-  async getSession(sessionId: string): Promise<Session | null> {
+  
+  async getSession(sessionId: string): Promise < Session | null > {
     const { data, error } = await supabase.from(SESSIONS_TABLE).select().eq("id", sessionId).maybeSingle();
     if (error) throw error;
     return data ? toSession(data as SessionRow) : null;
   },
-
-  /** The one session for this user+character pair, creating it on first contact. */
-  async getOrCreateSession(userId: string, characterId: string): Promise<Session> {
+  
+  /**
+   * The conversation this person was last in with this character, creating the first one on first contact.
+   * A person can have many conversations with one character; this picks the most recently active.
+   */
+  async getOrCreateSession(userId: string, characterId: string): Promise < Session > {
     const { data, error } = await supabase
-      .from(SESSIONS_TABLE)
-      .select()
-      .eq("user_id", userId)
-      .eq("character_id", characterId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    .from(SESSIONS_TABLE)
+    .select()
+    .eq("user_id", userId)
+    .eq("character_id", characterId)
+    .order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
     if (error) throw error;
     if (data) return toSession(data as SessionRow);
-
+    
     return conversationRepository.createSession(userId, characterId);
   },
-
-  async listMessages(sessionId: string): Promise<Message[]> {
+  
+  /** A conversation by id, only if it belongs to this person and this character. Otherwise null. */
+  async getOwnSession(sessionId: string, userId: string, characterId: string): Promise < Session | null > {
+    const session = await conversationRepository.getSession(sessionId);
+    if (!session || session.userId !== userId || session.characterId !== characterId) return null;
+    return session;
+  },
+  
+  /** Marks a conversation as just used, so it is the one that opens next time. Best effort. */
+  async touchSession(sessionId: string): Promise < void > {
+    await supabase.from(SESSIONS_TABLE).update({ updated_at: new Date().toISOString() }).eq("id", sessionId);
+  },
+  
+  /** This person's conversations with one character, most recently active first. Nothing is changed. */
+  async listSessionSummaries(userId: string, characterId: string, limit = 30): Promise < SessionSummary[] > {
     const { data, error } = await supabase
-      .from(MESSAGES_TABLE)
-      .select()
-      .eq("session_id", sessionId)
-      .order("created_at", { ascending: true });
+    .from(SESSIONS_TABLE)
+    .select()
+    .eq("user_id", userId)
+    .eq("character_id", characterId)
+    .order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(limit);
+    if (error) throw error;
+    const sessions = ((data as SessionRow[] | null) ?? []).map(toSession);
+    if (sessions.length === 0) return [];
+    
+    // One query for the newest messages of all of them, then sorted out per conversation here.
+    const { data: rows, error: messagesError } = await supabase
+    .from(MESSAGES_TABLE)
+    .select("session_id, role, content, created_at")
+    .in("session_id", sessions.map((s) => s.id))
+    .order("created_at", { ascending: false })
+    .limit(60 * sessions.length);
+    if (messagesError) throw messagesError;
+    
+    const last = new Map < string,
+      { content: string;createdAt: string } > ();
+    const started = new Set < string > ();
+    for (const row of (rows as { session_id: string;role: MessageRole;content: string;created_at: string } [] | null) ?? []) {
+      if (!last.has(row.session_id)) last.set(row.session_id, { content: row.content, createdAt: row.created_at });
+      if (row.role === "user") started.add(row.session_id);
+    }
+    
+    const summaries = sessions.map((session) => {
+      const tail = last.get(session.id);
+      return {
+        session,
+        preview: (tail?.content ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
+        lastAt: tail?.createdAt ?? session.createdAt,
+        started: started.has(session.id),
+      };
+    });
+    summaries.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
+    return summaries;
+  },
+  
+  async listMessages(sessionId: string): Promise < Message[] > {
+    const { data, error } = await supabase
+    .from(MESSAGES_TABLE)
+    .select()
+    .eq("session_id", sessionId)
+    .order("created_at", { ascending: true });
     if (error) throw error;
     return ((data as MessageRow[] | null) ?? []).map(toMessage);
   },
-
+  
   async addMessage(
     sessionId: string,
     role: MessageRole,
     content: string,
     attachments: Attachment[] = []
-  ): Promise<Message> {
+  ): Promise < Message > {
     const { data, error } = await supabase
-      .from(MESSAGES_TABLE)
-      .insert({ session_id: sessionId, role, content, attachments })
-      .select()
-      .single();
+    .from(MESSAGES_TABLE)
+    .insert({ session_id: sessionId, role, content, attachments })
+    .select()
+    .single();
     if (error) throw error;
     return toMessage(data as MessageRow);
   },
-
-  async deleteMessage(messageId: string): Promise<void> {
+  
+  async deleteMessage(messageId: string): Promise < void > {
     const { error } = await supabase.from(MESSAGES_TABLE).delete().eq("id", messageId);
     if (error) throw error;
   },
-
-  async setFeedback(messageId: string, feedback: MessageFeedback | null): Promise<void> {
+  
+  async setFeedback(messageId: string, feedback: MessageFeedback | null): Promise < void > {
     const { error } = await supabase.from(MESSAGES_TABLE).update({ feedback }).eq("id", messageId);
     if (error) throw error;
   },
-
+  
   /** Uploads files to the user's own folder in the private bucket. */
-  async uploadAttachments(userId: string, files: File[]): Promise<Attachment[]> {
+  async uploadAttachments(userId: string, files: File[]): Promise < Attachment[] > {
     const uploaded: Attachment[] = [];
     try {
       for (const file of files) {
@@ -139,15 +199,15 @@ export const conversationRepository = {
     }
     return uploaded;
   },
-
+  
   /** Best effort cleanup of uploaded files (used when a send fails). */
-  async removeAttachments(attachments: Attachment[]): Promise<void> {
+  async removeAttachments(attachments: Attachment[]): Promise < void > {
     if (attachments.length === 0) return;
     await supabase.storage.from(ATTACHMENTS_BUCKET).remove(attachments.map((a) => a.path)).catch(() => undefined);
   },
-
+  
   /** A temporary link for showing an attachment. Private files never get a permanent URL. */
-  async getAttachmentUrl(path: string): Promise<string | null> {
+  async getAttachmentUrl(path: string): Promise < string | null > {
     const { data, error } = await supabase.storage.from(ATTACHMENTS_BUCKET).createSignedUrl(path, 60 * 60);
     if (error) return null;
     return data.signedUrl;

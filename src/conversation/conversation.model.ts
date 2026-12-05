@@ -32,3 +32,14 @@ export interface Message {
   /** Only ever set on character replies. */
   feedback: MessageFeedback | null;
 }
+
+/** One conversation in a person's list of chats with a character. */
+export interface SessionSummary {
+  session: Session;
+  /** The last thing said in it, as plain text. */
+  preview: string;
+  /** When it was last active (its newest message, or when it began). */
+  lastAt: string;
+  /** False for a chat where the person has not said anything yet, only the greeting. */
+  started: boolean;
+}

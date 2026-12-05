@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
-import { BackIcon, MoreIcon } from "../components/icons";
+import { BackIcon, MoreIcon, PlusIcon } from "../components/icons";
+import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { ChatBackground, ChatBackgroundSheet } from "../components/BackgroundPicker";
 import { effectiveChatBackground, useBackgroundVersion } from "../lib/backgrounds";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
@@ -15,6 +16,8 @@ import { useAuth } from "../auth/AuthProvider";
 import { getTypingLabel } from "../conversation/mockConversation";
 import {
   openConversation,
+  openConversationById,
+  startNewConversation,
   sendMessage,
   regenerateReply,
   setMessageFeedback,
@@ -35,6 +38,8 @@ interface ConversationScreenProps {
   onPickReport?: () => void;
   /** Text already typed in the box when the chat opens. */
   initialDraft?: string;
+  /** Open this exact conversation (for example the one a character wrote to) instead of the last one used. */
+  initialSessionId?: string;
 }
 
 /**
@@ -43,7 +48,7 @@ interface ConversationScreenProps {
  * once on open, renders whatever messages come back, and calls
  * `sendMessage` on send. No Supabase calls happen here.
  */
-export function ConversationScreen({ character, onBack, onReport, onPickReport, initialDraft }: ConversationScreenProps) {
+export function ConversationScreen({ character, onBack, onReport, onPickReport, initialDraft, initialSessionId }: ConversationScreenProps) {
   const { user } = useAuth();
 
   const [session, setSession] = useState<Session | null>(null);
@@ -54,6 +59,8 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   const [draft, setDraft] = useState(initialDraft ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
   useBackgroundVersion();
   const hasBackground = effectiveChatBackground(character.id) !== null;
   // Name, gender and age, so the character talks to the right person the right way.
@@ -140,7 +147,10 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     setLoading(true);
     setLoadError(null);
 
-    openConversation(user.id, character)
+    const first = initialSessionId
+      ? openConversationById(user.id, character, initialSessionId).catch(() => openConversation(user.id, character))
+      : openConversation(user.id, character);
+    first
       .then((result) => {
         if (cancelled) return;
         setSession(result.session);
@@ -206,6 +216,38 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     return () => window.clearInterval(timer);
   }, [sessionId, character.isSystem]);
 
+  // Which conversation is on screen. Anything that finishes late for another one is ignored.
+  const activeSessionRef = useRef<string | null>(null);
+  activeSessionRef.current = session?.id ?? null;
+
+  /** Swaps the screen to another conversation. Nothing from the one being left stays on screen or in the box. */
+  async function switchTo(load: () => Promise<{ session: Session; messages: Message[] }>) {
+    if (!user || isTyping || switching) return;
+    setSwitching(true);
+    setSendError(null);
+    try {
+      const result = await load();
+      stopSpeaking();
+      setSpeakingId(null);
+      pending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+      setPending([]);
+      setDraft("");
+      setDrafts([]);
+      setLoadError(null);
+      setSession(result.session);
+      setMessages(result.messages);
+      setHistoryOpen(false);
+      setMenuOpen(false);
+    } catch {
+      setSendError("Couldn't switch chats. Check your connection and try again.");
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  const startNewChat = () => user && switchTo(() => startNewConversation(user.id, character));
+  const openChat = (id: string) => user && switchTo(() => openConversationById(user.id, character, id));
+
   function retryLoad() {
     if (!user) return;
     setLoading(true);
@@ -264,6 +306,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
       });
+      if (activeSessionRef.current !== session.id) return;
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
         result.userMessage,
@@ -314,6 +357,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         messages: snapshot,
         provider: useGemini ? geminiProvider : undefined,
       });
+      if (activeSessionRef.current !== session.id) return;
       setMessages([...snapshot.slice(0, -1), fresh]);
     } catch (error) {
       setMessages(snapshot);
@@ -364,6 +408,18 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
             {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
           </p>
         </div>
+        {user && (
+          <button
+            type="button"
+            aria-label="New chat"
+            title="New chat"
+            disabled={isTyping || switching || loading}
+            onClick={() => void startNewChat()}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95 disabled:opacity-40"
+          >
+            <PlusIcon className="h-5 w-5" />
+          </button>
+        )}
         <div className="relative shrink-0">
           <button
             type="button"
@@ -386,6 +442,33 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                 role="menu"
                 className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_rgba(8,16,32,0.3)]"
               >
+                {user && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isTyping || switching || loading}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void startNewChat();
+                      }}
+                      className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98] disabled:opacity-40"
+                    >
+                      New chat
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setHistoryOpen(true);
+                      }}
+                      className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                    >
+                      Previous chats
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -589,10 +672,22 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         onAddFiles={addFiles}
         onRemoveAttachment={removeAttachment}
         onSend={handleSend}
-        disabled={!user || loading || Boolean(loadError)}
+        disabled={!user || loading || switching || Boolean(loadError)}
         busy={isTyping}
         error={sendError}
       />
+
+      {historyOpen && user && (
+        <ChatHistorySheet
+          userId={user.id}
+          character={character}
+          currentId={session?.id ?? null}
+          locked={isTyping || switching}
+          onOpen={(id) => void openChat(id)}
+          onNew={() => void startNewChat()}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       {backgroundOpen && (
         <ChatBackgroundSheet characterId={character.id} characterName={character.name} onClose={() => setBackgroundOpen(false)} />
