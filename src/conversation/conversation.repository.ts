@@ -52,6 +52,37 @@ const ATTACHMENTS_BUCKET = "attachments";
  * `sessions` and `messages` is the actual security boundary, every query
  * here already only touches rows the authenticated caller owns.
  */
+/** Last message, time and "has the person spoken" for each of these conversations, newest activity first. */
+async function summarise(sessions: Session[]): Promise < SessionSummary[] > {
+  if (sessions.length === 0) return [];
+  const { data: rows, error } = await supabase
+  .from(MESSAGES_TABLE)
+  .select("session_id, role, content, created_at")
+  .in("session_id", sessions.map((s) => s.id))
+  .order("created_at", { ascending: false })
+  .limit(60 * sessions.length);
+  if (error) throw error;
+  
+  const last = new Map < string,
+    { content: string;createdAt: string } > ();
+  const started = new Set < string > ();
+  for (const row of (rows as { session_id: string;role: MessageRole;content: string;created_at: string } [] | null) ?? []) {
+    if (!last.has(row.session_id)) last.set(row.session_id, { content: row.content, createdAt: row.created_at });
+    if (row.role === "user") started.add(row.session_id);
+  }
+  const summaries = sessions.map((session) => {
+    const tail = last.get(session.id);
+    return {
+      session,
+      preview: (tail?.content ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
+      lastAt: tail?.createdAt ?? session.createdAt,
+      started: started.has(session.id),
+    };
+  });
+  summaries.sort((x, y) => Date.parse(y.lastAt) - Date.parse(x.lastAt));
+  return summaries;
+}
+
 export const conversationRepository = {
   async createSession(userId: string, characterId: string): Promise < Session > {
     const { data, error } = await supabase
@@ -112,37 +143,23 @@ export const conversationRepository = {
     .order("created_at", { ascending: false })
     .limit(limit);
     if (error) throw error;
-    const sessions = ((data as SessionRow[] | null) ?? []).map(toSession);
-    if (sessions.length === 0) return [];
-    
-    // One query for the newest messages of all of them, then sorted out per conversation here.
-    const { data: rows, error: messagesError } = await supabase
-    .from(MESSAGES_TABLE)
-    .select("session_id, role, content, created_at")
-    .in("session_id", sessions.map((s) => s.id))
-    .order("created_at", { ascending: false })
-    .limit(60 * sessions.length);
-    if (messagesError) throw messagesError;
-    
-    const last = new Map < string,
-      { content: string;createdAt: string } > ();
-    const started = new Set < string > ();
-    for (const row of (rows as { session_id: string;role: MessageRole;content: string;created_at: string } [] | null) ?? []) {
-      if (!last.has(row.session_id)) last.set(row.session_id, { content: row.content, createdAt: row.created_at });
-      if (row.role === "user") started.add(row.session_id);
-    }
-    
-    const summaries = sessions.map((session) => {
-      const tail = last.get(session.id);
-      return {
-        session,
-        preview: (tail?.content ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
-        lastAt: tail?.createdAt ?? session.createdAt,
-        started: started.has(session.id),
-      };
-    });
-    summaries.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
-    return summaries;
+    return summarise(((data as SessionRow[] | null) ?? []).map(toSession));
+  },
+  
+  /**
+   * The person's most recently active conversations across all characters, newest first, only chats where
+   * they have said something. Used for "Continue chatting" and "Recent activity" on Home. Nothing is changed.
+   */
+  async listRecentActivity(userId: string, limit = 6): Promise < SessionSummary[] > {
+    const { data, error } = await supabase
+    .from(SESSIONS_TABLE)
+    .select()
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false })
+    .limit(30);
+    if (error) throw error;
+    const all = await summarise(((data as SessionRow[] | null) ?? []).map(toSession));
+    return all.filter((item) => item.started).slice(0, limit);
   },
   
   async listMessages(sessionId: string): Promise < Message[] > {

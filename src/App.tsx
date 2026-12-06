@@ -252,7 +252,7 @@ function AppShell() {
             </button>
           </div>
         )}
-        <AppHeader onOpenProfile={() => setShowProfile(true)} />
+        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home"} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
@@ -272,8 +272,10 @@ function AppShell() {
                   characters={characters}
                   ownCharacters={ownCharacters}
                   userName={displayFirstName(user)}
+                  userId={user?.id}
                   onNavigate={setRoute}
                   onOpenCharacter={openCharacterProfile}
+                  onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
                 />
               </>
             ))}

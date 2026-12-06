@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { CHARACTER_PORTRAIT_ART } from "../assets/portraits";
 
 export type PortraitMotif = "spark" | "chevron" | "star" | "moon" | "leaf";
@@ -51,13 +52,15 @@ export function CharacterPortrait({
   size = "md",
   className = "",
 }: CharacterPortraitProps) {
+  // If a picture cannot be loaded, fall back to the drawn art or the silhouette instead of a broken image.
+  const [imageBroken, setImageBroken] = useState(false);
   const dims = DIMENSIONS[size];
   const rounding = size === "fill" ? "" : "rounded-lg";
 
-  if (imageUrl) {
+  if (imageUrl && !imageBroken) {
     return (
       <div className={`${dims} overflow-hidden ${rounding} ${className}`}>
-        <img src={imageUrl} alt={name} className="h-full w-full object-cover" />
+        <img src={imageUrl} alt={name} className="h-full w-full object-cover" onError={() => setImageBroken(true)} />
       </div>
     );
   }

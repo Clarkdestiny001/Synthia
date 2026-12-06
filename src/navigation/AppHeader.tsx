@@ -2,13 +2,18 @@ import { SynthiaMark } from "../components/SynthiaMark";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { UserIcon } from "../components/icons";
 
-export function AppHeader({ onOpenProfile }: { onOpenProfile: () => void }) {
+/** `overlay` is the Home look: a soft tinted bar with no hard edge, so it melts into the scene. */
+export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: () => void; overlay?: boolean }) {
   return (
-    <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2.5 sm:px-8">
+    <header
+      className={`sticky top-0 z-10 px-4 sm:px-8 ${
+        overlay ? "home-header py-3" : "chrome-surface border-b border-[var(--glass-1-border)] py-2.5"
+      }`}
+    >
       <div className="mx-auto flex max-w-3xl items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <SynthiaMark className="h-5 w-5" />
-          <span className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">
+          <SynthiaMark className={overlay ? "h-7 w-7" : "h-5 w-5"} />
+          <span className={`font-semibold tracking-tight text-text-primary ${overlay ? "text-[1.35rem]" : "text-[1.0625rem]"}`}>
             Synthia
           </span>
         </div>

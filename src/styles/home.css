@@ -1,0 +1,100 @@
+/*
+  Home screen look. A soft night scene (navy, blue and violet) in dark mode and a pale lilac version in light mode.
+  Colours live in variables on .home-root, so the theme toggle still works and nothing here touches other screens.
+*/
+.home-root {
+  overflow-x: clip;
+  --h-text: #1d1a45;
+  --h-sub: rgba(29, 26, 69, 0.64);
+  --h-accent: #6b46e0;
+  --h-line: rgba(107, 70, 224, 0.16);
+  --h-card: rgba(255, 255, 255, 0.62);
+  --h-card-strong: linear-gradient(135deg, rgba(139, 108, 255, 0.24), rgba(255, 255, 255, 0.6));
+  --h-chip: rgba(255, 255, 255, 0.7);
+  --h-pill: rgba(255, 255, 255, 0.78);
+  --h-shadow: 0 10px 28px rgba(80, 60, 160, 0.14);
+  --h-btn: #6d3df5;
+}
+[data-theme="dark"] .home-root {
+  --h-text: #ffffff;
+  --h-sub: rgba(214, 218, 255, 0.74);
+  --h-accent: #9b82ff;
+  --h-line: rgba(165, 155, 255, 0.26);
+  --h-card: rgba(255, 255, 255, 0.06);
+  --h-card-strong: linear-gradient(135deg, rgba(139, 108, 255, 0.38), rgba(76, 86, 214, 0.14));
+  --h-chip: rgba(255, 255, 255, 0.07);
+  --h-pill: rgba(14, 16, 70, 0.55);
+  --h-shadow: 0 12px 30px rgba(3, 4, 30, 0.45);
+}
+
+/* The scene sits behind everything on Home, above any wallpaper the person chose for other screens. */
+.home-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -5;
+  pointer-events: none;
+  background:
+    radial-gradient(75% 36% at 92% 4%, rgba(139, 108, 255, 0.34), transparent 70%),
+    radial-gradient(60% 30% at 0% 52%, rgba(120, 140, 255, 0.16), transparent 70%),
+    linear-gradient(180deg, #f3efff 0%, #eaf0ff 55%, #f5f7ff 100%);
+}
+[data-theme="dark"] .home-scene {
+  background:
+    radial-gradient(80% 38% at 92% 3%, rgba(124, 77, 255, 0.55), transparent 70%),
+    radial-gradient(60% 28% at 0% 55%, rgba(54, 74, 210, 0.28), transparent 70%),
+    radial-gradient(70% 30% at 100% 92%, rgba(94, 60, 220, 0.2), transparent 70%),
+    linear-gradient(180deg, #0a0c3d 0%, #0f1152 36%, #0b1247 68%, #090f33 100%);
+}
+
+.home-header {
+  background: rgba(243, 239, 255, 0.62);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+[data-theme="dark"] .home-header {
+  background: rgba(10, 12, 61, 0.55);
+}
+
+.h-text { color: var(--h-text); }
+.h-sub { color: var(--h-sub); }
+.h-accent { color: var(--h-accent); }
+
+.h-card {
+  background: var(--h-card);
+  border: 1px solid var(--h-line);
+  box-shadow: var(--h-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+.h-card-strong {
+  background: var(--h-card-strong);
+  border: 1px solid var(--h-line);
+  box-shadow: var(--h-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+.h-chip {
+  background: var(--h-chip);
+  border: 1px solid var(--h-line);
+}
+.h-chip[aria-pressed="true"] {
+  border-color: var(--h-accent);
+  background: color-mix(in srgb, var(--h-accent) 22%, transparent);
+}
+.h-pill {
+  background: var(--h-pill);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--h-line);
+}
+.h-btn {
+  background: var(--h-btn);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(109, 61, 245, 0.35);
+}
+
+/* Synthia's wave dissolves into the scene instead of showing the edges of her picture. */
+.home-hero-art {
+  -webkit-mask-image: radial-gradient(ellipse 47% 52% at 52% 50%, #000 42%, transparent 100%);
+  mask-image: radial-gradient(ellipse 47% 52% at 52% 50%, #000 42%, transparent 100%);
+}
