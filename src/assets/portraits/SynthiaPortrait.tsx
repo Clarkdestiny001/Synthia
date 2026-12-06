@@ -1,8 +1,8 @@
 import type { SVGProps } from "react";
 
 /**
- * Synthia, head of conduct. Sleek dark bob, level brows, a small knowing
- * smirk, a sharp navy blazer and a gold badge. Calm, and not to be crossed.
+ * Synthia, head of conduct and the service center. Uses the service center picture, with the original
+ * drawing underneath as a fallback.
  */
 export function SynthiaPortrait(props: SVGProps<SVGSVGElement>) {
   return (
@@ -24,14 +24,8 @@ export function SynthiaPortrait(props: SVGProps<SVGSVGElement>) {
       <circle cx="41.9" cy="46" r="0.8" fill="#fff" />
       <circle cx="59.9" cy="46" r="0.8" fill="#fff" />
       <path d="M44 58c3 2 8 1.5 11-1.5" stroke="#8a4a35" strokeWidth="1.8" strokeLinecap="round" fill="none" />
-      <circle cx="76" cy="23" r="12" fill="white" fillOpacity="0.9" />
-      <path
-        d="M76 14.5l2.2 5.1 5.5.5-4.2 3.6 1.3 5.4-4.8-2.9-4.8 2.9 1.3-5.4-4.2-3.6 5.5-.5Z"
-        fill="hsl(42, 85%, 52%)"
-        stroke="hsl(36, 70%, 38%)"
-        strokeWidth="1"
-        strokeLinejoin="round"
-      />
+      {/* The service center picture sits on top of the drawing. If the file is missing, the drawing shows. */}
+      <image href="/synthia-service.webp" x="-10" y="0" width="120" height="120" preserveAspectRatio="xMidYMid slice" />
     </svg>
   );
 }

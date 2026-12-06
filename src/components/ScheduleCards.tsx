@@ -63,7 +63,11 @@ function Card({ draft, characterName, onChanged }: { draft: Schedule; characterN
         />
       )}
 
-      <p className="text-[0.75rem] text-text-tertiary">Only if you confirm. You can cancel it any time in Profile, Notifications.</p>
+      <p className="text-[0.75rem] text-text-tertiary">
+        {isReminder
+          ? `Only if you confirm. ${characterName} will also check in afterwards to hear how it went. You can cancel either any time in Profile, Notifications.`
+          : "Only if you confirm. You can cancel it any time in Profile, Notifications."}
+      </p>
 
       <div className="flex flex-wrap gap-2">
         {picking ? (

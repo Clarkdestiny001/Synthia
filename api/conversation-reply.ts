@@ -591,7 +591,7 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
           : "";
         return {
           ok: true,
-          message: `A draft ${kind === "reminder" ? "reminder" : "check-in"} for "${result.title ?? title}" at ${result.due_local} was prepared${result.revised ? " (it replaces the earlier draft)" : ""}. It is NOT saved yet. A card is now shown under your message and the person must tap Confirm.${quiet} Tell them to check the card, and do not say it is set.`,
+          message: `A draft ${kind === "reminder" ? "reminder" : "check-in"} for "${result.title ?? title}" at ${result.due_local} was prepared${result.revised ? " (it replaces the earlier draft)" : ""}. It is NOT saved yet. A card is now shown under your message and the person must tap Confirm.${quiet} Tell them to check the card, and do not say it is set.${kind === "reminder" ? " Once they confirm, you will automatically check in after the event, so you can mention that in a few words, but do not ask them to confirm it separately." : ""}`,
         };
       }
       return { ok: false, message: SCHEDULE_ERRORS[result.error ?? ""] ?? "Nothing was prepared. Ask the person to check the time and try again." };

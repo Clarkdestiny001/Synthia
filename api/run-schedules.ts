@@ -135,6 +135,7 @@ async function processOne(secret: string, id: string): Promise<"sent" | "held" |
       kind: ctx.kind,
       eventTitle: ctx.event_title,
       eventAt: ctx.event_at ? localTime(new Date(ctx.event_at), ctx.timezone) : null,
+      hoursSinceEvent: ctx.event_at ? Math.max(0, Math.floor((now.getTime() - Date.parse(ctx.event_at)) / 3600e3)) : null,
     },
   });
 

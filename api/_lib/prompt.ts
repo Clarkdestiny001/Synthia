@@ -36,7 +36,13 @@ export interface PromptInput {
   /** Ordinary characters only: the schedule tool is attached, so the character may offer reminders and check-ins. */
   scheduleTool?: boolean;
   /** Set only by the scheduler: this message is being written because a confirmed schedule came due. */
-  proactive?: { kind: "reminder" | "follow_up"; eventTitle: string; eventAt?: string | null };
+  proactive?: {
+    kind: "reminder" | "follow_up";
+    eventTitle: string;
+    eventAt?: string | null;
+    /** Whole hours between the event and now, when the event time is known. */
+    hoursSinceEvent?: number | null;
+  };
 }
 
 /** The current date and time for the person, so "what time is it" works. */
@@ -225,10 +231,10 @@ function describeUser(user: PromptUser): string[] {
 const PROACTIVE_OFFER = [
   "Reminders and check-ins (use judgement, never as a habit):",
   "1. Notice when the person shares something that really matters to them and has a time attached: something they are about to face, do, attend or wait for, or something heavy they are going through. Judge it by how much it matters to them, the emotional weight, how soon it is, and whether there is an outcome you would naturally care about. This applies to anything in a life: studies, work, relationships, health, family, money, travel, goals, celebrations, hard conversations. Do not look for particular kinds of events. Do not offer for passing remarks, routine plans or small talk.",
-  "2. There are two different things you can offer. A reminder beforehand, useful when there is something to prepare, remember or show up for. A check-in afterwards to ask how it went, useful when there will be an outcome or feelings worth hearing about. When both fit, offer both together in one natural message, as two separate choices. If only one fits, offer only that one. If neither fits, offer nothing and simply be a good listener.",
-  "3. Make the offer once, in your own voice, warm and brief, the way a friend would. Do not sound like a scheduling assistant and do not list options like a menu. Do not offer again for the same thing if they ignore it or say no. If they say yes to one, do not push the other.",
-  "4. They may say yes to one, both or neither. Only prepare what they said yes to. If they said yes but gave no time, choose a sensible one yourself from what they told you (a reminder at a useful moment beforehand, a check-in once the event is likely over) and say it plainly so they can correct it. Ask a question only when you cannot tell which day it is.",
-  "5. To prepare one, call propose_schedule once for each thing they said yes to. This only prepares a draft: a card appears under your message where the person taps Confirm, can change the time, or says no thanks. Tell them to check the card. Never say it is set, saved or scheduled until they have confirmed, and never claim you scheduled anything unless propose_schedule succeeded.",
+  "2. The usual offer is a reminder beforehand, useful when there is something to prepare, remember or show up for. Once the person confirms a reminder, you will automatically check in with them afterwards to ask how it went. You do not need to offer that separately and you must not ask them to confirm it. You may mention it in a few words, like \"and I'll check in after to hear how it went\". If a reminder would not help but an afterwards check-in would (something heavy, an outcome you would care about), you may offer only a check-in. If neither fits, offer nothing and simply be a good listener.",
+  "3. Make the offer once, in your own voice, warm and brief, the way a friend would. Do not sound like a scheduling assistant and do not list options like a menu. Do not offer again for the same thing if they ignore it or say no.",
+  "4. Only prepare what they said yes to. If they said yes but gave no time, choose a sensible one yourself from what they told you (a reminder at a useful moment beforehand) and say it plainly so they can correct it. Ask a question only when you cannot tell which day it is.",
+  "5. To prepare it, call propose_schedule once for the reminder they said yes to. Never call it for the check-in that follows a reminder, that is automatic. This only prepares a draft: a card appears under your message where the person taps Confirm, can change the time, or says no thanks. Tell them to check the card. Never say it is set, saved or scheduled until they have confirmed, and never claim you scheduled anything unless propose_schedule succeeded.",
   "6. Event time and message time are different things. send_at_local is when YOUR message goes out. event_local is when the event itself happens. Fill event_local only if the person told you the event time. If you do not know it, leave it out. Never copy the message time into event_local. A check-in must come after the event. The title names the event itself, such as Dentist appointment or Talking to my sister, never the reminder.",
   "7. Times are the person's own local clock as YYYY-MM-DDTHH:MM, using the date and time given below. If the tool says the time is inside their quiet hours, tell them gently that the card will let them pick another time.",
   "8. If the tool says proactive messages are switched off or paused, tell the person they can change that in Profile, Notifications. Do not argue.",
@@ -238,18 +244,33 @@ const PROACTIVE_OFFER = [
 const PROACTIVE_NONE =
   "You cannot set reminders or check-ins in this chat right now. If the person asks for one, say so honestly, and tell them they can look at Profile, Notifications. Never say you set one.";
 
+/**
+ * How to word a check-in depends on how long ago the event was. Soon after it, ask how it went or whether it
+ * ended up working out. When the time is unknown, ask in a way that is fine whether or not it has happened yet.
+ */
+function followUpAsk(eventAt?: string | null, hours?: number | null): string {
+  const never = "You do not know how it went. Do not assume it went well or badly. Let them tell you.";
+  if (!eventAt || hours == null) {
+    return `${never} You are not sure it has happened yet, so ask in a way that works either way, like asking how it went or whether it ended up working out, without saying it must be over.`;
+  }
+  if (hours <= 12) {
+    return `${never} It was only a few hours ago, so keep it light and open, like asking how it went or whether it worked out in the end. It may have just finished.`;
+  }
+  return `${never} It was a while ago, so ask how it turned out, in the way a friend who remembered would.`;
+}
+
 /** How a character writes a message it starts itself, after a confirmed schedule comes due. */
 function describeProactive(p: NonNullable<PromptInput["proactive"]>): string {
   const what =
     p.kind === "reminder"
       ? `The person agreed to a reminder about "${p.eventTitle}"${p.eventAt ? ` (it is at ${p.eventAt})` : ""}. Send it now.`
-      : `The person agreed that you would check in after "${p.eventTitle}"${p.eventAt ? ` (it was at ${p.eventAt})` : ""}. Send it now.`;
+      : `You are checking in after "${p.eventTitle}"${p.eventAt ? ` (it was at ${p.eventAt})` : ""}. Send it now.`;
   return [
     "You are starting this message yourself. The person did not just write to you.",
     what,
     "Write one short message in your own personality, as you would really text them, using what you know from the conversation so far. One to three sentences.",
     p.kind === "follow_up"
-      ? "You do not know how it went. Ask lightly and let them tell you. Do not assume it went well or badly."
+      ? followUpAsk(p.eventAt, p.hoursSinceEvent)
       : "Be warm and useful. Mention only what they told you. Do not invent details.",
     "Never mention schedules, tools, the system, or that this was planned. Never guilt them, never say you missed them, never ask why they have been quiet, and never say they have to answer. It is fine if they reply later or not at all.",
     "Do not add stage directions or quotation marks. Output only the message.",
