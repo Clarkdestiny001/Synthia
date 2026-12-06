@@ -5,8 +5,8 @@ import { SignInScreen } from "./auth/SignInScreen";
 import { AppHeader } from "./navigation/AppHeader";
 import { BottomNav, type RouteKey } from "./navigation/BottomNav";
 import { HomeScreen } from "./screens/HomeScreen";
-import { PlaceholderScreen } from "./screens/PlaceholderScreen";
 import { CharacterProfileScreen } from "./screens/CharacterProfileScreen";
+import { DiscoverScreen } from "./screens/DiscoverScreen";
 import { ChatsScreen } from "./screens/ChatsScreen";
 import { ConversationScreen } from "./screens/ConversationScreen";
 import { CreateCharacterScreen } from "./screens/CreateCharacterScreen";
@@ -282,7 +282,7 @@ function AppShell() {
             </button>
           </div>
         )}
-        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home" || route === "conversations"} />
+        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home" || route === "conversations" || route === "discover"} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
@@ -309,7 +309,17 @@ function AppShell() {
                 />
               </>
             ))}
-          {route === "discover" && <PlaceholderScreen title="Discover" />}
+          {route === "discover" && (
+            <DiscoverScreen
+              characters={characters}
+              loading={charactersLoading}
+              failed={loadFailed}
+              onRetry={loadCharacters}
+              onNavigate={setRoute}
+              onOpenCharacter={openCharacterProfile}
+              onStartChat={(characterId) => openConversation(characterId)}
+            />
+          )}
           {route === "conversations" && (
             <ChatsScreen
               userId={user?.id}
