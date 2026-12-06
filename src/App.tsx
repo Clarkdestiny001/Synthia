@@ -7,6 +7,7 @@ import { BottomNav, type RouteKey } from "./navigation/BottomNav";
 import { HomeScreen } from "./screens/HomeScreen";
 import { PlaceholderScreen } from "./screens/PlaceholderScreen";
 import { CharacterProfileScreen } from "./screens/CharacterProfileScreen";
+import { ChatsScreen } from "./screens/ChatsScreen";
 import { ConversationScreen } from "./screens/ConversationScreen";
 import { CreateCharacterScreen } from "./screens/CreateCharacterScreen";
 import { listDiscoverCharacters, listOwnCharacters, getCharacter } from "./characters/character.service";
@@ -233,8 +234,15 @@ function AppShell() {
           <AppBackground />
           <CharacterProfileScreen
             character={activeCharacter}
+            userId={user?.id}
             onBack={closeCharacterView}
             onStartTalking={(characterId) => openConversation(characterId)}
+            onAvatarChanged={(updated) => {
+              // Show the new picture here right away, then refresh the lists behind it (Home, Discover).
+              setActiveCharacter(updated);
+              loadCharacters();
+            }}
+            onReportProblem={() => (user ? setReportFlow({}) : setShowProfile(true))}
           />
           <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => setReportFlow({})} />
         </div>
@@ -252,7 +260,7 @@ function AppShell() {
             </button>
           </div>
         )}
-        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home"} />
+        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home" || route === "conversations"} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
@@ -280,7 +288,14 @@ function AppShell() {
               </>
             ))}
           {route === "discover" && <PlaceholderScreen title="Discover" />}
-          {route === "conversations" && <PlaceholderScreen title="Conversations" />}
+          {route === "conversations" && (
+            <ChatsScreen
+              userId={user?.id}
+              onNavigate={setRoute}
+              onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
+              onSignIn={() => setShowProfile(true)}
+            />
+          )}
           {route === "create" &&
             (authLoading ? (
               <CenteredMessage label="Loading..." />

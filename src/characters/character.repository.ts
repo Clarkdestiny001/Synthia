@@ -1,6 +1,7 @@
 import { supabase } from "../lib/supabase";
 
 const TABLE = "characters";
+export const AVATAR_BUCKET = "character-avatars";
 
 /** Row shape exactly as it exists in the `characters` table. */
 export interface CharacterRow {
@@ -89,6 +90,32 @@ export const characterRepository = {
     const { data, error } = await supabase.from(TABLE).update(toRow(input)).eq("id", id).select().single();
     if (error) throw error;
     return data as CharacterRow;
+  },
+
+  /** Changes the picture and nothing else. The update names one column, so no other field can be touched. */
+  async setAvatar(id: string, avatarUrl: string): Promise<CharacterRow> {
+    const { data, error } = await supabase.from(TABLE).update({ avatar_url: avatarUrl }).eq("id", id).select().single();
+    if (error) throw error;
+    return data as CharacterRow;
+  },
+
+  /** Stores a picture in the owner's own folder of the public avatar bucket and returns its public address. */
+  async uploadAvatarFile(userId: string, characterId: string, file: Blob): Promise<string> {
+    const ext = file.type === "image/jpeg" ? "jpg" : "webp";
+    const path = `${userId}/${characterId}-${Date.now()}.${ext}`;
+    const { error } = await supabase.storage.from(AVATAR_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    if (error) throw error;
+    return supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+  },
+
+  /** Removes an earlier uploaded picture. Best effort, and only inside the owner's own folder. */
+  async removeAvatarFile(userId: string, publicUrl: string): Promise<void> {
+    const marker = `/${AVATAR_BUCKET}/`;
+    const at = publicUrl.indexOf(marker);
+    if (at < 0) return;
+    const path = decodeURIComponent(publicUrl.slice(at + marker.length).split("?")[0]);
+    if (!path.startsWith(`${userId}/`)) return;
+    await supabase.storage.from(AVATAR_BUCKET).remove([path]);
   },
 
   async deleteCharacter(id: string): Promise<void> {

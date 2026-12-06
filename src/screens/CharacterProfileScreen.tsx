@@ -1,139 +1,239 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
-import { ChevronRightIcon } from "../components/icons";
-import { GlassPanel } from "../components/GlassPanel";
-import { Button } from "../components/Button";
+import { EditAvatarSheet } from "../components/EditAvatarSheet";
+import { BackIcon, ChevronRightIcon, FlagIcon, MoreIcon } from "../components/icons";
+import { canEditCharacter } from "../characters/character.service";
+import { readSaved, shortDescription, talkingPoints, toggleSaved, type TalkingPoint } from "../characters/profile.logic";
+import { listConversations } from "../conversation/conversation.engine";
 import type { CharacterPreview } from "../data/characters";
+import "../styles/home.css";
 
 interface CharacterProfileScreenProps {
   character: CharacterPreview;
+  /** The signed-in person, if any. Decides whether the pencil shows and whether this is Start or Continue. */
+  userId?: string;
   onBack: () => void;
   onStartTalking: (characterId: string) => void;
+  /** Called with the saved character after a picture change, so every list shows the new picture. */
+  onAvatarChanged: (updated: CharacterPreview) => void;
+  onReportProblem: () => void;
 }
 
-function BackIcon(props: { className?: string }) {
+function PencilIcon({ className = "" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className={props.className}>
-      <path d="M15 5l-7 7 7 7" />
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" />
+      <path d="M13.5 6.5l4 4" />
     </svg>
   );
 }
 
-/**
- * Character profile — same component for every character. All of the
- * content, portrait, and accent color come from the character record
- * (the same CharacterPreview used on Home), nothing here is Aria-specific.
- */
-export function CharacterProfileScreen({ character, onBack, onStartTalking }: CharacterProfileScreenProps) {
-  const accent = `hsl(${character.hue}, 45%, 55%)`;
-  const traits = character.traits ?? [];
+function SparkIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6Z" />
+      <path d="M18 13l.9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9Z" opacity=".8" />
+    </svg>
+  );
+}
 
-  const details: Array<{ label: string; value: string }> = [
-    ...(character.speakingStyle ? [{ label: "Speaking style", value: character.speakingStyle }] : []),
-    ...(character.temperament ? [{ label: "Temperament", value: character.temperament }] : []),
-    ...(character.tagline ? [{ label: "Tendencies", value: character.tagline }] : []),
-  ];
+function BookmarkIcon({ className = "", filled = false }: { className?: string; filled?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 4h10v16l-5-3.5L7 20Z" />
+    </svg>
+  );
+}
+
+const POINT_ICONS: Record<TalkingPoint["key"], ReactNode> = {
+  style: (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5h16v11H9l-5 4Z" />
+    </svg>
+  ),
+  vibe: <SparkIcon className="h-5 w-5" />,
+  personality: (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.4A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
+    </svg>
+  ),
+};
+
+function deviceStorage(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Character profile. One component for every character: the picture, name, description, tags and the
+ * "about" and "why talk to them" sections all come from that character's own record. The owner gets a small
+ * pencil on the picture to change it. Nobody else does.
+ */
+export function CharacterProfileScreen({ character, userId, onBack, onStartTalking, onAvatarChanged, onReportProblem }: CharacterProfileScreenProps) {
+  const [editing, setEditing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hasChat, setHasChat] = useState(false);
+  const [saved, setSaved] = useState(() => readSaved(deviceStorage()).includes(character.id));
+  const canEdit = canEditCharacter(userId, character);
+  const traits = character.traits ?? [];
+  const short = shortDescription(character);
+  const points = talkingPoints(character);
+
+  useEffect(() => {
+    setSaved(readSaved(deviceStorage()).includes(character.id));
+  }, [character.id]);
+
+  // Continue or Start: has this person already said something to this character?
+  useEffect(() => {
+    if (!userId || character.isSystem) {
+      setHasChat(false);
+      return;
+    }
+    let cancelled = false;
+    listConversations(userId, character)
+      .then((list) => !cancelled && setHasChat(list.some((item) => item.started)))
+      .catch(() => !cancelled && setHasChat(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, character.id, character.isSystem]);
 
   return (
-    <div className="atmosphere min-h-screen">
-      {/* Back navigation — same chrome language as Home's header */}
-      <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-3 sm:px-8">
-        <div className="mx-auto flex max-w-3xl items-center">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back"
-            className="flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
-          >
-            <BackIcon className="h-5 w-5" />
+    <div className="home-root min-h-screen">
+      <div className="home-scene" aria-hidden="true" />
+
+      <header className="home-header sticky top-0 z-10 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-8">
+        <div className="mx-auto flex max-w-xl items-center">
+          <button type="button" onClick={onBack} aria-label="Back" className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
+            <BackIcon className="h-text h-5 w-5" />
           </button>
+          <p className="h-accent flex-1 text-center text-[1.15rem] font-medium">Synthia</p>
+          <div className="relative">
+            <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="More options" aria-expanded={menuOpen} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
+              <MoreIcon className="h-text h-5 w-5" />
+            </button>
+            {menuOpen && (
+              <>
+                <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-20 cursor-default" />
+                <div role="menu" className="h-card-strong absolute right-0 top-12 z-30 flex w-52 flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] py-1 shadow-xl">
+                  {canEdit && (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditing(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
+                      <PencilIcon className="h-4 w-4" />
+                      Change picture
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onReportProblem(); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
+                    <FlagIcon className="h-4 w-4" />
+                    Report a problem
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-3xl flex-col gap-8 px-4 pb-28 pt-2 sm:px-8">
-        {/* Hero */}
-        <section className="enter-rise flex flex-col items-center gap-4 pt-4 text-center">
-          <CharacterPortrait
-            id={character.id}
-            name={character.name}
-            hue={character.hue}
-            motif={character.motif}
-            imageUrl={character.avatarUrl}
-            size="hero"
-          />
-          <div className="flex flex-col items-center gap-1.5">
-            <p className="text-heading text-text-primary">{character.name}</p>
-            <p className="max-w-sm text-body text-text-secondary">
-              {character.descriptor ?? character.tagline}
-            </p>
+      <main className="enter-rise mx-auto flex max-w-xl flex-col items-center gap-5 px-4 pb-40 pt-3 sm:px-8">
+        <div className="relative">
+          <div className="h-48 w-40 overflow-hidden rounded-[1.75rem] border border-[var(--h-line)] shadow-[0_0_40px_rgba(139,108,255,0.35)] sm:h-60 sm:w-48">
+            <CharacterPortrait id={character.id} name={character.name} hue={character.hue} motif={character.motif} imageUrl={character.avatarUrl} size="fill" />
           </div>
-          {character.presence && (
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-1 text-caption font-medium text-accent-strong"
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              aria-label="Change picture"
+              className="absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--h-line)] bg-[#14163f] text-white shadow-lg active:scale-95"
             >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: accent }}
-                aria-hidden="true"
-              />
-              {character.presence}
-            </span>
+              <PencilIcon className="h-5 w-5" />
+            </button>
           )}
-        </section>
+        </div>
 
-        {/* About */}
-        {character.backstory && (
-          <section className="flex flex-col gap-2">
-            <p className="text-body font-semibold text-text-primary">About</p>
-            <p className="text-body text-text-secondary">{character.backstory}</p>
-          </section>
-        )}
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <h1 className="h-text text-[2rem] font-bold leading-tight">{character.name}</h1>
+          <p className="flex items-center gap-1.5 text-[0.95rem] font-medium text-[#2ee59d]">
+            <span className="h-2 w-2 rounded-full bg-[#2ee59d] shadow-[0_0_8px_#2ee59d]" aria-hidden="true" />
+            Ready to chat
+          </p>
+          {short && <p className="h-sub max-w-sm text-[1rem] leading-snug">{short}</p>}
+        </div>
 
-        {/* Personality */}
         {traits.length > 0 && (
-          <section className="flex flex-col gap-2">
-            <p className="text-body font-semibold text-text-primary">Personality</p>
-            <div className="flex flex-wrap gap-2">
-              {traits.map((trait) => (
-                <span
-                  key={trait}
-                  className="rounded-full bg-accent/10 px-3 py-1 text-caption font-medium text-accent-strong"
-                >
-                  {trait}
-                </span>
-              ))}
-            </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {traits.slice(0, 8).map((trait) => (
+              <span key={trait} className="h-pill h-text rounded-full px-3.5 py-1.5 text-[0.9rem] font-semibold">
+                {trait}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {character.backstory && (
+          <section className="h-card flex w-full flex-col gap-2 rounded-[1.5rem] p-4">
+            <h2 className="h-text flex items-center gap-2 text-[1.15rem] font-semibold">
+              <SparkIcon className="h-accent h-5 w-5" />
+              About {character.name}
+            </h2>
+            <p className="h-sub text-[1rem] leading-relaxed">{character.backstory}</p>
           </section>
         )}
 
-        {/* Character details */}
-        {details.length > 0 && (
-          <GlassPanel level={1} className="flex flex-col gap-4">
-            {details.map(({ label, value }) => (
-              <div key={label} className="flex flex-col gap-0.5">
-                <p className="text-caption font-medium text-text-tertiary">{label}</p>
-                <p className="text-body text-text-primary">{value}</p>
+        {points.length > 0 && (
+          <section className="h-card flex w-full flex-col gap-3 rounded-[1.5rem] p-4">
+            <h2 className="h-text flex items-center gap-2 text-[1.15rem] font-semibold">
+              <SparkIcon className="h-accent h-5 w-5" />
+              Why you'll love talking to {character.name}
+            </h2>
+            {points.map((point) => (
+              <div key={point.key} className="flex items-start gap-3">
+                <span className="h-pill h-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-full">{POINT_ICONS[point.key]}</span>
+                <div className="min-w-0 pt-0.5">
+                  <p className="h-accent text-[0.75rem] font-semibold uppercase tracking-wide">{point.label}</p>
+                  <p className="h-text text-[1rem] leading-snug">{point.text}</p>
+                </div>
               </div>
             ))}
-          </GlassPanel>
+          </section>
         )}
       </main>
 
-      {/* Primary + secondary actions, pinned above the safe area */}
-      <div className="chrome-surface fixed inset-x-0 bottom-0 z-10 border-t border-[var(--glass-1-border)] px-4 pb-[env(safe-area-inset-bottom)] pt-3 sm:px-8">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 pb-3">
-          <Button
-            variant="primary"
-            className="flex flex-1 items-center justify-center gap-1 !py-3.5 text-body"
+      <div className="home-header fixed inset-x-0 bottom-0 z-10 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-8">
+        <div className="mx-auto flex max-w-xl items-center gap-3">
+          <button
+            type="button"
             onClick={() => onStartTalking(character.id)}
+            className="h-btn flex flex-1 items-center justify-center gap-2 rounded-full py-4 text-[1.1rem] font-semibold active:scale-[0.98]"
           >
-            Start talking
-            <ChevronRightIcon className="h-4 w-4" />
-          </Button>
-          <Button variant="secondary" className="shrink-0">
-            Save
-          </Button>
+            {hasChat ? "Continue chatting" : "Start chatting"}
+            <ChevronRightIcon className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-pressed={saved}
+            onClick={() => setSaved(toggleSaved(deviceStorage(), character.id))}
+            className="h-card flex shrink-0 items-center gap-2 rounded-full px-5 py-4 text-[1.05rem] font-semibold active:scale-[0.98]"
+          >
+            <BookmarkIcon className="h-text h-5 w-5" filled={saved} />
+            <span className="h-text">{saved ? "Saved" : "Save"}</span>
+          </button>
         </div>
       </div>
+
+      {editing && userId && (
+        <EditAvatarSheet
+          userId={userId}
+          character={character}
+          onClose={() => setEditing(false)}
+          onSaved={(updated) => {
+            setEditing(false);
+            onAvatarChanged(updated);
+          }}
+        />
+      )}
     </div>
   );
 }

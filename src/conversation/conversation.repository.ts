@@ -150,13 +150,13 @@ export const conversationRepository = {
    * The person's most recently active conversations across all characters, newest first, only chats where
    * they have said something. Used for "Continue chatting" and "Recent activity" on Home. Nothing is changed.
    */
-  async listRecentActivity(userId: string, limit = 6): Promise < SessionSummary[] > {
+  async listRecentActivity(userId: string, limit = 6, window = 30): Promise < SessionSummary[] > {
     const { data, error } = await supabase
     .from(SESSIONS_TABLE)
     .select()
     .eq("user_id", userId)
     .order("updated_at", { ascending: false })
-    .limit(30);
+    .limit(window);
     if (error) throw error;
     const all = await summarise(((data as SessionRow[] | null) ?? []).map(toSession));
     return all.filter((item) => item.started).slice(0, limit);

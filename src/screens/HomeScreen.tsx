@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { ChevronRightIcon, CompassIcon, PlusIcon, SearchIcon } from "../components/icons";
 import type { CharacterPreview } from "../data/characters";
-import { useRecentActivity } from "../home/useRecentActivity";
+import { useChats } from "../chats/useChats";
+import { timeAgo } from "../chats/chats.logic";
 import type { RouteKey } from "../navigation/BottomNav";
 import "../styles/home.css";
 
@@ -60,18 +61,6 @@ function greeting(): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
-}
-
-function ago(iso: string): string {
-  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
-  const days = Math.round(hours / 24);
-  if (days === 1) return "Yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 /** A big portrait card: the character's picture fills it, the name sits in a small pill. */
@@ -190,13 +179,12 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [showAllOwn, setShowAllOwn] = useState(false);
-  const recent = useRecentActivity(userId);
+  const { chats } = useChats(userId);
 
   const ownIds = new Set(ownCharacters.map((character) => character.id));
   const discoverCharacters = characters.filter((character) => !ownIds.has(character.id));
   const activeCategory = CATEGORIES.find((category) => category.key === activeKey) ?? null;
   const everyone = [...ownCharacters, ...discoverCharacters];
-  const byId = new Map(everyone.map((character) => [character.id, character]));
   const needle = query.trim().toLowerCase();
   const inCategory = activeCategory ? everyone.filter((character) => matchesCategory(character, activeCategory)) : [];
   const found = needle
@@ -205,12 +193,8 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
       )
     : [];
 
-  // Real conversations only, with a character this person can still see. Platform characters like Synthia are the service center, not part of this.
-  const activity = recent
-    .map((item) => ({ item, character: byId.get(item.session.characterId) }))
-    .filter((entry): entry is { item: (typeof recent)[number]; character: CharacterPreview } => Boolean(entry.character && !entry.character.isSystem))
-    .slice(0, 3);
-  const latest = activity[0];
+  // Exactly one: the conversation that was active most recently, across every character. Chats has the rest.
+  const latest = chats[0];
 
   const ownShown = showAllOwn ? ownCharacters : ownCharacters.slice(0, 4);
   const searching = Boolean(needle) || Boolean(activeCategory);
@@ -227,10 +211,10 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
             alt=""
             draggable={false}
             onError={(event) => (event.currentTarget.style.display = "none")}
-            className="home-hero-art pointer-events-none absolute -right-2 top-1 w-[64%] max-w-[21rem] select-none"
+            className="home-hero-art pointer-events-none absolute -right-1 top-0 w-[52%] max-w-[17rem] select-none"
           />
           <div className="relative flex max-w-[50%] flex-col gap-1.5 pt-6">
-            <p className="h-accent text-[0.82rem] font-semibold uppercase tracking-[0.04em]">
+            <p className="h-accent text-[0.76rem] font-semibold uppercase tracking-[0.03em]">
               {greeting()}
               {userName ? `, ${userName}` : ""}
             </p>
@@ -243,7 +227,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
         {latest && (
           <button
             type="button"
-            onClick={() => onOpenConversation(latest.character.id, latest.item.session.id)}
+            onClick={() => onOpenConversation(latest.character.id, latest.latest.session.id)}
             className="h-card-strong relative flex items-center gap-4 rounded-[1.5rem] px-4 py-3.5 text-left transition duration-fast ease-out active:scale-[0.99]"
           >
             <ChatBubble className="h-12 w-12 shrink-0" />
@@ -275,34 +259,34 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
           </section>
         )}
 
-        {/* Recent activity */}
-        {activity.length > 0 && (
+        {/* Recent activity: one card, the latest conversation */}
+        {latest && (
           <section className="h-card flex flex-col gap-3 rounded-[1.5rem] p-4">
-            <SectionTitle
-              icon={<ClockIcon className="h-text h-6 w-6 shrink-0" />}
-              title="Recent activity"
-              action={<LinkButton label="View all" onClick={() => onNavigate("conversations")} />}
-            />
-            <div className="flex flex-col gap-3">
-              {activity.map(({ item, character }) => (
-                <div key={item.session.id} className="flex items-center gap-3">
-                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl">
-                    <CharacterPortrait id={character.id} name={character.name} hue={character.hue} motif={character.motif} imageUrl={character.avatarUrl} size="fill" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="h-text truncate text-[1.02rem] font-semibold leading-tight">Chat with {character.name}</p>
-                    <p className="h-sub text-[0.85rem]">{ago(item.lastAt)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenConversation(character.id, item.session.id)}
-                    className="h-btn shrink-0 rounded-full px-5 py-2.5 text-[0.95rem] font-semibold transition duration-fast ease-out active:scale-95"
-                  >
-                    Continue
-                  </button>
-                </div>
-              ))}
+            <SectionTitle icon={<ClockIcon className="h-text h-6 w-6 shrink-0" />} title="Recent activity" />
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl">
+                <CharacterPortrait id={latest.character.id} name={latest.character.name} hue={latest.character.hue} motif={latest.character.motif} imageUrl={latest.character.avatarUrl} size="fill" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="h-text truncate text-[1.02rem] font-semibold leading-tight">{latest.character.name}</p>
+                <p className="h-sub text-[0.85rem]">{timeAgo(latest.latest.lastAt)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenConversation(latest.character.id, latest.latest.session.id)}
+                className="h-btn shrink-0 rounded-full px-5 py-2.5 text-[0.95rem] font-semibold transition duration-fast ease-out active:scale-95"
+              >
+                Continue
+              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("conversations")}
+              className="h-accent flex items-center justify-center gap-1 rounded-full border border-[var(--h-line)] py-2.5 text-[0.95rem] font-semibold active:opacity-70"
+            >
+              See all chats
+              <ChevronRightIcon className="h-4 w-4" />
+            </button>
           </section>
         )}
 

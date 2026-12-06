@@ -54,7 +54,7 @@ function toPreview(row: CharacterRow): CharacterPreview {
 /** Home/Discover data source: real public characters only. */
 export async function listDiscoverCharacters(): Promise < CharacterPreview[] > {
   if (!isSupabaseConfigured) return [];
-  
+
   const rows = await characterRepository.getPublicCharacters();
   return rows.filter((row) => !row.is_system).map(toPreview);
 }
@@ -75,7 +75,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  */
 export async function getCharacter(id: string): Promise < CharacterPreview | null > {
   if (!isSupabaseConfigured || !UUID_PATTERN.test(id)) return null;
-  
+
   const row = await characterRepository.getCharacterById(id);
   return row ? toPreview(row) : null;
 }
@@ -92,4 +92,31 @@ export async function updateCharacter(id: string, input: CharacterUpdateInput): 
 
 export async function deleteCharacter(id: string): Promise < void > {
   await characterRepository.deleteCharacter(id);
+}
+
+export type AvatarChoice = { kind: "url"; url: string } | { kind: "file"; blob: Blob };
+
+/**
+ * Changes a character's picture. Only the owner may do it (the database enforces this too), platform characters
+ * cannot be changed, and only the avatar field is written: name, personality, rules, visibility, owner, chats and
+ * memories are never touched. Returns the updated character so every screen can show the new picture.
+ */
+export async function changeCharacterAvatar(userId: string, character: CharacterPreview, choice: AvatarChoice): Promise<CharacterPreview> {
+  if (character.isSystem || !character.ownerId || character.ownerId !== userId) throw new Error("not_owner");
+  const url = choice.kind === "url" ? choice.url : await characterRepository.uploadAvatarFile(userId, character.id, choice.blob);
+  let row: CharacterRow;
+  try {
+    row = await characterRepository.setAvatar(character.id, url);
+  } catch (error) {
+    // The picture was uploaded but never attached to the character, so clean it up.
+    if (choice.kind === "file") await characterRepository.removeAvatarFile(userId, url).catch(() => undefined);
+    throw error;
+  }
+  if (character.avatarUrl && character.avatarUrl !== url) await characterRepository.removeAvatarFile(userId, character.avatarUrl).catch(() => undefined);
+  return toPreview(row);
+}
+
+/** Whether this person may edit this character's picture. Used to decide if the pencil is shown. */
+export function canEditCharacter(userId: string | undefined, character: CharacterPreview): boolean {
+  return Boolean(userId && !character.isSystem && character.ownerId && character.ownerId === userId);
 }

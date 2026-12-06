@@ -93,8 +93,9 @@
   box-shadow: 0 6px 16px rgba(109, 61, 245, 0.35);
 }
 
-/* Synthia's wave dissolves into the scene instead of showing the edges of her picture. */
+/* Synthia's picture has a transparent background, so it sits straight on the scene. */
 .home-hero-art {
-  -webkit-mask-image: radial-gradient(ellipse 47% 52% at 52% 50%, #000 42%, transparent 100%);
-  mask-image: radial-gradient(ellipse 47% 52% at 52% 50%, #000 42%, transparent 100%);
+  filter: drop-shadow(0 10px 28px rgba(60, 40, 180, 0.35));
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent 100%);
 }
