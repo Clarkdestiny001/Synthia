@@ -38,7 +38,7 @@ export function AttachmentView({ attachment }: { attachment: Attachment }) {
 
   const chip = (
     <>
-      <FileIcon className="h-6 w-6 shrink-0 text-accent-strong" />
+      <FileIcon className="h-6 w-6 shrink-0 text-accent" />
       <span className="min-w-0">
         <span className="block truncate text-caption text-text-primary">{attachment.name}</span>
         <span className="block text-[0.7rem] text-text-tertiary">{formatSize(attachment.size)}</span>

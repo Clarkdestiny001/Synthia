@@ -40,7 +40,7 @@ function ActionButton({ label, onClick, active, children }: ActionButtonProps) {
       aria-label={label}
       title={label}
       className={`flex h-8 w-8 items-center justify-center rounded-full transition duration-fast ease-out active:scale-90 ${
-        active ? "text-accent-strong" : "text-text-tertiary hover:text-text-primary"
+        active ? "text-accent" : "text-text-tertiary hover:text-text-primary"
       } ${go ? "ic-go" : ""}`}
     >
       {children}

@@ -3,6 +3,7 @@ import { CharacterPortrait } from "../components/CharacterPortrait";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { ChevronRightIcon } from "../components/icons";
 import { timeAgo } from "../chats/chats.logic";
+import type { CharacterPreview } from "../data/characters";
 import { useChats, type ChatEntry } from "../chats/useChats";
 import { startNewConversation } from "../conversation/conversation.engine";
 import type { RouteKey } from "../navigation/BottomNav";
@@ -10,6 +11,8 @@ import "../styles/home.css";
 
 interface ChatsScreenProps {
   userId?: string;
+  /** Characters the app already loaded, so their chats need no extra lookup. */
+  known?: CharacterPreview[];
   onNavigate: (route: RouteKey) => void;
   onOpenConversation: (characterId: string, sessionId: string) => void;
   onSignIn: () => void;
@@ -19,8 +22,8 @@ interface ChatsScreenProps {
  * Every character this person has talked to, newest first, each with its latest chat. Tapping a row reopens
  * that chat. "Previous chats" lists all the chats with that character. Nothing here changes any conversation.
  */
-export function ChatsScreen({ userId, onNavigate, onOpenConversation, onSignIn }: ChatsScreenProps) {
-  const { chats, loading, failed, reload } = useChats(userId);
+export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onSignIn }: ChatsScreenProps) {
+  const { chats, loading, failed, reload } = useChats(userId, { known });
   const [history, setHistory] = useState<ChatEntry | null>(null);
 
   return (

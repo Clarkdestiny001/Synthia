@@ -53,7 +53,7 @@ export function ProactiveBanner({ onOpenChat }: ProactiveBannerProps) {
           <span className="min-w-0 flex-1 text-caption text-text-primary">
             <span className="font-semibold">{item.characterName}</span> sent you a message
           </span>
-          <span className="shrink-0 text-caption font-semibold text-accent-strong">Open</span>
+          <span className="shrink-0 text-caption font-semibold text-accent">Open</span>
         </button>
       ))}
     </div>

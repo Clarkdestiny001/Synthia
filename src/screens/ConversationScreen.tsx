@@ -440,7 +440,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
               />
               <div
                 role="menu"
-                className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_rgba(8,16,32,0.3)]"
+                className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
               >
                 {user && (
                   <>
@@ -548,7 +548,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
               <button
                 type="button"
                 onClick={retryLoad}
-                className="text-caption font-medium text-accent-strong"
+                className="text-caption font-medium text-accent"
               >
                 Try again
               </button>
@@ -588,7 +588,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                     <div
                       className={`flex min-w-0 max-w-[88%] flex-col ${
                         hasBackground
-                          ? "rounded-2xl bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] py-2.5 pr-2 shadow-[0_2px_10px_rgba(8,16,32,0.08)] backdrop-blur-sm"
+                          ? "rounded-2xl bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] py-2.5 pr-2 shadow-[0_2px_10px_var(--shadow-color-strong)] backdrop-blur-sm"
                           : ""
                       }`}
                     >

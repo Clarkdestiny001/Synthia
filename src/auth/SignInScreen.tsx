@@ -17,13 +17,13 @@ type View = "landing" | "form";
 const HERO_SRC = "/synthia-login.webp";
 
 const inputClass =
-  "w-full rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] text-[#0f1b2e] shadow-[inset_0_1px_3px_rgba(15,27,46,0.08)] placeholder:text-[#7b879c] focus:outline-none focus:ring-2 focus:ring-[#0f1b2e]/20 dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7] dark:shadow-none dark:placeholder:text-[#7f8aa3] dark:focus:ring-white/25";
+  "w-full rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] px-5 py-3.5 text-[1rem] text-text-primary shadow-[inset_0_1px_3px_var(--shadow-color)] placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_45%,transparent)]      ";
 
 const darkButton =
-  "flex w-full items-center justify-center gap-2.5 rounded-full bg-[#0f1b2e] px-5 py-3.5 text-[1rem] font-semibold text-white shadow-[0_8px_20px_rgba(15,27,46,0.25)] transition duration-fast ease-out active:scale-[0.98] disabled:opacity-60 dark:bg-white dark:text-[#0f1b2e] dark:shadow-none";
+  "flex w-full items-center justify-center gap-2.5 rounded-full bg-accent-strong px-5 py-3.5 text-[1rem] font-semibold text-white shadow-[0_8px_20px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.98] disabled:opacity-60   ";
 
 const lightButton =
-  "flex w-full items-center justify-center gap-2.5 rounded-full border border-white bg-white/90 px-5 py-3.5 text-[1rem] font-semibold text-[#0f1b2e] shadow-[0_4px_14px_rgba(15,27,46,0.08)] transition duration-fast ease-out active:scale-[0.98] dark:border-white/10 dark:bg-white/[0.07] dark:text-[#e8edf7] dark:shadow-none";
+  "flex w-full items-center justify-center gap-2.5 rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] px-5 py-3.5 text-[1rem] font-semibold text-text-primary shadow-[0_4px_14px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.98]    ";
 
 export function SignInScreen({ onBack }: SignInScreenProps) {
   const { signInWithEmail, signInWithPassword, signUpWithPassword, resendConfirmation } = useAuth();
@@ -105,16 +105,16 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const showConfirmationMessage = magicLinkSent || confirmationRequired;
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#e6e9f0] text-[#0f1b2e] dark:bg-[#0a101c] dark:text-[#e8edf7]">
+    <div className="relative flex min-h-dvh flex-col overflow-hidden atmosphere text-text-primary">
       <button
         type="button"
         onClick={view === "form" && !showConfirmationMessage ? () => setView("landing") : onBack}
         aria-label="Back"
-        className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/80 shadow-[0_2px_10px_rgba(15,27,46,0.1)] active:scale-95 dark:bg-white/10 dark:shadow-none"
+        className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)] active:scale-95  "
       >
         <BackIcon className="h-5 w-5" />
       </button>
-      <ThemeToggle className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 !h-10 !w-10 bg-white/80 shadow-[0_2px_10px_rgba(15,27,46,0.1)] dark:bg-white/10 dark:shadow-none" />
+      <ThemeToggle className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 !h-10 !w-10 bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)]  " />
 
       {/* Picture: Synthia herself. It fades into the page so the card sits on top of it. */}
       <img
@@ -128,14 +128,14 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       <div className="flex-1" />
 
       {/* Card */}
-      <div className="enter-rise mx-3 mb-3 flex flex-col gap-4 rounded-[2rem] border border-white bg-[#f6f7fa] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_30px_rgba(15,27,46,0.08)] dark:border-white/10 dark:bg-[#131c2e] dark:shadow-none">
+      <div className="enter-rise mx-3 mb-3 flex flex-col gap-4 rounded-[2rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_30px_var(--shadow-color)]   ">
         <SynthiaMark className="h-9 w-9" />
 
         {view === "landing" ? (
           <>
             <div className="flex flex-col gap-1.5">
               <p className="text-[1.6rem] font-extrabold leading-tight tracking-tight">Got a problem? Ask Synthia.</p>
-              <p className="text-[0.95rem] leading-snug text-[#4a566b] dark:text-[#9aa6bd]">
+              <p className="text-[0.95rem] leading-snug text-text-secondary ">
                 Chat with characters who remember you, and make them act the way you like.
               </p>
             </div>
@@ -160,20 +160,20 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                   : "Create your account"}
               </p>
               {!showConfirmationMessage && (
-                <p className="text-[0.95rem] text-[#4a566b] dark:text-[#9aa6bd]">
+                <p className="text-[0.95rem] text-text-secondary ">
                   {mode === "signin" ? "Use your email and password, or a sign-in link." : "Just an email and a password. You will add your details after you verify."}
                 </p>
               )}
             </div>
 
             {magicLinkSent ? (
-              <p className="text-[0.95rem] text-[#4a566b] dark:text-[#9aa6bd]">
-                Check <span className="font-semibold text-[#0f1b2e] dark:text-white">{email}</span> for a sign-in link.
+              <p className="text-[0.95rem] text-text-secondary ">
+                Check <span className="font-semibold text-text-primary ">{email}</span> for a sign-in link.
               </p>
             ) : confirmationRequired ? (
               <div className="flex flex-col gap-3">
-                <p className="text-[0.95rem] text-[#4a566b] dark:text-[#9aa6bd]">
-                  We sent a confirmation link to <span className="font-semibold text-[#0f1b2e] dark:text-white">{email}</span>. Open it,
+                <p className="text-[0.95rem] text-text-secondary ">
+                  We sent a confirmation link to <span className="font-semibold text-text-primary ">{email}</span>. Open it,
                   then come back here and tap the button below. Check your spam folder if you can't see it.
                 </p>
                 <button type="button" onClick={() => void handleVerified()} disabled={submitting} className={darkButton}>
@@ -182,7 +182,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                 <button type="button" onClick={() => void handleResend()} disabled={submitting} className={lightButton}>
                   Send the email again
                 </button>
-                {note && <p className="px-1 text-[0.85rem] text-[#4a566b] dark:text-[#9aa6bd]">{note}</p>}
+                {note && <p className="px-1 text-[0.85rem] text-text-secondary ">{note}</p>}
                 {error && <p className="px-1 text-[0.85rem] text-[#c2412d] dark:text-[#ff8a75]">{error}</p>}
               </div>
             ) : (
@@ -223,7 +223,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                   <button
                     type="button"
                     onClick={() => openForm(mode === "signin" ? "signup" : "signin")}
-                    className="font-semibold text-[#0f1b2e] dark:text-white"
+                    className="font-semibold text-text-primary "
                   >
                     {mode === "signin" ? "Create an account" : "I have an account"}
                   </button>
@@ -232,7 +232,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                       type="button"
                       onClick={handleMagicLink}
                       disabled={submitting}
-                      className="text-[#4a566b] dark:text-[#9aa6bd] underline underline-offset-2"
+                      className="text-text-secondary  underline underline-offset-2"
                     >
                       Email me a link
                     </button>

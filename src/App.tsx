@@ -42,7 +42,10 @@ function parseCharacterPath(pathname: string): CharacterView | null {
 function CenteredMessage({ label }: { label: string }) {
   return (
     <div className="flex min-h-dvh items-center justify-center px-6 text-center">
-      <p className="text-body text-text-secondary">{label}</p>
+      <div className="flex flex-col items-center gap-3">
+        <span className="breathing-dot h-3 w-3 rounded-full bg-accent" aria-hidden="true" />
+        <p className="text-body text-text-secondary">{label}</p>
+      </div>
     </div>
   );
 }
@@ -84,6 +87,12 @@ function AppShell() {
   const [loadFailed, setLoadFailed] = useState(false);
   const userId = user?.id;
 
+  const lastCharactersLoad = useRef(0);
+  const charsRef = useRef<CharacterPreview[]>([]);
+  const ownRef = useRef<CharacterPreview[]>([]);
+  charsRef.current = characters;
+  ownRef.current = ownCharacters;
+
   const loadCharacters = useCallback(() => {
     const ticket = (loadCounter.current += 1);
     setCharactersLoading(true);
@@ -115,18 +124,24 @@ function AppShell() {
     });
   }, [userId]);
 
+  // Wait for sign-in to settle first, so the lists are fetched once instead of once signed out and again signed in.
   useEffect(() => {
+    if (authLoading) return;
+    lastCharactersLoad.current = Date.now();
     loadCharacters();
-  }, [loadCharacters]);
+  }, [loadCharacters, authLoading]);
 
   // Coming back to the app (phone unlocked, tab reopened) refreshes the lists.
   useEffect(() => {
     function onVisible() {
-      if (document.visibilityState === "visible") loadCharacters();
+      if (document.visibilityState !== "visible" || authLoading) return;
+      if (Date.now() - lastCharactersLoad.current < 30000) return;
+      lastCharactersLoad.current = Date.now();
+      loadCharacters();
     }
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [loadCharacters]);
+  }, [loadCharacters, authLoading]);
 
   useEffect(() => {
     function handlePopState() {
@@ -142,7 +157,14 @@ function AppShell() {
       return;
     }
     let cancelled = false;
-    setActiveCharacterLoading(true);
+    // A character the lists already hold opens at once; the fresh copy replaces it quietly.
+    const already = [...(ownRef.current ?? []), ...(charsRef.current ?? [])].find((c) => c.id === characterView.characterId) ?? null;
+    if (already) {
+      setActiveCharacter(already);
+      setActiveCharacterLoading(false);
+    } else {
+      setActiveCharacterLoading(true);
+    }
     (async () => {
       let found: CharacterPreview | null = null;
       for (let round = 0; round < 3 && !found && !cancelled; round += 1) {
@@ -153,7 +175,7 @@ function AppShell() {
         }
       }
       if (cancelled) return;
-      setActiveCharacter(found);
+      if (found || !already) setActiveCharacter(found);
       setActiveCharacterLoading(false);
     })();
     return () => {
@@ -271,7 +293,7 @@ function AppShell() {
                 {loadFailed && !charactersLoading && (
                   <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3 text-caption text-text-secondary">
                     <p className="flex-1">Some characters didn't load.</p>
-                    <button type="button" onClick={loadCharacters} className="shrink-0 font-semibold text-accent-strong active:scale-95">
+                    <button type="button" onClick={loadCharacters} className="shrink-0 font-semibold text-accent active:scale-95">
                       Try again
                     </button>
                   </div>
@@ -291,6 +313,7 @@ function AppShell() {
           {route === "conversations" && (
             <ChatsScreen
               userId={user?.id}
+              known={[...ownCharacters, ...characters]}
               onNavigate={setRoute}
               onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
               onSignIn={() => setShowProfile(true)}

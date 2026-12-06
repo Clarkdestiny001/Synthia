@@ -128,7 +128,7 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
                   onClick={() => draft.trim() && go(draft.trim())}
                   disabled={!draft.trim()}
                   aria-label="Send to Synthia"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition duration-fast ease-out active:scale-95 disabled:opacity-35"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-strong text-white transition duration-fast ease-out active:scale-95 disabled:opacity-35"
                 >
                   <SendIcon className="h-4 w-4" />
                 </button>
@@ -141,7 +141,7 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
             onClick={() => setOpen((value) => !value)}
             aria-label="Synthia service center"
             aria-expanded={open}
-            className="h-14 w-14 overflow-hidden rounded-full bg-accent-strong shadow-[0_8px_24px_rgba(22,35,58,0.3)] ring-4 ring-[color-mix(in_srgb,var(--sky-400)_28%,transparent)] transition duration-fast ease-out active:scale-90"
+            className="h-14 w-14 overflow-hidden rounded-full bg-accent-strong shadow-[0_8px_24px_var(--shadow-color-strong)] ring-4 ring-[color-mix(in_srgb,var(--accent)_28%,transparent)] transition duration-fast ease-out active:scale-90"
           >
             <ServicePicture className="h-full w-full object-cover" />
           </button>

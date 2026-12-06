@@ -1,53 +1,71 @@
 /*
-  Design tokens — single source of truth for color, type, spacing,
+  Design tokens, single source of truth for color, type, spacing,
   radius, shadow, and motion. Components should reference these via
   Tailwind classes (see tailwind.config.ts), never raw hex values.
 
-  Brand identity: sky blue + white + translucent glass.
+  Brand identity: deep navy and violet, soft translucent glass. A pale lilac
+  version for light mode. These are the same colours the redesigned Home uses,
+  so every screen that reads these tokens follows the new look automatically.
   Coral exists only as a rare, meaningful secondary/semantic accent
-  (premium, featured, verified) — never part of the core palette.
+  (errors, destructive actions), never part of the core palette.
 */
 
 :root {
   /* ---- Base palette -------------------------------------------------- */
-  --sky-50: #f3f8fe;
-  --sky-100: #e7f1fc;
-  --sky-400: #6aa9e8;
-  --sky-600: #3f7fc4;
-  --ink-900: #16233a;
-  --ink-700: #2a3a55;
+  --violet-300: #9b82ff;
+  --violet-500: #6d3df5;
+  --violet-600: #6b46e0;
+  --lilac-50: #f3efff;
+  --navy-950: #0a0c3d;
+  --navy-800: #151861;
+  --ink-900: #1d1a45;
   --white: #ffffff;
 
-  /* Secondary semantic accent — used rarely, never as brand color */
+  /* Semantic accent for errors and destructive actions only */
   --coral-400: #e8896a;
 
+  /* ---- Accent -------------------------------------------------------------
+     --accent        text, icons and outlines on the surface
+     --accent-strong filled buttons and switches (always carries white text) */
+  --accent: var(--violet-600);
+  --accent-strong: var(--violet-500);
+
+  /* Old names kept so anything not yet migrated follows the new accent. */
+  --sky-400: var(--accent);
+  --sky-600: var(--accent-strong);
+
   /* ---- Light theme surfaces & text ------------------------------------ */
-  --bg-base: var(--sky-50);
+  --bg-base: var(--lilac-50);
   --bg-elevated: var(--white);
 
-  --glass-1-bg: rgba(255, 255, 255, 0.46);
-  --glass-1-border: rgba(106, 169, 232, 0.16);
-  --glass-1-highlight: rgba(255, 255, 255, 0.65);
+  --glass-1-bg: rgba(255, 255, 255, 0.62);
+  --glass-1-border: rgba(107, 70, 224, 0.16);
+  --glass-1-highlight: rgba(255, 255, 255, 0.8);
   --glass-1-blur: 16px;
 
-  --glass-2-bg: rgba(255, 255, 255, 0.6);
-  --glass-2-border: rgba(106, 169, 232, 0.2);
-  --glass-2-highlight: rgba(255, 255, 255, 0.85);
+  --glass-2-bg: rgba(255, 255, 255, 0.78);
+  --glass-2-border: rgba(107, 70, 224, 0.22);
+  --glass-2-highlight: rgba(255, 255, 255, 0.9);
   --glass-2-blur: 24px;
 
-  /* Used only when backdrop-filter is unsupported — opaque enough to stay
+  /* Used only when backdrop-filter is unsupported, opaque enough to stay
      legible without the blur behind it doing any of the work. */
-  --glass-1-bg-fallback: rgba(255, 255, 255, 0.92);
-  --glass-2-bg-fallback: rgba(255, 255, 255, 0.97);
+  --glass-1-bg-fallback: rgba(255, 255, 255, 0.94);
+  --glass-2-bg-fallback: rgba(255, 255, 255, 0.98);
 
-  --shadow-color: rgba(22, 35, 58, 0.08);
-  --shadow-color-strong: rgba(22, 35, 58, 0.14);
+  --shadow-color: rgba(80, 60, 160, 0.12);
+  --shadow-color-strong: rgba(80, 60, 160, 0.22);
 
   --text-primary: var(--ink-900);
-  --text-secondary: rgba(22, 35, 58, 0.65);
-  --text-tertiary: rgba(22, 35, 58, 0.45);
+  --text-secondary: rgba(29, 26, 69, 0.66);
+  --text-tertiary: rgba(29, 26, 69, 0.48);
 
-  --focus-ring: var(--sky-600);
+  --focus-ring: var(--violet-500);
+
+  /* The soft scene behind every screen (a chosen wallpaper replaces it). */
+  --scene: radial-gradient(75% 36% at 92% 4%, rgba(139, 108, 255, 0.3), transparent 70%),
+    radial-gradient(60% 30% at 0% 52%, rgba(120, 140, 255, 0.14), transparent 70%),
+    linear-gradient(180deg, #f3efff 0%, #eaf0ff 55%, #f5f7ff 100%);
 
   /* ---- Typography ------------------------------------------------------ */
   --font-sans: "General Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -83,30 +101,38 @@
 
 /* ---- Dark theme overrides ---------------------------------------------- */
 [data-theme="dark"] {
-  --bg-base: #101b2e;
-  --bg-elevated: var(--ink-700);
+  --accent: var(--violet-300);
+  --accent-strong: var(--violet-500);
 
-  --glass-1-bg: rgba(22, 35, 58, 0.38);
-  --glass-1-border: rgba(106, 169, 232, 0.14);
-  --glass-1-highlight: rgba(255, 255, 255, 0.06);
+  --bg-base: var(--navy-950);
+  --bg-elevated: var(--navy-800);
+
+  --glass-1-bg: rgba(255, 255, 255, 0.06);
+  --glass-1-border: rgba(165, 155, 255, 0.24);
+  --glass-1-highlight: rgba(255, 255, 255, 0.08);
   --glass-1-blur: 16px;
 
-  --glass-2-bg: rgba(22, 35, 58, 0.52);
-  --glass-2-border: rgba(106, 169, 232, 0.18);
-  --glass-2-highlight: rgba(255, 255, 255, 0.1);
+  --glass-2-bg: rgba(255, 255, 255, 0.1);
+  --glass-2-border: rgba(165, 155, 255, 0.3);
+  --glass-2-highlight: rgba(255, 255, 255, 0.12);
   --glass-2-blur: 24px;
 
-  --glass-1-bg-fallback: rgba(22, 35, 58, 0.92);
-  --glass-2-bg-fallback: rgba(22, 35, 58, 0.97);
+  --glass-1-bg-fallback: rgba(17, 20, 78, 0.94);
+  --glass-2-bg-fallback: rgba(17, 20, 78, 0.98);
 
-  --shadow-color: rgba(0, 0, 0, 0.35);
-  --shadow-color-strong: rgba(0, 0, 0, 0.5);
+  --shadow-color: rgba(3, 4, 30, 0.45);
+  --shadow-color-strong: rgba(3, 4, 30, 0.6);
 
-  --text-primary: var(--sky-50);
-  --text-secondary: rgba(243, 248, 254, 0.7);
-  --text-tertiary: rgba(243, 248, 254, 0.5);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(214, 218, 255, 0.76);
+  --text-tertiary: rgba(214, 218, 255, 0.52);
 
-  --focus-ring: var(--sky-400);
+  --focus-ring: var(--violet-300);
+
+  --scene: radial-gradient(80% 38% at 92% 3%, rgba(124, 77, 255, 0.5), transparent 70%),
+    radial-gradient(60% 28% at 0% 55%, rgba(54, 74, 210, 0.26), transparent 70%),
+    radial-gradient(70% 30% at 100% 92%, rgba(94, 60, 220, 0.18), transparent 70%),
+    linear-gradient(180deg, #0a0c3d 0%, #0f1152 36%, #0b1247 68%, #090f33 100%);
 }
 
 /* ---- Reduced motion ------------------------------------------------------ */

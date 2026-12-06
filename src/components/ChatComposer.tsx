@@ -91,7 +91,7 @@ export function ChatComposer({
       <div className="mx-auto max-w-xl">
         {error && <p className="mb-1.5 px-2 text-caption text-coral">{error}</p>}
 
-        <div className="relative rounded-[1.75rem] border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] shadow-[0_10px_30px_rgba(8,16,32,0.22)] backdrop-blur-xl">
+        <div className="relative rounded-[1.75rem] border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] shadow-[0_10px_30px_var(--shadow-color-strong)] backdrop-blur-xl">
           {attachments.length > 0 && (
             <ul className="flex gap-2 overflow-x-auto px-3 pt-3">
               {attachments.map((item) => (
@@ -122,7 +122,7 @@ export function ChatComposer({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute bottom-full left-0 mb-3 w-48 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_rgba(8,16,32,0.3)] backdrop-blur-xl"
+                  className="absolute bottom-full left-0 mb-3 w-48 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)] backdrop-blur-xl"
                 >
                   {menuItems.map(({ label, Icon, ref }) => (
                     <button
@@ -130,9 +130,9 @@ export function ChatComposer({
                       type="button"
                       role="menuitem"
                       onClick={() => ref.current?.click()}
-                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-body text-text-primary transition duration-fast ease-out active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--sky-400)_12%,transparent)]"
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-body text-text-primary transition duration-fast ease-out active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]"
                     >
-                      <Icon className="h-5 w-5 text-accent-strong" />
+                      <Icon className="h-5 w-5 text-accent" />
                       {label}
                     </button>
                   ))}
@@ -145,7 +145,7 @@ export function ChatComposer({
                 aria-label="Add a photo or file"
                 aria-expanded={menuOpen}
                 className={`flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out active:scale-95 disabled:opacity-40 ${
-                  menuOpen ? "bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong" : ""
+                  menuOpen ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent" : ""
                 }`}
               >
                 <PlusIcon className={`h-5 w-5 transition-transform duration-fast ease-out ${menuOpen ? "rotate-45" : ""}`} />
@@ -176,7 +176,7 @@ export function ChatComposer({
               onClick={onSend}
               disabled={!canSend}
               aria-label="Send"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition duration-fast ease-out active:scale-95 disabled:opacity-35"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-strong text-white transition duration-fast ease-out active:scale-95 disabled:opacity-35"
             >
               <SendIcon className="h-4 w-4" />
             </button>

@@ -66,7 +66,7 @@ function Row({
 }) {
   const content = (
     <>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent">
         <Icon className="h-[1.1rem] w-[1.1rem]" />
       </span>
       <span className="min-w-0 flex-1 text-left">
@@ -79,7 +79,7 @@ function Row({
   );
   const base = "flex w-full items-center gap-3 border-b border-[var(--glass-1-border)] px-3.5 py-3 last:border-b-0";
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${base} transition duration-fast ease-out active:bg-[color-mix(in_srgb,var(--sky-400)_10%,transparent)]`}>
+    <button type="button" onClick={onClick} className={`${base} transition duration-fast ease-out active:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]`}>
       {content}
     </button>
   ) : (
@@ -107,7 +107,7 @@ function ThemePage() {
               onClick={() => setTheme(value)}
               className={`flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-body font-medium transition duration-fast ease-out active:scale-[0.98] ${
                 selected
-                  ? "border-accent bg-[color-mix(in_srgb,var(--sky-400)_14%,transparent)] text-text-primary"
+                  ? "border-accent bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-text-primary"
                   : "border-[var(--glass-1-border)] text-text-secondary"
               }`}
             >

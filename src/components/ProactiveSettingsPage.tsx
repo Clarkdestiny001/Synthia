@@ -106,7 +106,7 @@ export function ProactiveSettingsPage() {
     return (
       <div className="flex flex-col items-start gap-2">
         <p className="text-body text-text-secondary">Couldn't load these settings.</p>
-        <button type="button" onClick={() => void refresh()} className="text-caption font-semibold text-accent-strong">
+        <button type="button" onClick={() => void refresh()} className="text-caption font-semibold text-accent">
           Try again
         </button>
       </div>

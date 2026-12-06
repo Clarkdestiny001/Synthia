@@ -47,14 +47,14 @@ function ChipField({
         {values.map((value) => (
           <span
             key={value}
-            className="flex items-center gap-1 rounded-full bg-accent/12 px-2.5 py-1 text-caption font-medium text-accent-strong"
+            className="flex items-center gap-1 rounded-full bg-accent/12 px-2.5 py-1 text-caption font-medium text-accent"
           >
             {value}
             <button
               type="button"
               onClick={() => onChange(values.filter((v) => v !== value))}
               aria-label={`Remove ${value}`}
-              className="text-accent-strong/70 hover:text-accent-strong"
+              className="text-accent/70 hover:text-accent"
             >
               ×
             </button>
@@ -228,7 +228,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 onClick={() => setVisibility(option)}
                 className={`flex-1 rounded-full px-4 py-2.5 text-body font-medium capitalize transition duration-fast ease-out ${
                   visibility === option
-                    ? "bg-accent text-white"
+                    ? "bg-accent-strong text-white"
                     : "border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] text-text-secondary"
                 }`}
               >

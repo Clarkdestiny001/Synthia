@@ -179,7 +179,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [showAllOwn, setShowAllOwn] = useState(false);
-  const { chats } = useChats(userId);
+  const { chats } = useChats(userId, { known: [...ownCharacters, ...characters], limit: 1, window: 10 });
 
   const ownIds = new Set(ownCharacters.map((character) => character.id));
   const discoverCharacters = characters.filter((character) => !ownIds.has(character.id));

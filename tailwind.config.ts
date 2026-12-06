@@ -11,8 +11,8 @@ const config: Config = {
         "text-primary": "var(--text-primary)",
         "text-secondary": "var(--text-secondary)",
         "text-tertiary": "var(--text-tertiary)",
-        accent: "var(--sky-400)",
-        "accent-strong": "var(--sky-600)",
+        accent: "var(--accent)",
+        "accent-strong": "var(--accent-strong)",
         coral: "var(--coral-400)",
       },
       fontFamily: {

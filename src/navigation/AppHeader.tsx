@@ -23,7 +23,7 @@ export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: (
             type="button"
             aria-label="Profile"
             onClick={onOpenProfile}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--sky-400)_16%,transparent)] text-accent-strong"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent"
           >
             <UserIcon className="h-[18px] w-[18px]" />
           </button>

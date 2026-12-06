@@ -9,7 +9,7 @@
   box-sizing: border-box;
 }
 
-/* Global reduced-motion support — every animation/transition in this file
+/* Global reduced-motion support, every animation/transition in this file
    collapses to effectively instant. Referenced by the "already covered
    above" comment near .enter-rise further down. */
 @media (prefers-reduced-motion: reduce) {
@@ -40,11 +40,13 @@ body {
 }
 
 /*
-  Atmosphere: solid base color, no gradient wash. "Light" comes from the
-  glass surfaces layered on top, not from a background gradient.
+  Atmosphere: the soft navy and violet scene (lilac in light mode) behind every screen.
+  A wallpaper chosen in Settings switches this off, see BackgroundLayer.
 */
 .atmosphere {
   background-color: var(--bg-base);
+  background-image: var(--scene);
+  background-attachment: fixed;
   min-height: 100%;
 }
 
@@ -54,7 +56,7 @@ body {
    - a bright inset highlight along the top edge (light catching the surface)
    - a soft outer shadow (depth relative to what's behind it)
    - a subtle border in the brand hue (the glass's edge)
-   Only ever applied to surfaces that contain content — never to buttons,
+   Only ever applied to surfaces that contain content, never to buttons,
    icons, or plain text.
 ----------------------------------------------------------------------------- */
 .glass-1,
@@ -100,7 +102,7 @@ body {
 }
 
 /* ---- Chrome surfaces --------------------------------------------------
-   Edge-to-edge translucent bars (top header, bottom nav) — same glass
+   Edge-to-edge translucent bars (top header, bottom nav), same glass
    tokens as Level 1, but no radius and no outer shadow, since these sit
    flush against the screen edge rather than floating as a content card.
 ----------------------------------------------------------------------------- */
@@ -147,7 +149,7 @@ body {
 }
 
 /* ---- Entrance motion -------------------------------------------------------
-   One restrained, reused entrance — not per-card, not per-scroll.
+   One restrained, reused entrance, not per-card, not per-scroll.
    Already covered by the prefers-reduced-motion rule above.
 ----------------------------------------------------------------------------- */
 @keyframes rise-in {

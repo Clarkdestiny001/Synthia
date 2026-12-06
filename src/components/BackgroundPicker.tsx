@@ -44,7 +44,7 @@ export function BackgroundLayer({ src }: { src: string | null }) {
       <style>{".atmosphere{background:transparent !important}"}</style>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
         <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${src}")` }} />
-        <div className="absolute inset-0 bg-white/55 dark:bg-[#0b1220]/70" />
+        <div className="absolute inset-0 bg-[color-mix(in_srgb,var(--bg-base)_62%,transparent)]" />
       </div>
     </>
   );
@@ -171,7 +171,7 @@ export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
 
         {uploads.length < MAX_UPLOADS && (
           <Tile label="Add your photo" selected={false} onClick={() => fileInput.current?.click()}>
-            <span className="text-[1.5rem] leading-none text-accent-strong">+</span>
+            <span className="text-[1.5rem] leading-none text-accent">+</span>
             {busy ? "Adding..." : "Your photo"}
           </Tile>
         )}

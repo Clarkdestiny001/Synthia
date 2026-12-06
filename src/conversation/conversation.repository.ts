@@ -53,14 +53,14 @@ const ATTACHMENTS_BUCKET = "attachments";
  * here already only touches rows the authenticated caller owns.
  */
 /** Last message, time and "has the person spoken" for each of these conversations, newest activity first. */
-async function summarise(sessions: Session[]): Promise < SessionSummary[] > {
+async function summarise(sessions: Session[], perSession = 60, cap = 1000): Promise < SessionSummary[] > {
   if (sessions.length === 0) return [];
   const { data: rows, error } = await supabase
   .from(MESSAGES_TABLE)
   .select("session_id, role, content, created_at")
   .in("session_id", sessions.map((s) => s.id))
   .order("created_at", { ascending: false })
-  .limit(60 * sessions.length);
+  .limit(Math.min(cap, perSession * sessions.length));
   if (error) throw error;
   
   const last = new Map < string,
@@ -158,7 +158,7 @@ export const conversationRepository = {
     .order("updated_at", { ascending: false })
     .limit(window);
     if (error) throw error;
-    const all = await summarise(((data as SessionRow[] | null) ?? []).map(toSession));
+    const all = await summarise(((data as SessionRow[] | null) ?? []).map(toSession), 25, 600);
     return all.filter((item) => item.started).slice(0, limit);
   },
   

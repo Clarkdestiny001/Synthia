@@ -49,7 +49,7 @@ function Card({ draft, characterName, onChanged }: { draft: Schedule; characterN
       </p>
 
       {draft.quietConflict && (
-        <p className="rounded-xl bg-[color-mix(in_srgb,var(--sky-400)_14%,transparent)] px-3 py-2 text-caption text-text-primary">
+        <p className="rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3 py-2 text-caption text-text-primary">
           {formatWhen(draft.dueAt)} is inside your quiet hours, so nothing can be sent then. Choose when it should go out.
         </p>
       )}
