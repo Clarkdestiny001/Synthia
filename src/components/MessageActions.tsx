@@ -4,7 +4,9 @@ import type { Message, MessageFeedback } from "../conversation/conversation.mode
 import { copyToClipboard, shareText } from "../lib/share";
 
 /* ---------------------------------------------------------------------------
- * The action row shown under every character reply.
+ * The action row under every character reply: Copy, Read aloud, Like, Dislike,
+ * Share, Try again. Small outlined round buttons, close together. Each button
+ * keeps a 36 by 34 pt tap area even though the visible circle is 28 pt.
  * ------------------------------------------------------------------------- */
 
 interface ActionButtonProps {
@@ -34,16 +36,8 @@ function ActionButton({ label, onClick, active, children }: ActionButtonProps) {
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      aria-label={label}
-      title={label}
-      className={`flex h-8 w-8 items-center justify-center rounded-full transition duration-fast ease-out active:scale-90 ${
-        active ? "text-accent" : "text-text-tertiary hover:text-text-primary"
-      } ${go ? "ic-go" : ""}`}
-    >
-      {children}
+    <button type="button" onClick={handleClick} aria-label={label} title={label} aria-pressed={active ? true : undefined} className="chat-action">
+      <span className={go ? "ic-go" : ""}>{children}</span>
     </button>
   );
 }
@@ -60,6 +54,8 @@ interface MessageActionsProps {
   onFeedback: (value: MessageFeedback | null) => void;
   onRetry: () => void;
 }
+
+const ICON = "h-[0.95rem] w-[0.95rem]";
 
 export function MessageActions({
   message,
@@ -99,38 +95,39 @@ export function MessageActions({
 
   const liked = message.feedback === "like";
   const disliked = message.feedback === "dislike";
+  const hasText = message.content.trim().length > 0;
 
   return (
-    <div className="-ml-1 mt-1 flex items-center gap-0.5 pl-3" role="group" aria-label="Reply actions">
-      <ActionButton label={justCopied ? "Copied" : "Copy"} onClick={handleCopy} active={justCopied}>
-        {justCopied ? <CheckIcon className="h-[1.1rem] w-[1.1rem]" /> : <CopyIcon className="h-[1.1rem] w-[1.1rem]" />}
-      </ActionButton>
+    <div className="mt-0.5 flex flex-wrap items-center" role="group" aria-label="Reply actions">
+      {hasText && (
+        <ActionButton label={justCopied ? "Copied" : "Copy"} onClick={handleCopy} active={justCopied}>
+          {justCopied ? <CheckIcon className={ICON} /> : <CopyIcon className={ICON} />}
+        </ActionButton>
+      )}
 
-      {canSpeak && (
-        <ActionButton label={isSpeaking ? "Stop" : "Play"} onClick={onSpeak} active={isSpeaking}>
-          {isSpeaking ? <StopIcon className="h-[1.1rem] w-[1.1rem]" /> : <PlayIcon className="h-[1.1rem] w-[1.1rem]" />}
+      {canSpeak && hasText && (
+        <ActionButton label={isSpeaking ? "Stop" : "Read aloud"} onClick={onSpeak} active={isSpeaking}>
+          {isSpeaking ? <StopIcon className={ICON} /> : <PlayIcon className={ICON} />}
         </ActionButton>
       )}
 
       <ActionButton label={liked ? "Remove like" : "Like"} onClick={() => onFeedback(liked ? null : "like")} active={liked}>
-        <ThumbUpIcon className="h-[1.1rem] w-[1.1rem]" filled={liked} />
+        <ThumbUpIcon className={ICON} filled={liked} />
       </ActionButton>
 
-      <ActionButton
-        label={disliked ? "Remove dislike" : "Dislike"}
-        onClick={() => onFeedback(disliked ? null : "dislike")}
-        active={disliked}
-      >
-        <ThumbDownIcon className="h-[1.1rem] w-[1.1rem]" filled={disliked} />
+      <ActionButton label={disliked ? "Remove dislike" : "Dislike"} onClick={() => onFeedback(disliked ? null : "dislike")} active={disliked}>
+        <ThumbDownIcon className={ICON} filled={disliked} />
       </ActionButton>
 
-      <ActionButton label="Share" onClick={handleShare}>
-        <ShareIcon className="h-[1.1rem] w-[1.1rem]" />
-      </ActionButton>
+      {hasText && (
+        <ActionButton label="Share" onClick={handleShare}>
+          <ShareIcon className={ICON} />
+        </ActionButton>
+      )}
 
       {canRetry && (
         <ActionButton label="Try again" onClick={onRetry}>
-          <RetryIcon className="h-[1.1rem] w-[1.1rem]" />
+          <RetryIcon className={ICON} />
         </ActionButton>
       )}
     </div>

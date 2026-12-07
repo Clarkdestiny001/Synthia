@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import "../styles/chat.css";
 import { CharacterPortrait } from "../components/CharacterPortrait";
-import { BackIcon, MoreIcon, PlusIcon } from "../components/icons";
+import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { ChatBackground, ChatBackgroundSheet } from "../components/BackgroundPicker";
-import { effectiveChatBackground, useBackgroundVersion } from "../lib/backgrounds";
+import { useBackgroundVersion } from "../lib/backgrounds";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
+import { ImageViewer } from "../components/ImageViewer";
 import { MessageActions } from "../components/MessageActions";
 import { MessageContent } from "../components/MessageContent";
 import { ScheduleCards } from "../components/ScheduleCards";
@@ -22,12 +24,22 @@ import {
   regenerateReply,
   setMessageFeedback,
 } from "../conversation/conversation.engine";
+import { sendGeneratedImage } from "../conversation/imageMessage";
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { ProviderError, geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
+import { generateImageFile, isImageGenerationConfigured } from "../providers/imageProvider";
 import { isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
+import { cleanImagePrompt, dayLabel, formatTime, imageRequestText, isNewDay } from "../chat/chat.logic";
+import { useVisualViewport } from "../chat/useVisualViewport";
 
 const MAX_ATTACHMENTS = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Remembers each open conversation for the life of the page, so going out of a chat and back in shows
+ * it at once while the fresh copy loads quietly behind it. The database stays the source of truth.
+ */
+const chatCache = new Map<string, { session: Session; messages: Message[] }>();
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -43,17 +55,18 @@ interface ConversationScreenProps {
 }
 
 /**
- * Character-first conversation screen. All persistence and reply logic
- * lives in conversation.engine.ts, this component loads a conversation
- * once on open, renders whatever messages come back, and calls
- * `sendMessage` on send. No Supabase calls happen here.
+ * Character-first conversation screen. All persistence and reply logic lives in conversation.engine.ts
+ * (and imageMessage.ts for pictures). This component loads a conversation, renders the messages and calls
+ * the engine. No Supabase calls happen here.
  */
 export function ConversationScreen({ character, onBack, onReport, onPickReport, initialDraft, initialSessionId }: ConversationScreenProps) {
   const { user } = useAuth();
+  const cacheKey = user ? `${user.id}:${character.id}:${initialSessionId ?? ""}` : "";
+  const cached = cacheKey ? chatCache.get(cacheKey) : undefined;
 
-  const [session, setSession] = useState<Session | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState<Session | null>(cached?.session ?? null);
+  const [messages, setMessages] = useState<Message[]>(cached?.messages ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [draft, setDraft] = useState(initialDraft ?? "");
@@ -62,22 +75,49 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
   useBackgroundVersion();
-  const hasBackground = effectiveChatBackground(character.id) !== null;
-  // Name, gender and age, so the character talks to the right person the right way.
   const [isTyping, setIsTyping] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
 
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+
+  // Image generation: shown only when the server really has an image model.
+  const [imageAvailable, setImageAvailable] = useState(false);
+  const [imageMode, setImageMode] = useState(false);
+  const [viewer, setViewer] = useState<{ url: string; name: string } | null>(null);
 
   // Reminders and check-ins this character has offered and the person has not answered yet.
   const [drafts, setDrafts] = useState<Schedule[]>([]);
   const [proactiveOn, setProactiveOn] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const didInitialScroll = useRef(false);
+  const { height: viewportHeight, keyboardOpen } = useVisualViewport();
 
   // Stop talking when leaving the chat.
   useEffect(() => () => stopSpeaking(), []);
+
+  useEffect(() => {
+    if (!user || character.isSystem) {
+      setImageAvailable(false);
+      return;
+    }
+    let cancelled = false;
+    void isImageGenerationConfigured().then((ok) => {
+      if (!cancelled) setImageAvailable(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, character.isSystem]);
+
+  // Keep the cache current (never with a message that is still being sent).
+  useEffect(() => {
+    if (!cacheKey || !session) return;
+    if (messages.some((m) => m.id.startsWith("pending-"))) return;
+    chatCache.set(cacheKey, { session, messages });
+  }, [cacheKey, session, messages]);
 
   // Free the local picture previews when leaving the chat.
   const pendingRef = useRef<PendingAttachment[]>([]);
@@ -144,7 +184,8 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     }
 
     let cancelled = false;
-    setLoading(true);
+    const hadCache = chatCache.has(cacheKey);
+    setLoading(!hadCache);
     setLoadError(null);
 
     const first = initialSessionId
@@ -157,7 +198,8 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         setMessages(result.messages);
       })
       .catch(() => {
-        if (!cancelled) setLoadError("This conversation couldn't be loaded. Check your connection and try again.");
+        // With a cached copy on screen a failed refresh is silent, the chat is still usable.
+        if (!cancelled && !hadCache) setLoadError("This conversation couldn't be loaded. Check your connection and try again.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -170,8 +212,17 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   }, [character.id, user?.id]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: didInitialScroll.current ? "smooth" : "auto" });
+    if (messages.length > 0) didInitialScroll.current = true;
   }, [messages, isTyping, drafts]);
+
+  // The keyboard opening or closing changes the visible height. Keep the newest message in view.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+  }, [viewportHeight]);
 
   async function loadDrafts(sessionId: string) {
     if (character.isSystem) return;
@@ -232,12 +283,14 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
       pending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
       setPending([]);
       setDraft("");
+      setImageMode(false);
       setDrafts([]);
       setLoadError(null);
       setSession(result.session);
       setMessages(result.messages);
       setHistoryOpen(false);
       setMenuOpen(false);
+      didInitialScroll.current = false;
     } catch {
       setSendError("Couldn't switch chats. Check your connection and try again.");
     } finally {
@@ -324,6 +377,48 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     }
   }
 
+  /** Makes a picture from the box's text and drops it into the conversation. Nothing is saved if it fails. */
+  async function handleGenerate() {
+    const prompt = cleanImagePrompt(draft);
+    if (!prompt || !session || isTyping) return;
+
+    const optimisticId = `pending-${Date.now()}`;
+    setSendError(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: optimisticId,
+        sessionId: session.id,
+        role: "user",
+        content: imageRequestText(prompt),
+        createdAt: new Date().toISOString(),
+        attachments: [],
+        feedback: null,
+      },
+    ]);
+    setDraft("");
+    setIsTyping(true);
+    setGenerating(true);
+
+    try {
+      const result = await sendGeneratedImage({ session, prompt, generate: generateImageFile });
+      if (activeSessionRef.current !== session.id) return;
+      setMessages((prev) => [
+        ...prev.filter((message) => message.id !== optimisticId),
+        result.userMessage,
+        result.characterMessage,
+      ]);
+      setImageMode(false);
+    } catch (error) {
+      setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
+      setDraft(prompt);
+      setSendError(error instanceof ProviderError ? error.message : "Couldn't make that image. Try again.");
+    } finally {
+      setIsTyping(false);
+      setGenerating(false);
+    }
+  }
+
   /** Like / dislike on a reply. Updates instantly, then saves; reverts if saving fails. */
   async function handleFeedback(message: Message, value: MessageFeedback | null) {
     const previous = message.feedback;
@@ -368,21 +463,42 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   }
 
   const accent = `hsl(${character.hue}, 50%, 55%)`;
+  const typingText = generating ? "Creating your image..." : getTypingLabel(character.name);
+  const openImage = (url: string, name: string) => setViewer({ url, name });
 
   function shouldShowAvatar(index: number): boolean {
     return messages[index].role === "character" && (index === 0 || messages[index - 1].role !== "character");
   }
 
+  const avatar = (size: string) => (
+    <CharacterPortrait
+      id={character.id}
+      name={character.name}
+      hue={character.hue}
+      motif={character.motif}
+      imageUrl={character.avatarUrl}
+      size="sm"
+      className={`${size} !rounded-full`}
+    />
+  );
+
+  const menuItem =
+    "flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98] disabled:opacity-40";
+
   return (
-    <div className="atmosphere isolate flex h-dvh flex-col overflow-hidden">
+    <div
+      className="chat-root atmosphere isolate relative flex h-dvh flex-col overflow-hidden"
+      style={viewportHeight ? { height: `${viewportHeight}px` } : undefined}
+    >
       <ChatBackground characterId={character.id} />
-      {/* Compact character-first header */}
-      <header className="chrome-surface z-10 flex shrink-0 items-center gap-3 border-b border-[var(--glass-1-border)] px-3 py-2.5 sm:px-6">
+      <div className="chat-glow -z-[5]" aria-hidden="true" />
+
+      <header className="chrome-surface relative z-10 flex shrink-0 items-center gap-2.5 border-b border-[var(--glass-1-border)] px-2.5 py-2.5 sm:px-6">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95"
         >
           <BackIcon className="h-5 w-5" />
         </button>
@@ -392,55 +508,31 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
             className="pointer-events-none absolute -inset-1.5 rounded-full blur-md transition-opacity duration-medium"
             style={{ backgroundColor: accent, opacity: isTyping ? 0.5 : 0 }}
           />
-          <CharacterPortrait
-            id={character.id}
-            name={character.name}
-            hue={character.hue}
-            motif={character.motif}
-            imageUrl={character.avatarUrl}
-            size="sm"
-            className="relative !h-9 !w-9 !rounded-full"
-          />
+          {avatar("relative !h-10 !w-10")}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-caption font-semibold text-text-primary">{character.name}</p>
-          <p className="truncate text-[0.7rem] text-text-tertiary">
-            {isTyping ? getTypingLabel(character.name) : character.presence ?? character.tag}
+          <p className="truncate text-body font-semibold leading-tight text-text-primary">{character.name}</p>
+          <p className="flex items-center gap-1.5 truncate text-[0.75rem] text-text-tertiary">
+            {isTyping && <span className="breathing-dot h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: accent }} aria-hidden="true" />}
+            <span className="truncate">{isTyping ? typingText : character.presence ?? character.tag}</span>
           </p>
         </div>
-        {user && (
-          <button
-            type="button"
-            aria-label="New chat"
-            title="New chat"
-            disabled={isTyping || switching || loading}
-            onClick={() => void startNewChat()}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95 disabled:opacity-40"
-          >
-            <PlusIcon className="h-5 w-5" />
-          </button>
-        )}
         <div className="relative shrink-0">
           <button
             type="button"
-            aria-label="More"
+            aria-label="Chat actions"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary transition duration-fast ease-out hover:text-text-primary active:scale-95"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95"
           >
-            <MoreIcon className="h-4 w-4" />
+            <MoreIcon className="h-5 w-5" />
           </button>
           {menuOpen && (
             <>
-              <button
-                type="button"
-                aria-label="Close menu"
-                className="fixed inset-0 z-20 cursor-default"
-                onClick={() => setMenuOpen(false)}
-              />
+              <button type="button" aria-label="Close menu" className="fixed inset-0 z-20 cursor-default" onClick={() => setMenuOpen(false)} />
               <div
                 role="menu"
-                className="absolute right-0 top-full z-30 mt-2 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
+                className="absolute right-0 top-full z-30 mt-2 w-60 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
               >
                 {user && (
                   <>
@@ -452,7 +544,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                         setMenuOpen(false);
                         void startNewChat();
                       }}
-                      className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98] disabled:opacity-40"
+                      className={menuItem}
                     >
                       New chat
                     </button>
@@ -463,7 +555,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                         setMenuOpen(false);
                         setHistoryOpen(true);
                       }}
-                      className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                      className={menuItem}
                     >
                       Previous chats
                     </button>
@@ -476,7 +568,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                     setMenuOpen(false);
                     setBackgroundOpen(true);
                   }}
-                  className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                  className={menuItem}
                 >
                   Chat background
                 </button>
@@ -491,7 +583,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                       const result = await proactiveRepository.setCharacter(character.id, next);
                       if (!result.ok) setProactiveOn(!next);
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98]"
+                    className={`${menuItem} justify-between gap-2`}
                   >
                     <span>Reminders and check-ins</span>
                     <span className="text-caption font-semibold text-text-tertiary">{proactiveOn ? "On" : "Off"}</span>
@@ -505,7 +597,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                       setMenuOpen(false);
                       onReport(character, session.id);
                     }}
-                    className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-coral active:scale-[0.98]"
+                    className={`${menuItem} !text-coral`}
                   >
                     Report this avatar
                   </button>
@@ -518,7 +610,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                       setMenuOpen(false);
                       onPickReport();
                     }}
-                    className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-coral active:scale-[0.98]"
+                    className={`${menuItem} !text-coral`}
                   >
                     Report an avatar
                   </button>
@@ -529,27 +621,17 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         </div>
       </header>
 
-      {/* Conversation, editorial text, not message bubbles */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-5 sm:px-8">
+      {/* Conversation */}
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-8">
         <div className="mx-auto flex max-w-xl flex-col">
-          {!user && (
-            <p className="mt-8 text-center text-body text-text-secondary">
-              Sign in to talk with {character.name}.
-            </p>
-          )}
+          {!user && <p className="mt-8 text-center text-body text-text-secondary">Sign in to talk with {character.name}.</p>}
 
-          {user && loading && (
-            <p className="mt-8 text-center text-body text-text-secondary">Loading conversation...</p>
-          )}
+          {user && loading && <p className="mt-8 text-center text-body text-text-secondary">Loading conversation...</p>}
 
           {user && !loading && loadError && (
             <div className="mt-8 flex flex-col items-center gap-3 text-center">
               <p className="text-body text-text-secondary">{loadError}</p>
-              <button
-                type="button"
-                onClick={retryLoad}
-                className="text-caption font-medium text-accent"
-              >
+              <button type="button" onClick={retryLoad} className="text-caption font-medium text-accent">
                 Try again
               </button>
             </div>
@@ -561,109 +643,86 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
             messages.map((message, index) => {
               const isCharacter = message.role === "character";
               const previousSameRole = index > 0 && messages[index - 1].role === message.role;
+              const newDay = isNewDay(index > 0 ? messages[index - 1].createdAt : null, message.createdAt);
+              const time = formatTime(message.createdAt);
+              const hasText = message.content.trim().length > 0;
+              const attachmentList = message.attachments.map((attachment) => (
+                <AttachmentView key={attachment.path} attachment={attachment} onOpenImage={openImage} />
+              ));
 
               return (
-                <div
-                  key={message.id}
-                  className={`flex gap-2 ${previousSameRole ? "mt-1" : "mt-4"} ${
-                    isCharacter ? "items-start justify-start" : "items-end justify-end"
-                  }`}
-                >
-                  {isCharacter && (
-                    <div className="h-6 w-6 shrink-0">
-                      {shouldShowAvatar(index) && (
-                        <CharacterPortrait
-                          id={character.id}
-                          name={character.name}
-                          hue={character.hue}
-                          motif={character.motif}
-                          imageUrl={character.avatarUrl}
-                          size="sm"
-                          className="!h-6 !w-6 !rounded-full"
-                        />
-                      )}
+                <div key={message.id}>
+                  {newDay && (
+                    <div className="my-3 flex justify-center">
+                      <span className="rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] px-3 py-0.5 text-[0.7rem] font-medium text-text-tertiary">
+                        {dayLabel(message.createdAt)}
+                      </span>
                     </div>
                   )}
-                  {isCharacter ? (
-                    <div
-                      className={`flex min-w-0 max-w-[88%] flex-col ${
-                        hasBackground
-                          ? "rounded-2xl bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] py-2.5 pr-2 shadow-[0_2px_10px_var(--shadow-color-strong)] backdrop-blur-sm"
-                          : ""
-                      }`}
-                    >
-                      <div
-                        className="min-w-0 border-l-2 pl-3 text-body leading-relaxed text-text-primary"
-                        style={{ borderColor: accent }}
-                      >
-                        <MessageContent text={message.content} />
+                  <div
+                    className={`flex gap-2 ${previousSameRole && !newDay ? "mt-1.5" : "mt-4"} ${
+                      isCharacter ? "items-start justify-start" : "items-end justify-end"
+                    }`}
+                  >
+                    {isCharacter && <div className="h-8 w-8 shrink-0">{shouldShowAvatar(index) && avatar("!h-8 !w-8")}</div>}
+
+                    {isCharacter ? (
+                      <div className="flex min-w-0 max-w-[82%] flex-col items-start">
+                        <div className="chat-bubble-char flex min-w-0 max-w-full flex-col gap-2 px-3.5 py-2.5 text-body leading-relaxed text-text-primary">
+                          {attachmentList}
+                          {hasText && <MessageContent text={message.content} />}
+                        </div>
+                        <div className="mt-0.5 flex w-full items-center justify-between gap-2 pl-1">
+                          <MessageActions
+                            message={message}
+                            characterName={character.name}
+                            canSpeak={isSpeechSupported}
+                            isSpeaking={speakingId === message.id}
+                            canRetry={
+                              index === messages.length - 1 &&
+                              !isTyping &&
+                              message.attachments.length === 0 &&
+                              messages.slice(0, index).some((m) => m.role === "user")
+                            }
+                            onSpeak={() => toggleSpeak(message)}
+                            onFeedback={(value) => handleFeedback(message, value)}
+                            onRetry={handleRetry}
+                          />
+                          {time && <span className="shrink-0 pr-1 text-[0.68rem] text-text-tertiary">{time}</span>}
+                        </div>
                       </div>
-                      <MessageActions
-                        message={message}
-                        characterName={character.name}
-                        canSpeak={isSpeechSupported}
-                        isSpeaking={speakingId === message.id}
-                        canRetry={
-                          index === messages.length - 1 &&
-                          !isTyping &&
-                          messages.slice(0, index).some((m) => m.role === "user")
-                        }
-                        onSpeak={() => toggleSpeak(message)}
-                        onFeedback={(value) => handleFeedback(message, value)}
-                        onRetry={handleRetry}
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex max-w-[80%] flex-col items-end gap-1.5">
-                      {message.attachments.map((attachment) => (
-                        <AttachmentView key={attachment.path} attachment={attachment} />
-                      ))}
-                      {message.content && (
-                        <p className="whitespace-pre-wrap break-words rounded-2xl bg-[var(--bg-elevated)] px-3.5 py-2 text-body leading-relaxed text-text-primary">
-                          {message.content}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    ) : (
+                      <div className="flex min-w-0 max-w-[80%] flex-col items-end gap-1.5">
+                        {attachmentList}
+                        {hasText && (
+                          <p className="chat-bubble-user max-w-full whitespace-pre-wrap break-words px-3.5 py-2.5 text-body leading-relaxed">
+                            {message.content}
+                          </p>
+                        )}
+                        {time && <span className="pr-1 text-[0.68rem] text-text-tertiary">{time}</span>}
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
 
           {user && !loading && !loadError && !character.isSystem && (
-            <ScheduleCards
-              drafts={drafts}
-              characterName={character.name}
-              onChanged={() => session && void loadDrafts(session.id)}
-            />
+            <ScheduleCards drafts={drafts} characterName={character.name} onChanged={() => session && void loadDrafts(session.id)} />
           )}
 
           {isTyping && (
-            <div className="mt-4 flex items-end gap-2">
-              <div className="h-6 w-6 shrink-0">
-                <CharacterPortrait
-                  id={character.id}
-                  name={character.name}
-                  hue={character.hue}
-                  motif={character.motif}
-                  imageUrl={character.avatarUrl}
-                  size="sm"
-                  className="!h-6 !w-6 !rounded-full"
-                />
-              </div>
-              <p className="flex items-center gap-1.5 text-caption italic text-text-tertiary">
-                <span
-                  className="breathing-dot h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: accent }}
-                  aria-hidden="true"
-                />
-                {getTypingLabel(character.name)}
+            <div className="mt-4 flex items-end gap-2" role="status" aria-live="polite">
+              <div className="h-8 w-8 shrink-0">{avatar("!h-8 !w-8")}</div>
+              <p className="chat-bubble-char flex items-center gap-1.5 px-3.5 py-2.5 text-caption italic text-text-tertiary">
+                <span className="breathing-dot h-1.5 w-1.5 rounded-full" style={{ backgroundColor: accent }} aria-hidden="true" />
+                {typingText}
               </p>
             </div>
           )}
         </div>
       </div>
 
-      {/* Composer: floats above the bottom edge, never covers the last message */}
       <ChatComposer
         placeholder={`Message ${character.name}...`}
         draft={draft}
@@ -675,6 +734,11 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         disabled={!user || loading || switching || Boolean(loadError)}
         busy={isTyping}
         error={sendError}
+        imageAvailable={imageAvailable && Boolean(session)}
+        imageMode={imageMode}
+        onToggleImageMode={() => setImageMode((on) => !on)}
+        onGenerate={handleGenerate}
+        keyboardOpen={keyboardOpen}
       />
 
       {historyOpen && user && (
@@ -692,6 +756,8 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
       {backgroundOpen && (
         <ChatBackgroundSheet characterId={character.id} characterName={character.name} onClose={() => setBackgroundOpen(false)} />
       )}
+
+      {viewer && <ImageViewer url={viewer.url} name={viewer.name} onClose={() => setViewer(null)} />}
     </div>
   );
 }

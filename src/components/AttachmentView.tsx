@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAttachmentUrl } from "../conversation/conversation.engine";
 import type { Attachment } from "../conversation/conversation.model";
+import { isImageMime } from "../chat/chat.logic";
 import { FileIcon } from "./icons";
 
 function formatSize(bytes: number): string {
@@ -8,10 +9,17 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** One sent attachment: a picture thumbnail, or a file chip you can tap to open. */
-export function AttachmentView({ attachment }: { attachment: Attachment }) {
+interface AttachmentViewProps {
+  attachment: Attachment;
+  /** Tapping a picture opens it larger. Without this it falls back to opening the picture in a new tab. */
+  onOpenImage?: (url: string, name: string) => void;
+}
+
+/** One attachment: a picture you can tap to enlarge, or a file chip you can tap to open. */
+export function AttachmentView({ attachment, onOpenImage }: AttachmentViewProps) {
   const [url, setUrl] = useState<string | null>(attachment.previewUrl ?? null);
-  const isImage = attachment.mime.startsWith("image/");
+  const [broken, setBroken] = useState(false);
+  const isImage = isImageMime(attachment.mime);
 
   useEffect(() => {
     if (attachment.previewUrl) return;
@@ -27,12 +35,33 @@ export function AttachmentView({ attachment }: { attachment: Attachment }) {
   }, [attachment.path, attachment.previewUrl]);
 
   if (isImage) {
-    return url ? (
-      <a href={url} target="_blank" rel="noreferrer">
-        <img src={url} alt={attachment.name} className="max-h-60 max-w-full rounded-2xl object-cover" />
-      </a>
+    if (broken) {
+      return (
+        <div className="flex h-24 w-40 items-center justify-center rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3 text-center text-[0.75rem] text-text-tertiary">
+          This picture couldn't load
+        </div>
+      );
+    }
+    if (!url) {
+      return <div className="h-40 w-40 animate-pulse rounded-2xl bg-[var(--bg-elevated)]" aria-label="Loading picture" />;
+    }
+    const img = (
+      <img
+        src={url}
+        alt={attachment.name}
+        loading="lazy"
+        onError={() => setBroken(true)}
+        className="block max-h-64 w-auto max-w-full rounded-2xl object-cover"
+      />
+    );
+    return onOpenImage ? (
+      <button type="button" aria-label={`Open ${attachment.name}`} onClick={() => onOpenImage(url, attachment.name)} className="block max-w-full active:scale-[0.99]">
+        {img}
+      </button>
     ) : (
-      <div className="h-40 w-40 animate-pulse rounded-2xl bg-[var(--bg-elevated)]" aria-label="Loading picture" />
+      <a href={url} target="_blank" rel="noreferrer" className="block max-w-full">
+        {img}
+      </a>
     );
   }
 
@@ -45,7 +74,7 @@ export function AttachmentView({ attachment }: { attachment: Attachment }) {
       </span>
     </>
   );
-  const className = "flex max-w-[16rem] items-center gap-2.5 rounded-2xl bg-[var(--bg-elevated)] px-3 py-2.5";
+  const className = "flex max-w-[16rem] items-center gap-2.5 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3 py-2.5";
   return url ? (
     <a href={url} target="_blank" rel="noreferrer" className={className}>
       {chip}

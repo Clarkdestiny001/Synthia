@@ -123,7 +123,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl bg-[#0f1b2e] text-[#e8edf7] shadow-[0_6px_18px_rgba(15,27,46,0.18)] dark:bg-[#0a101c] dark:ring-1 dark:ring-white/10 dark:shadow-none">
+    <div className="chat-code overflow-hidden rounded-2xl">
       <div className="flex items-center justify-between px-4 pt-2.5 text-[0.75rem] font-semibold text-[#9aa6bd]">
         <span>{language || "code"}</span>
         <button
