@@ -20,6 +20,13 @@ interface EditAvatarSheetProps {
   character: CharacterPreview;
   onSaved: (updated: CharacterPreview) => void;
   onClose: () => void;
+  /**
+   * Used while a character is still being created: it receives the chosen picture and returns it as a preview,
+   * instead of saving to an existing character. When left out, the sheet saves to the character as before.
+   */
+  choose?: (choice: AvatarChoice) => Promise<CharacterPreview>;
+  title?: string;
+  confirmLabel?: string;
 }
 
 type Picked =
@@ -33,7 +40,7 @@ const FRAME = 256;
  * Uploaded pictures can be moved and zoomed before saving. Only the picture changes, never anything else
  * about the character.
  */
-export function EditAvatarSheet({ userId, character, onSaved, onClose }: EditAvatarSheetProps) {
+export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, title, confirmLabel }: EditAvatarSheetProps) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [showLibrary, setShowLibrary] = useState(false);
   const [crop, setCrop] = useState<CropState>({ zoom: 1, x: 0, y: 0 });
@@ -117,7 +124,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose }: EditAva
         if (blob.size > MAX_OUTPUT_BYTES) throw new Error("too_big");
         choice = { kind: "file", blob };
       }
-      const updated = await changeCharacterAvatar(userId, character, choice);
+      const updated = choose ? await choose(choice) : await changeCharacterAvatar(userId, character, choice);
       onSaved(updated);
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
@@ -144,7 +151,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose }: EditAva
         className="enter-rise relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_var(--shadow-color)]"
       >
         <div className="flex items-center gap-2">
-          <p className="flex-1 text-body font-semibold text-text-primary">Change {character.name}'s picture</p>
+          <p className="flex-1 text-body font-semibold text-text-primary">{title ?? `Change ${character.name}'s picture`}</p>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95 disabled:opacity-50">
             Cancel
           </button>
@@ -256,7 +263,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose }: EditAva
             Cancel
           </button>
           <button type="button" onClick={() => void save()} disabled={!picked || busy} className="flex-[1.4] rounded-full bg-accent-strong px-4 py-3 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-50">
-            {busy ? "Saving..." : "Save changes"}
+            {busy ? "Saving..." : (confirmLabel ?? "Save changes")}
           </button>
         </div>
       </div>

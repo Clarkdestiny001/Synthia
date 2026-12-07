@@ -282,7 +282,7 @@ function AppShell() {
             </button>
           </div>
         )}
-        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home" || route === "conversations" || route === "discover"} />
+        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home" || route === "conversations" || route === "discover" || (route === "create" && !!user)} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
