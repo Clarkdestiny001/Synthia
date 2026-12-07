@@ -1,0 +1,79 @@
+/*
+  Chat screen surfaces. Midnight navy and violet in dark mode, pale lilac in light mode.
+  Everything reads from the theme tokens, so both modes follow the app theme.
+*/
+
+.chat-root {
+  --chat-char-bg: var(--glass-1-bg-fallback);
+  --chat-char-border: var(--glass-1-border);
+  --chat-user-bg: var(--accent-strong);
+  --chat-glow: rgba(139, 108, 255, 0.22);
+}
+[data-theme="dark"] .chat-root {
+  --chat-char-bg: rgba(30, 33, 104, 0.72);
+  --chat-glow: rgba(124, 77, 255, 0.34);
+}
+
+/* Soft purple light from the top, over the app scene. */
+.chat-glow {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 14rem;
+  background: radial-gradient(70% 100% at 85% 0%, var(--chat-glow), transparent 72%);
+}
+
+.chat-bubble-char {
+  background: var(--chat-char-bg);
+  border: 1px solid var(--chat-char-border);
+  border-radius: 1.25rem 1.25rem 1.25rem 0.375rem;
+  box-shadow: 0 2px 10px var(--shadow-color);
+}
+
+.chat-bubble-user {
+  background: var(--chat-user-bg);
+  color: #ffffff;
+  border-radius: 1.25rem 1.25rem 0.375rem 1.25rem;
+  box-shadow: 0 2px 10px var(--shadow-color);
+}
+
+/* Compact round action buttons under a reply. */
+.chat-action {
+  display: flex;
+  height: 2.25rem;
+  width: 2.125rem;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-action > span {
+  display: flex;
+  height: 1.75rem;
+  width: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid var(--chat-char-border);
+  color: var(--text-tertiary);
+  transition: background-color 0.2s, color 0.2s, transform 0.2s;
+}
+.chat-action:active > span {
+  transform: scale(0.9);
+}
+.chat-action[aria-pressed="true"] > span {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Code blocks follow the theme instead of fixed slate colours. */
+.chat-code {
+  background: color-mix(in srgb, var(--bg-base) 60%, #000 40%);
+  color: #e8edf7;
+  border: 1px solid var(--chat-char-border);
+}
+[data-theme="light"] .chat-code,
+:root:not([data-theme="dark"]) .chat-code {
+  background: #1d1a45;
+}
