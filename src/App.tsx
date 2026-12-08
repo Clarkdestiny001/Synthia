@@ -235,6 +235,8 @@ function AppShell() {
     if (!authLoading && user && !isProfileComplete(user)) return <ProfileSetupScreen />;
 
     if (showProfile && !characterView) {
+      // While the saved sign-in is still being read, do not flash the sign-in screen (it uses the phone's appearance).
+      if (authLoading) return <CenteredMessage label="Loading..." />;
       if (!user) {
         return <SignInScreen onBack={closeProfilePage} />;
       }

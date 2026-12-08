@@ -136,6 +136,33 @@ export const conversationRepository = {
     return job;
   },
   
+  /**
+   * This person's most recently active conversation with this character, and whether they have said anything in it.
+   * Two small reads (no message history), used by New chat to decide between reusing a still-empty chat and starting one.
+   */
+  async getLatestSessionBrief(userId: string, characterId: string): Promise < { session: Session;started: boolean } | null > {
+    const { data, error } = await supabase
+    .from(SESSIONS_TABLE)
+    .select()
+    .eq("user_id", userId)
+    .eq("character_id", characterId)
+    .order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    const session = toSession(data as SessionRow);
+    const { data: spoken, error: spokenError } = await supabase
+    .from(MESSAGES_TABLE)
+    .select("id")
+    .eq("session_id", session.id)
+    .eq("role", "user")
+    .limit(1);
+    if (spokenError) throw spokenError;
+    return { session, started: ((spoken as unknown[] | null) ?? []).length > 0 };
+  },
+  
   /** A conversation by id, only if it belongs to this person and this character. Otherwise null. */
   async getOwnSession(sessionId: string, userId: string, characterId: string): Promise < Session | null > {
     const session = await conversationRepository.getSession(sessionId);

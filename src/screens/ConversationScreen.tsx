@@ -16,10 +16,13 @@ import { proactiveRepository, type Schedule } from "../proactive/proactive.repos
 import { conversationRepository } from "../conversation/conversation.repository";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
+import { UserAvatar } from "../components/UserAvatar";
+import { readUserProfile } from "../lib/userProfile";
 import { getTypingLabel } from "../conversation/mockConversation";
 import {
   openConversation,
   openConversationById,
+  previewGreeting,
   startNewConversation,
   sendMessage,
   regenerateReply,
@@ -96,6 +99,10 @@ export function ConversationScreen({
   onDraftUsed,
 }: ConversationScreenProps) {
   const { user } = useAuth();
+  // The person's own picture, shown beside their messages. Without one the chat looks exactly as before.
+  const myProfile = readUserProfile(user);
+  const myPictureUrl = myProfile.avatarUrl;
+  const myName = myProfile.name ?? user?.email ?? "";
   const cacheKey = user ? `${user.id}:${character.id}` : "";
   // The remembered chat is used unless a different exact conversation was asked for.
   const found = cacheKey ? chatCache.get(cacheKey) : undefined;
@@ -392,7 +399,55 @@ export function ConversationScreen({
     }
   }
 
-  const startNewChat = () => user && switchTo(() => startNewConversation(user.id, character));
+  /**
+   * New chat (the pencil). The fresh chat is on screen straight away: the old conversation leaves, the greeting
+   * appears and the message box stays locked for the moment it takes to create the session. If anything fails,
+   * the conversation you were in comes back exactly as it was, and nothing earlier is ever touched.
+   */
+  async function startNewChat() {
+    if (!user || isTyping || switching || switchLock.current) return;
+    setMenuOpen(false);
+    // Still only the greeting in this chat: it already is the fresh one, so there is nothing to start.
+    if (session && messages.length > 0 && !messages.some((m) => m.role === "user" || m.id.startsWith("pending-"))) {
+      setHistoryOpen(false);
+      return;
+    }
+    switchLock.current = true;
+    setSwitching(true);
+    setSendError(null);
+    const previous = { session, messages };
+    stopSpeaking();
+    setSpeakingId(null);
+    pending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+    setPending([]);
+    setDraft("");
+    setDrafts([]);
+    setLoadError(null);
+    setHistoryOpen(false);
+    setSession(null);
+    setMessages(previewGreeting(character));
+    didInitialScroll.current = false;
+    restoreTop.current = null;
+    try {
+      const started = await startNewConversation(user.id, character);
+      setSession(started.session);
+      setMessages(started.messages);
+      // The greeting is being saved right behind the screen. When it is saved, the saved copy takes its place.
+      started.saved
+        ?.then((rows) => {
+          if (activeSessionRef.current !== started.session.id) return;
+          setMessages((prev) => [...rows, ...prev.filter((m) => !m.id.startsWith("pending-seed-"))]);
+        })
+        .catch(() => undefined);
+    } catch {
+      setSession(previous.session);
+      setMessages(previous.messages);
+      setSendError("Couldn't start a new chat. Check your connection and try again. Your chat is still here.");
+    } finally {
+      switchLock.current = false;
+      setSwitching(false);
+    }
+  }
   const openChat = (id: string) => user && switchTo(() => openConversationById(user.id, character, id));
 
   function retryLoad() {
@@ -551,6 +606,7 @@ export function ConversationScreen({
 
   /** Like / dislike on a reply. Updates instantly, then saves; reverts if saving fails. */
   async function handleFeedback(message: Message, value: MessageFeedback | null) {
+    if (message.id.startsWith("pending-")) return; // the greeting of a new chat is not saved yet
     const previous = message.feedback;
     setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, feedback: value } : m)));
     try {
@@ -857,6 +913,11 @@ export function ConversationScreen({
                         {time && <span className="pr-1 text-[0.68rem] text-text-tertiary">{time}</span>}
                       </div>
                     )}
+                    {!isCharacter && myPictureUrl && (
+                      <div className="h-8 w-8 shrink-0">
+                        {!(previousSameRole && !newDay) && <UserAvatar url={myPictureUrl} name={myName} className="h-8 w-8" />}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -864,6 +925,12 @@ export function ConversationScreen({
 
           {user && !loading && !loadError && !character.isSystem && (
             <ScheduleCards drafts={drafts} characterName={character.name} onChanged={() => session && void loadDrafts(session.id)} />
+          )}
+
+          {switching && (
+            <p role="status" aria-live="polite" className="mt-4 text-center text-[0.75rem] text-text-tertiary">
+              Getting your chat ready...
+            </p>
           )}
 
           {isTyping && (

@@ -14,6 +14,8 @@ export interface UserProfile {
   gender?: Gender;
   /** Format YYYY-MM-DD. */
   dateOfBirth?: string;
+  /** Public address of the saved profile picture. Only the address is kept on the account, never the image. */
+  avatarUrl?: string;
 }
 
 type UserLike = { email?: string | null; user_metadata?: Record<string, unknown> } | null | undefined;
@@ -53,7 +55,8 @@ export function readUserProfile(user: UserLike): UserProfile {
   const name = cleanName(rawName);
   const gender = meta.gender === "male" || meta.gender === "female" ? meta.gender : undefined;
   const dateOfBirth = typeof meta.date_of_birth === "string" ? meta.date_of_birth : undefined;
-  return { name: name || undefined, gender, dateOfBirth };
+  const avatarUrl = typeof meta.avatar_url === "string" && meta.avatar_url.startsWith("https://") ? meta.avatar_url : undefined;
+  return { name: name || undefined, gender, dateOfBirth, avatarUrl };
 }
 
 /** First name for greetings. Falls back to the start of the email for older accounts. */

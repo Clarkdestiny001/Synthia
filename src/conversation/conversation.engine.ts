@@ -20,7 +20,7 @@ export interface OpenConversationResult {
 export function openConversation(
   userId: string,
   character: CharacterPreview
-): Promise < OpenConversationResult > {
+): Promise<OpenConversationResult> {
   // The same open asked for twice at once (a double tap, or React running an effect twice in development)
   // shares one run, so the session is not created twice and the greeting is not saved twice.
   const key = `${userId}:${character.id}`;
@@ -37,51 +37,106 @@ export function openConversation(
 }
 
 /** Opens that are in progress right now, by person and character. */
-const openingNow = new Map < string,
-  Promise < OpenConversationResult >> ();
+const openingNow = new Map<string, Promise<OpenConversationResult>>();
+
+/** The opening lines a character starts a conversation with. */
+function buildSeed(character: CharacterPreview): { role: "character" | "user"; content: string }[] {
+  return character.isSystem
+    ? [
+        {
+          role: "character" as const,
+          content:
+            "I'm Synthia. I keep every avatar on this platform in line. " +
+            "Got a problem, a complaint, or just need someone fair to talk to? Go ahead.",
+        },
+      ]
+    : getInitialMessages(character.id, character.name);
+}
+
+/** Greetings being saved right now, by conversation, so nobody saves them twice and a send waits for them. */
+const seeding = new Map<string, Promise<Message[]>>();
+
+/** Saves a conversation's opening lines, one after the other so they keep their order. Shared if already running. */
+function seedSession(session: Session, character: CharacterPreview): Promise<Message[]> {
+  const running = seeding.get(session.id);
+  if (running) return running;
+  const job = (async () => {
+    const saved: Message[] = [];
+    for (const seedMessage of buildSeed(character)) {
+      saved.push(await conversationRepository.addMessage(session.id, seedMessage.role, seedMessage.content));
+    }
+    return saved;
+  })().finally(() => {
+    seeding.delete(session.id);
+  });
+  seeding.set(session.id, job);
+  return job;
+}
+
+/** The greeting as it can be shown before it is saved. Its ids start with "pending-seed-" until the saved rows replace it. */
+export function previewGreeting(character: CharacterPreview, sessionId = ""): Message[] {
+  const now = Date.now();
+  return buildSeed(character).map((m, index) => ({
+    id: `pending-seed-${index}`,
+    sessionId,
+    role: m.role,
+    content: m.content,
+    createdAt: new Date(now + index).toISOString(),
+    attachments: [],
+    feedback: null,
+  }));
+}
 
 /** Loads a conversation's own messages, seeding the character's greeting once if it has none yet. */
-async function loadSession(session: Session, character: CharacterPreview): Promise < OpenConversationResult > {
-  let messages = await conversationRepository.listMessages(session.id);
-  
-    if (messages.length === 0) {
-    const seed = character.isSystem
-      ? [
-          {
-            role: "character" as const,
-            content:
-              "I'm Synthia. I keep every avatar on this platform in line. Got a problem, a complaint, or just need someone fair to talk to? Go ahead.",
-          },
-        ]
-      : getInitialMessages(character.id, character.name);
+async function loadSession(session: Session, character: CharacterPreview): Promise<OpenConversationResult> {
+  // A greeting that is still being saved (a chat that was just started) finishes first, so it is never saved twice.
+  const inFlight = seeding.get(session.id);
+  if (inFlight) await inFlight.catch(() => undefined);
 
-      getInitialMessages(character.id, character.name);
-    for (const seedMessage of seed) {
-      await conversationRepository.addMessage(session.id, seedMessage.role, seedMessage.content);
-    }
-    messages = await conversationRepository.listMessages(session.id);
-  }
-  
+  let messages = await conversationRepository.listMessages(session.id);
+  if (messages.length === 0) messages = await seedSession(session, character);
   return { session, messages };
 }
+
+export interface StartedConversation extends OpenConversationResult {
+  /**
+   * Set when the greeting in `messages` is only on screen so far and is still being saved. It resolves with the
+   * saved rows, which replace the on-screen copy. Null when everything shown is already saved.
+   */
+  saved: Promise<Message[]> | null;
+}
+
+/** New chats being started right now, by person and character. */
+const startingNow = new Map<string, Promise<StartedConversation>>();
 
 /**
  * New chat: a brand-new conversation with this character, with its own session id and an empty history
  * apart from the character's greeting. Earlier conversations are never touched. The character itself
  * (personality, rules) and the person's profile come from the database on every reply, so they carry over.
  * If the latest conversation is still just the greeting, that one is reused instead of piling up empty chats.
+ *
+ * The chat is usable as soon as its session exists. The greeting is on screen at once and is saved right
+ * behind it (`saved`), instead of the screen waiting for every save and re-read. Asking for the same new chat
+ * twice at once shares one run, so it cannot create two sessions or save the greeting twice.
  */
-export async function startNewConversation(
-  userId: string,
-  character: CharacterPreview
-): Promise < OpenConversationResult > {
-  const [latest] = await conversationRepository.listSessionSummaries(userId, character.id, 1);
-  if (latest && !latest.started) {
-    await conversationRepository.touchSession(latest.session.id).catch(() => undefined);
-    return loadSession(latest.session, character);
-  }
-  const session = await conversationRepository.createSession(userId, character.id);
-  return loadSession(session, character);
+export function startNewConversation(userId: string, character: CharacterPreview): Promise<StartedConversation> {
+  const key = `${userId}:${character.id}`;
+  const running = startingNow.get(key);
+  if (running) return running;
+  const job = (async (): Promise<StartedConversation> => {
+    const latest = await conversationRepository.getLatestSessionBrief(userId, character.id);
+    if (latest && !latest.started) {
+      conversationRepository.touchSession(latest.session.id).catch(() => undefined);
+      const reopened = await loadSession(latest.session, character);
+      return { ...reopened, saved: null };
+    }
+    const session = await conversationRepository.createSession(userId, character.id);
+    return { session, messages: previewGreeting(character, session.id), saved: seedSession(session, character) };
+  })().finally(() => {
+    startingNow.delete(key);
+  });
+  startingNow.set(key, job);
+  return job;
 }
 
 /** Reopens one earlier conversation. Refuses anything that is not this person's chat with this character. */
@@ -89,7 +144,7 @@ export async function openConversationById(
   userId: string,
   character: CharacterPreview,
   sessionId: string
-): Promise < OpenConversationResult > {
+): Promise<OpenConversationResult> {
   const session = await conversationRepository.getOwnSession(sessionId, userId, character.id);
   if (!session) throw new Error("conversation_not_found");
   await conversationRepository.touchSession(session.id).catch(() => undefined);
@@ -97,7 +152,7 @@ export async function openConversationById(
 }
 
 /** The person's conversations with this character, newest activity first. */
-export function listConversations(userId: string, character: CharacterPreview): Promise < SessionSummary[] > {
+export function listConversations(userId: string, character: CharacterPreview): Promise<SessionSummary[]> {
   return conversationRepository.listSessionSummaries(userId, character.id);
 }
 
@@ -106,12 +161,12 @@ export interface SendMessageParams {
   character: CharacterPreview;
   content: string;
   /** Files picked with the plus button. Uploaded here, then saved with the message. */
-  files ? : File[];
+  files?: File[];
   /** History as it stood *before* this message, used both for the mock
    *  turn count and as the provider's conversation history. */
   history: Message[];
   /** Omitted until a real integration exists, the mock layer is used instead. */
-  provider ? : LLMProvider;
+  provider?: LLMProvider;
 }
 
 export interface SendMessageResult {
@@ -138,8 +193,8 @@ async function generateReplyText(
   character: CharacterPreview,
   history: Message[],
   userMessage: Message,
-  provider ? : LLMProvider
-): Promise < string > {
+  provider?: LLMProvider
+): Promise<string> {
   if (provider) {
     const { text } = await provider.generateReply({
       sessionId: session.id,
@@ -148,7 +203,7 @@ async function generateReplyText(
     });
     return stripDashes(text);
   }
-  
+
   const turnIndex = history.filter((message) => message.role === "user").length;
   return stripDashes(generateMockReply(character.id, turnIndex));
 }
@@ -158,11 +213,15 @@ async function generateReplyText(
  * persist that reply. If the reply can't be produced, the user's message is
  * removed again, so failed attempts never pile up in the history.
  */
-export async function sendMessage(params: SendMessageParams): Promise < SendMessageResult > {
+export async function sendMessage(params: SendMessageParams): Promise<SendMessageResult> {
   const { session, character, content, history, provider, files = [] } = params;
-  
+
+  // The greeting of a just-started chat is saved first, so it always sits before this message.
+  const greeting = seeding.get(session.id);
+  if (greeting) await greeting.catch(() => undefined);
+
   const attachments = files.length > 0 ? await conversationRepository.uploadAttachments(session.userId, files) : [];
-  
+
   let userMessage: Message;
   try {
     userMessage = await conversationRepository.addMessage(session.id, "user", content, attachments);
@@ -170,7 +229,7 @@ export async function sendMessage(params: SendMessageParams): Promise < SendMess
     await conversationRepository.removeAttachments(attachments);
     throw error;
   }
-  
+
   let replyText: string;
   try {
     replyText = await generateReplyText(session, character, history, userMessage, provider);
@@ -179,11 +238,11 @@ export async function sendMessage(params: SendMessageParams): Promise < SendMess
     await conversationRepository.removeAttachments(attachments);
     throw error;
   }
-  
+
   const characterMessage = await conversationRepository.addMessage(session.id, "character", replyText);
   // This is now the conversation that opens next time.
   await conversationRepository.touchSession(session.id).catch(() => undefined);
-  
+
   return { userMessage, characterMessage };
 }
 
@@ -192,7 +251,7 @@ export interface RegenerateReplyParams {
   character: CharacterPreview;
   /** The whole conversation as shown; its last message must be a character reply. */
   messages: Message[];
-  provider ? : LLMProvider;
+  provider?: LLMProvider;
 }
 
 /**
@@ -200,14 +259,14 @@ export interface RegenerateReplyParams {
  * user message. The new reply is saved before the old one is deleted, so a
  * failure leaves the conversation exactly as it was.
  */
-export async function regenerateReply(params: RegenerateReplyParams): Promise < Message > {
+export async function regenerateReply(params: RegenerateReplyParams): Promise<Message> {
   const { session, character, messages, provider } = params;
-  
+
   const last = messages[messages.length - 1];
   if (!last || last.role !== "character") {
     throw new Error("Nothing to retry.");
   }
-  
+
   let userIndex = -1;
   for (let i = messages.length - 2; i >= 0; i -= 1) {
     if (messages[i].role === "user") {
@@ -218,20 +277,20 @@ export async function regenerateReply(params: RegenerateReplyParams): Promise < 
   if (userIndex === -1) {
     throw new Error("Nothing to retry.");
   }
-  
+
   const replyText = await generateReplyText(session, character, messages.slice(0, userIndex), messages[userIndex], provider);
-  
+
   const fresh = await conversationRepository.addMessage(session.id, "character", replyText);
   await conversationRepository.deleteMessage(last.id).catch(() => undefined);
   return fresh;
 }
 
 /** Saves (or clears, with null) a like/dislike on a character reply. */
-export function setMessageFeedback(messageId: string, feedback: MessageFeedback | null): Promise < void > {
+export function setMessageFeedback(messageId: string, feedback: MessageFeedback | null): Promise<void> {
   return conversationRepository.setFeedback(messageId, feedback);
 }
 
 /** A short-lived link for showing an attachment in the chat. */
-export function getAttachmentUrl(path: string): Promise < string | null > {
+export function getAttachmentUrl(path: string): Promise<string | null> {
   return conversationRepository.getAttachmentUrl(path);
 }

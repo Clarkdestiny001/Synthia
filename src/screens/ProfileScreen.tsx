@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { AppBackground } from "../components/BackgroundPicker";
+import { EditProfilePictureSheet } from "../components/EditProfilePictureSheet";
+import { UserAvatar } from "../components/UserAvatar";
 import { MyReportsPage } from "../components/MyReportsPage";
 import { ProactiveSettingsPage } from "../components/ProactiveSettingsPage";
 import { useAuth } from "../auth/AuthProvider";
 import { readUserProfile } from "../lib/userProfile";
 import { goBack, parseProfileView, pushScreen } from "../navigation/appHistory";
-import { BackIcon, BellIcon, ChatIcon, FileIcon, FlagIcon, LogOutIcon, RetryIcon, SendIcon, UserIcon } from "../components/icons";
+import { BackIcon, BellIcon, CameraIcon, ChatIcon, FileIcon, FlagIcon, LogOutIcon, RetryIcon, SendIcon, UserIcon } from "../components/icons";
 import { DatabaseIcon, DownloadIcon, InfoIcon, LockIcon, PaletteIcon, ShieldIcon, VolumeIcon } from "../components/settingsIcons";
 import { AccountDetailsPage, SecurityPage } from "./profile/AccountPages";
 import { AboutPage, LegalPage, UpdatesPage } from "./profile/AboutPages";
@@ -52,7 +54,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
   const { user, signOut } = useAuth();
   const [view, setView] = useState<View | null>(viewFromPath);
   const profile = readUserProfile(user);
-  const initial = (profile.name ?? user?.email ?? "?").charAt(0).toUpperCase();
+  const [pictureOpen, setPictureOpen] = useState(false);
 
   // The address is the truth: browser back, the phone's back action and the swipe all change it, and this follows.
   useEffect(() => {
@@ -87,7 +89,12 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
         {view === null && (
           <>
             <div className="flex flex-col items-center gap-1 text-center">
-              <div className="mb-1 flex h-20 w-20 items-center justify-center rounded-full bg-accent-strong text-[2rem] font-semibold text-white">{initial}</div>
+              <button type="button" onClick={() => setPictureOpen(true)} aria-label="Change profile picture" className="relative mb-1 rounded-full active:scale-95">
+                <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? "?"} className="h-20 w-20 text-[2rem]" />
+                <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--bg-elevated)] bg-[var(--bg-elevated)] text-accent shadow-sm">
+                  <CameraIcon className="h-4 w-4" />
+                </span>
+              </button>
               <p className="text-[1.25rem] font-semibold text-text-primary">{profile.name ?? "Your profile"}</p>
               <p className="max-w-full truncate text-[0.9rem] text-text-secondary">{user?.email ?? ""}</p>
             </div>
@@ -133,6 +140,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
           </>
         )}
 
+        {pictureOpen && view === null && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
         {view === "account" && <AccountDetailsPage />}
         {view === "security" && <SecurityPage />}
         {view === "notifications" && <ProactiveSettingsPage />}

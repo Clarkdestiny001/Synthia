@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import "./displayPrefs";
 import {
   THEME_STORAGE_KEY,
@@ -18,6 +18,11 @@ interface ThemeContextValue {
   setTheme: (theme: ResolvedTheme) => void;
   /** Flips to the opposite of what is on screen, and keeps that choice. */
   toggleTheme: () => void;
+  /**
+   * Makes the page follow the phone's own appearance until the returned function is called, without touching
+   * the saved choice. Used by the sign-in and sign-up screens (see useSystemAppearance).
+   */
+  holdSystemAppearance: () => () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
@@ -35,6 +40,12 @@ function systemPrefersDark(): boolean {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreference] = useState<ThemePreference>(() => readThemePreference());
   const [systemDark, setSystemDark] = useState<boolean>(systemPrefersDark);
+  // How many screens (sign-in, sign-up) currently ask for the phone's appearance. The saved choice is never changed.
+  const [systemHolds, setSystemHolds] = useState(0);
+  const holdSystemAppearance = useCallback(() => {
+    setSystemHolds((n) => n + 1);
+    return () => setSystemHolds((n) => Math.max(0, n - 1));
+  }, []);
 
   // Follow the phone while System default is chosen (and keep the value fresh for later).
   useEffect(() => {
@@ -50,9 +61,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => query.removeListener(onChange);
   }, []);
 
-  const theme = resolveTheme(preference, systemDark);
+  const theme = resolveTheme(systemHolds > 0 ? "system" : preference, systemDark);
 
-  useEffect(() => {
+  // A layout effect, so the page never paints one frame in the wrong theme when a sign-in screen opens.
+  useLayoutEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
@@ -71,8 +83,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setPreference,
       setTheme: (next) => setPreference(next),
       toggleTheme: () => setPreference(theme === "light" ? "dark" : "light"),
+      holdSystemAppearance,
     }),
-    [theme, preference]
+    [theme, preference, holdSystemAppearance]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -84,4 +97,15 @@ export function useTheme(): ThemeContextValue {
     throw new Error("useTheme must be used within a ThemeProvider");
   }
   return context;
+}
+
+/**
+ * Call this from a screen that must always look like the phone's own appearance (sign-in, sign-up).
+ * While it is on screen the page follows the phone, live. The person's saved Light, Dark or System choice is
+ * left alone and applies again as soon as they are inside the app.
+ */
+export function useSystemAppearance(): void {
+  const { holdSystemAppearance } = useTheme();
+  // Layout effect: the hold is in place before the first paint of the screen.
+  useLayoutEffect(() => holdSystemAppearance(), [holdSystemAppearance]);
 }

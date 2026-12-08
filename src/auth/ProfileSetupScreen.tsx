@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon, UserIcon } from "../components/icons";
 import { SynthiaMark } from "../components/SynthiaMark";
-import { ThemeToggle } from "../components/ThemeToggle";
+import { useSystemAppearance } from "../theme/ThemeProvider";
 import { cleanName, validateSignUpProfile, type Gender } from "../lib/userProfile";
 import { useAuth } from "./AuthProvider";
 
@@ -64,6 +64,8 @@ function GenderGlyph({ kind }: { kind: Gender }) {
  * verified (and to older accounts that never gave these details).
  */
 export function ProfileSetupScreen() {
+  // Part of creating an account, so it also looks like the phone.
+  useSystemAppearance();
   const { saveProfile, signOut } = useAuth();
   const [name, setName] = useState("");
   const [month, setMonth] = useState("");
@@ -127,7 +129,6 @@ export function ProfileSetupScreen() {
           <span className="h-1.5 w-8 rounded-full bg-[var(--accent-strong)]" />
           <span className="ml-1 text-[0.72rem] font-bold uppercase tracking-[0.08em] text-text-secondary ">Step 2 of 2</span>
         </div>
-        <ThemeToggle className="!h-10 !w-10 bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)]  " />
       </div>
 
       <div className="enter-rise relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 px-4 pb-8 pt-4">

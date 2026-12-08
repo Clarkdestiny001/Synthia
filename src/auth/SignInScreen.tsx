@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { SynthiaMark } from "../components/SynthiaMark";
-import { ThemeToggle } from "../components/ThemeToggle";
+import { useSystemAppearance } from "../theme/ThemeProvider";
 import { BackIcon, MailIcon } from "../components/icons";
 import { useAuth } from "./AuthProvider";
 
@@ -26,6 +26,8 @@ const lightButton =
   "flex w-full items-center justify-center gap-2.5 rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] px-5 py-3.5 text-[1rem] font-semibold text-text-primary shadow-[0_4px_14px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.98]    ";
 
 export function SignInScreen({ onBack }: SignInScreenProps) {
+  // Sign-in and sign-up always look like the phone, whatever Light or Dark the person chose inside the app.
+  useSystemAppearance();
   const { signInWithEmail, signInWithPassword, signUpWithPassword, resendConfirmation } = useAuth();
 
   const [view, setView] = useState<View>("landing");
@@ -114,7 +116,6 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       >
         <BackIcon className="h-5 w-5" />
       </button>
-      <ThemeToggle className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 !h-10 !w-10 bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)]  " />
 
       {/* Picture: Synthia herself. It fades into the page so the card sits on top of it. */}
       <img

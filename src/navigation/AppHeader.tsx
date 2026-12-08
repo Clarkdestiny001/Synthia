@@ -1,9 +1,14 @@
 import { SynthiaMark } from "../components/SynthiaMark";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { UserAvatar } from "../components/UserAvatar";
 import { UserIcon } from "../components/icons";
+import { useAuth } from "../auth/AuthProvider";
+import { readUserProfile } from "../lib/userProfile";
 
 /** `overlay` is the Home look: a soft tinted bar with no hard edge, so it melts into the scene. */
 export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: () => void; overlay?: boolean }) {
+  const { user } = useAuth();
+  const avatarUrl = readUserProfile(user).avatarUrl;
   return (
     <header
       className={`sticky top-0 z-10 px-4 sm:px-8 ${
@@ -25,7 +30,7 @@ export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: (
             onClick={onOpenProfile}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent"
           >
-            <UserIcon className="h-[18px] w-[18px]" />
+            {avatarUrl ? <UserAvatar url={avatarUrl} className="h-9 w-9" /> : <UserIcon className="h-[18px] w-[18px]" />}
           </button>
         </div>
       </div>

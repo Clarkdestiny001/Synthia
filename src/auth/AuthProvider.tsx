@@ -22,6 +22,8 @@ interface AuthContextValue {
   signUpWithPassword: (email: string, password: string) => Promise<{ error: string | null; needsConfirmation: boolean }>;
   /** Saves name, date of birth and gender on the account. */
   saveProfile: (details: ProfileDetails) => Promise<{ error: string | null }>;
+  /** Saves the address of the profile picture on the account, or removes it with null. */
+  savePicture: (url: string | null) => Promise<{ error: string | null }>;
   /** Sends the confirmation email again. */
   resendConfirmation: (email: string) => Promise<{ error: string | null }>;
   /** Set when the person opened an email link that was expired or already used. */
@@ -181,6 +183,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   }
 
+  async function savePicture(url: string | null): Promise<{ error: string | null }> {
+    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    // Only the picture's address goes on the account. Other details are left as they are.
+    const payload = { data: { avatar_url: url } };
+    let result = await supabase.auth.updateUser(payload);
+    if (result.error) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.data.session) result = await supabase.auth.updateUser(payload);
+    }
+    if (result.error) return { error: "Couldn't save your picture. Please try again." };
+    const updated = result.data.user;
+    if (updated) setSession((current) => (current ? { ...current, user: updated } : current));
+    return { error: null };
+  }
+
   async function signOut() {
     if (!isSupabaseConfigured) return;
     await supabase.auth.signOut();
@@ -194,6 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signInWithPassword,
     signUpWithPassword,
     saveProfile,
+    savePicture,
     resendConfirmation,
     linkError,
     clearLinkError: () => setLinkError(null),

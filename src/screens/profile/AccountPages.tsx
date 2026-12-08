@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../../auth/AuthProvider";
+import { EditProfilePictureSheet } from "../../components/EditProfilePictureSheet";
+import { UserAvatar } from "../../components/UserAvatar";
 import { supabase } from "../../lib/supabase";
 import { cleanName, readUserProfile } from "../../lib/userProfile";
 import { Field, InfoCard, PrimaryButton, Section } from "./ui";
@@ -19,6 +21,7 @@ export function AccountDetailsPage() {
   const [name, setName] = useState(profile.name ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pictureOpen, setPictureOpen] = useState(false);
 
   const cleaned = cleanName(name);
   const changed = cleaned !== (profile.name ?? "");
@@ -39,7 +42,18 @@ export function AccountDetailsPage() {
   }
 
   return (
+    <>
     <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="flex items-center gap-4 rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3">
+        <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? ""} className="h-16 w-16 text-[1.6rem]" />
+        <div className="min-w-0 flex-1">
+          <p className="text-body font-semibold text-text-primary">Profile picture</p>
+          <p className="text-[0.8rem] leading-snug text-text-tertiary">{profile.avatarUrl ? "Shown on your profile and in your chats." : "Add a photo so your chats feel like yours."}</p>
+        </div>
+        <button type="button" onClick={() => setPictureOpen(true)} className="rounded-full border border-[var(--glass-1-border)] px-3.5 py-2 text-caption font-semibold text-accent active:scale-95">
+          {profile.avatarUrl ? "Change" : "Add"}
+        </button>
+      </div>
       <Field id="acct-name" label="Name" value={name} onChange={setName} autoComplete="name" maxLength={40} hint="This is what your characters call you." />
       <Field id="acct-email" label="Email" value={user?.email ?? ""} readOnly hint="Your email is how you sign in." />
       <Field id="acct-dob" label="Date of birth" value={formatBirthDate(profile.dateOfBirth)} readOnly />
@@ -59,6 +73,8 @@ export function AccountDetailsPage() {
         {saving ? "Saving..." : "Save name"}
       </PrimaryButton>
     </form>
+    {pictureOpen && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
+    </>
   );
 }
 
