@@ -44,15 +44,17 @@ const openingNow = new Map < string,
 async function loadSession(session: Session, character: CharacterPreview): Promise < OpenConversationResult > {
   let messages = await conversationRepository.listMessages(session.id);
   
-  if (messages.length === 0) {
-    const seed = character.isSystem ?
-      [
-      {
-        role: "character"
-        as
-        const,
-        content: "I'm Synthia. I keep every avatar on this platform in line. Got a problem, a complaint, or just need someone fair to talk to? Go ahead.",
-      }, ] :
+    if (messages.length === 0) {
+    const seed = character.isSystem
+      ? [
+          {
+            role: "character" as const,
+            content:
+              "I'm Synthia. I keep every avatar on this platform in line. Got a problem, a complaint, or just need someone fair to talk to? Go ahead.",
+          },
+        ]
+      : getInitialMessages(character.id, character.name);
+
       getInitialMessages(character.id, character.name);
     for (const seedMessage of seed) {
       await conversationRepository.addMessage(session.id, seedMessage.role, seedMessage.content);
