@@ -1,0 +1,18 @@
+/* Text size and font style chosen in Profile, Appearance. Attributes are set by theme/displayPrefs.ts. */
+
+html[data-font-size="small"] {
+  font-size: 90%;
+}
+html[data-font-size="large"] {
+  font-size: 112%;
+}
+html[data-font-size="xlarge"] {
+  font-size: 125%;
+}
+
+:root[data-font-style="system"] {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-font-style="serif"] {
+  --font-sans: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+}

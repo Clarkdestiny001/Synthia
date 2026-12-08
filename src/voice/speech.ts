@@ -11,6 +11,94 @@
 export const isSpeechSupported: boolean =
   typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
+// ---- Saved voice choices ---------------------------------------------------
+// Voices belong to the phone or computer, so these are saved on this device.
+
+export type VoiceRate = "slow" | "normal" | "fast";
+
+export const VOICE_RATES: { value: VoiceRate; label: string; rate: number }[] = [
+  { value: "slow", label: "Slow", rate: 0.85 },
+  { value: "normal", label: "Normal", rate: 1 },
+  { value: "fast", label: "Fast", rate: 1.2 },
+];
+
+export const VOICE_RATE_KEY = "synthia-voice-rate";
+export const VOICE_URI_KEY = "synthia-voice-uri";
+
+function readSaved(key: string): string | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSaved(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // Not saving is fine; the choice still applies for this visit.
+  }
+}
+
+export function parseVoiceRate(raw: unknown): VoiceRate {
+  return VOICE_RATES.some((item) => item.value === raw) ? (raw as VoiceRate) : "normal";
+}
+
+export function getVoiceRate(): VoiceRate {
+  return parseVoiceRate(readSaved(VOICE_RATE_KEY));
+}
+
+export function setVoiceRate(rate: VoiceRate): void {
+  writeSaved(VOICE_RATE_KEY, rate);
+}
+
+/** The voice the person picked, or null for "device default". */
+export function getPreferredVoiceUri(): string | null {
+  return readSaved(VOICE_URI_KEY);
+}
+
+export function setPreferredVoiceUri(uri: string | null): void {
+  writeSaved(VOICE_URI_KEY, uri);
+}
+
+export interface VoiceChoice {
+  uri: string;
+  name: string;
+  lang: string;
+}
+
+/** The voices on this device worth offering: no novelty voices, English first, then by name. */
+export function listVoiceChoices(): VoiceChoice[] {
+  if (!isSpeechSupported) return [];
+  try {
+    return window.speechSynthesis
+      .getVoices()
+      .filter((voice) => !NOVELTY.test(voice.name))
+      .map((voice) => ({ uri: voice.voiceURI, name: voice.name, lang: voice.lang }))
+      .sort((a, b) => {
+        const ae = a.lang.toLowerCase().startsWith("en") ? 0 : 1;
+        const be = b.lang.toLowerCase().startsWith("en") ? 0 : 1;
+        return ae - be || a.name.localeCompare(b.name);
+      });
+  } catch {
+    return [];
+  }
+}
+
+/** Calls back when the device finishes loading its voices. Returns a function that stops listening. */
+export function onVoicesChanged(callback: () => void): () => void {
+  if (!isSpeechSupported) return () => {};
+  const synth = window.speechSynthesis;
+  try {
+    synth.addEventListener("voiceschanged", callback);
+    return () => synth.removeEventListener("voiceschanged", callback);
+  } catch {
+    return () => {};
+  }
+}
+
 /** Bumped on every new request so callbacks from cancelled speech are ignored. */
 let generation = 0;
 
@@ -49,6 +137,12 @@ const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jeste
 function pickVoice(): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   if (voices.length === 0) return null;
+
+  const chosen = getPreferredVoiceUri();
+  if (chosen) {
+    const saved = voices.find((voice) => voice.voiceURI === chosen);
+    if (saved) return saved;
+  }
 
   const english = voices.filter((voice) => voice.lang.toLowerCase().startsWith("en") && !NOVELTY.test(voice.name));
   const pool = english.length > 0 ? english : voices.filter((voice) => !NOVELTY.test(voice.name));
@@ -158,7 +252,7 @@ function read(cleaned: string, useVoice: boolean, onEnd?: () => void, onProblem?
       utterance.voice = voice;
       utterance.lang = voice.lang;
     }
-    utterance.rate = 1;
+    utterance.rate = VOICE_RATES.find((item) => item.value === getVoiceRate())?.rate ?? 1;
     utterance.pitch = 1;
     utterance.volume = 1;
 

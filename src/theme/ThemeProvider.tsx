@@ -1,44 +1,81 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-
-type Theme = "light" | "dark";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import "./displayPrefs";
+import {
+  THEME_STORAGE_KEY,
+  readThemePreference,
+  resolveTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from "./themePreference";
 
 interface ThemeContextValue {
-  theme: Theme;
+  /** What is on screen right now: always light or dark. */
+  theme: ResolvedTheme;
+  /** What the person chose: light, dark or system. */
+  preference: ThemePreference;
+  setPreference: (preference: ThemePreference) => void;
+  /** Kept for older callers: choosing a theme here is choosing it explicitly. */
+  setTheme: (theme: ResolvedTheme) => void;
+  /** Flips to the opposite of what is on screen, and keeps that choice. */
   toggleTheme: () => void;
-  setTheme: (theme: Theme) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
-const STORAGE_KEY = "synthia-theme";
+const DARK_QUERY = "(prefers-color-scheme: dark)";
 
-/** The saved choice wins. Otherwise follow the phone's light or dark setting. */
-function getInitialTheme(): Theme {
-  if (typeof window === "undefined") return "light";
+function systemPrefersDark(): boolean {
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "light" || saved === "dark") return saved;
+    return typeof window !== "undefined" && window.matchMedia(DARK_QUERY).matches;
   } catch {
-    // Storage can be blocked; fall through to the phone setting.
+    return false;
   }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [preference, setPreference] = useState<ThemePreference>(() => readThemePreference());
+  const [systemDark, setSystemDark] = useState<boolean>(systemPrefersDark);
+
+  // Follow the phone while System default is chosen (and keep the value fresh for later).
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(DARK_QUERY);
+    const onChange = () => setSystemDark(query.matches);
+    onChange();
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    }
+    query.addListener(onChange);
+    return () => query.removeListener(onChange);
+  }, []);
+
+  const theme = resolveTheme(preference, systemDark);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
-    } catch {
-      // Not saving is fine; the theme still works for this visit.
-    }
   }, [theme]);
 
-  const toggleTheme = () => setTheme((current) => (current === "light" ? "dark" : "light"));
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, preference);
+    } catch {
+      // Not saving is fine; the choice still works for this visit.
+    }
+  }, [preference]);
 
-  return <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>{children}</ThemeContext.Provider>;
+  const value = useMemo<ThemeContextValue>(
+    () => ({
+      theme,
+      preference,
+      setPreference,
+      setTheme: (next) => setPreference(next),
+      toggleTheme: () => setPreference(theme === "light" ? "dark" : "light"),
+    }),
+    [theme, preference]
+  );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): ThemeContextValue {

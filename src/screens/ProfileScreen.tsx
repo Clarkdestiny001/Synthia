@@ -1,23 +1,19 @@
-import { useState, type ComponentType, type FormEvent, type ReactNode } from "react";
-import { AppBackground, AppBackgroundSetting } from "../components/BackgroundPicker";
+import { useEffect, useState } from "react";
+import { AppBackground } from "../components/BackgroundPicker";
 import { MyReportsPage } from "../components/MyReportsPage";
 import { ProactiveSettingsPage } from "../components/ProactiveSettingsPage";
 import { useAuth } from "../auth/AuthProvider";
-import { supabase } from "../lib/supabase";
 import { readUserProfile } from "../lib/userProfile";
-import { useTheme } from "../theme/ThemeProvider";
-import {
-  BackIcon,
-  BellIcon,
-  ChatIcon,
-  ChevronRightIcon,
-  FlagIcon,
-  LogOutIcon,
-  MailIcon,
-  MoonIcon,
-  SendIcon,
-  SunIcon,
-} from "../components/icons";
+import { goBack, parseProfileView, pushScreen } from "../navigation/appHistory";
+import { BackIcon, BellIcon, ChatIcon, FileIcon, FlagIcon, LogOutIcon, RetryIcon, SendIcon, UserIcon } from "../components/icons";
+import { DatabaseIcon, DownloadIcon, InfoIcon, LockIcon, PaletteIcon, ShieldIcon, VolumeIcon } from "../components/settingsIcons";
+import { AccountDetailsPage, SecurityPage } from "./profile/AccountPages";
+import { AboutPage, LegalPage, UpdatesPage } from "./profile/AboutPages";
+import { AppearancePage } from "./profile/AppearancePage";
+import { FeedbackPage } from "./profile/FeedbackPage";
+import { DataPrivacyPage, ImportMemoryPage, MemoryPage } from "./profile/MemoryPages";
+import { Row, Section } from "./profile/ui";
+import { VoicePage } from "./profile/VoicePage";
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -27,245 +23,129 @@ interface ProfileScreenProps {
   onReportAvatar: () => void;
 }
 
-type View = "main" | "appearance" | "feedback" | "notifications" | "chat" | "reports";
-
-type IconComponent = ComponentType<{ className?: string }>;
-
-const PAGE_TITLES: Record<View, string> = {
-  main: "Profile",
-  appearance: "Appearance",
-  feedback: "Send feedback",
+/** Each page has its own address, /profile/<slug>, so the browser's back button steps out of it. */
+const PAGE_TITLES = {
+  account: "Account details",
+  security: "Security & logins",
   notifications: "Notifications",
-  chat: "Chat settings",
+  appearance: "Appearance",
+  voice: "Voice",
+  memory: "Memory",
+  "import-memory": "Import memory",
+  privacy: "Data & privacy",
   reports: "My reports",
-};
+  feedback: "Send feedback",
+  about: "About Synthia",
+  updates: "Check for updates",
+  legal: "Legal & safety",
+} as const;
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <p className="px-2 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{title}</p>
-      <div className="overflow-hidden rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)]">
-        {children}
-      </div>
-    </section>
-  );
-}
+type View = keyof typeof PAGE_TITLES;
 
-function Row({
-  icon: Icon,
-  label,
-  value,
-  note,
-  onClick,
-}: {
-  icon: IconComponent;
-  label: string;
-  value?: string;
-  note?: string;
-  onClick?: () => void;
-}) {
-  const content = (
-    <>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent">
-        <Icon className="h-[1.1rem] w-[1.1rem]" />
-      </span>
-      <span className="min-w-0 flex-1 text-left">
-        <span className="block text-body font-medium text-text-primary">{label}</span>
-        {value && <span className="block truncate text-[0.8rem] text-text-tertiary">{value}</span>}
-      </span>
-      {note && <span className="shrink-0 text-[0.75rem] text-text-tertiary">{note}</span>}
-      {onClick && <ChevronRightIcon className="h-4 w-4 shrink-0 text-text-tertiary" />}
-    </>
-  );
-  const base = "flex w-full items-center gap-3 border-b border-[var(--glass-1-border)] px-3.5 py-3 last:border-b-0";
-  return onClick ? (
-    <button type="button" onClick={onClick} className={`${base} transition duration-fast ease-out active:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]`}>
-      {content}
-    </button>
-  ) : (
-    <div className={base}>{content}</div>
-  );
-}
-
-function ThemePage() {
-  const { theme, setTheme } = useTheme();
-  const options = [
-    { value: "light" as const, label: "Light", Icon: SunIcon },
-    { value: "dark" as const, label: "Dark", Icon: MoonIcon },
-  ];
-  return (
-    <Section title="Theme">
-      <div className="grid grid-cols-2 gap-2 p-3" role="radiogroup" aria-label="Theme">
-        {options.map(({ value, label, Icon }) => {
-          const selected = theme === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => setTheme(value)}
-              className={`flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-body font-medium transition duration-fast ease-out active:scale-[0.98] ${
-                selected
-                  ? "border-accent bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-text-primary"
-                  : "border-[var(--glass-1-border)] text-text-secondary"
-              }`}
-            >
-              <Icon className="h-6 w-6" />
-              {label}
-            </button>
-          );
-        })}
-      </div>
-    </Section>
-  );
-}
-
-function FeedbackPage({ onSent }: { onSent: () => void }) {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const message = text.trim();
-    if (!message) return;
-    setSending(true);
-    setError(null);
-    const { error: insertError } = await supabase.from("feedback").insert({ message });
-    setSending(false);
-    if (insertError) {
-      setError("Couldn't send that. Please try again.");
-      return;
-    }
-    setDone(true);
-    setText("");
-  }
-
-  if (done) {
-    return (
-      <div className="flex flex-col items-center gap-3 rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-6 text-center">
-        <p className="text-body font-semibold text-text-primary">Thank you!</p>
-        <p className="text-caption text-text-secondary">We read every message.</p>
-        <button type="button" onClick={onSent} className="mt-1 rounded-full bg-accent-strong px-5 py-2.5 text-body font-semibold text-white active:scale-95">
-          Done
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <label htmlFor="fb-text" className="px-2 text-[0.75rem] font-semibold text-text-tertiary">
-        What would make Synthia better?
-      </label>
-      <textarea
-        id="fb-text"
-        rows={6}
-        maxLength={2000}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        placeholder="Ideas, things you love, things that annoy you..."
-        className="w-full resize-none rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-4 text-[1rem] text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent/40"
-      />
-      {error && <p className="px-1 text-caption text-coral">{error}</p>}
-      <button
-        type="submit"
-        disabled={sending || !text.trim()}
-        className="flex items-center justify-center gap-2 rounded-full bg-accent-strong px-5 py-3.5 text-body font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
-      >
-        <SendIcon className="h-4 w-4" />
-        {sending ? "Sending..." : "Send feedback"}
-      </button>
-    </form>
-  );
-}
-
-function SoonPage({ what }: { what: string }) {
-  return (
-    <div className="rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-6 text-center">
-      <p className="text-body font-semibold text-text-primary">{what} are coming soon</p>
-      <p className="mt-1 text-caption text-text-secondary">This page is set up and waiting for its options.</p>
-    </div>
-  );
+function viewFromPath(): View | null {
+  if (typeof window === "undefined") return null;
+  const slug = parseProfileView(window.location.pathname);
+  return slug && slug in PAGE_TITLES ? (slug as View) : null;
 }
 
 export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: ProfileScreenProps) {
   const { user, signOut } = useAuth();
-  const { theme } = useTheme();
-  const [view, setView] = useState<View>("main");
+  const [view, setView] = useState<View | null>(viewFromPath);
   const profile = readUserProfile(user);
   const initial = (profile.name ?? user?.email ?? "?").charAt(0).toUpperCase();
+
+  // The address is the truth: browser back, the phone's back action and the swipe all change it, and this follows.
+  useEffect(() => {
+    const onPop = () => setView(viewFromPath());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  function open(next: View) {
+    pushScreen(`/profile/${next}`, {}, window.history, window.location.pathname);
+    setView(next);
+  }
+
+  function back() {
+    if (view === null) return onBack();
+    if (goBack("/profile") === "fallback") setView(null);
+  }
 
   return (
     <div className="atmosphere isolate min-h-screen">
       <AppBackground />
       <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2.5">
         <div className="mx-auto flex max-w-xl items-center gap-2">
-          <button
-            type="button"
-            onClick={view === "main" ? onBack : () => setView("main")}
-            aria-label="Back"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-text-primary active:scale-90"
-          >
+          <button type="button" onClick={back} aria-label="Back" className="flex h-10 w-10 items-center justify-center rounded-full text-text-primary active:scale-90">
             <BackIcon className="h-5 w-5" />
           </button>
-          <h1 className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">{PAGE_TITLES[view]}</h1>
+          <h1 className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">{view ? PAGE_TITLES[view] : "Profile"}</h1>
         </div>
       </header>
 
       <main className="enter-rise mx-auto flex max-w-xl flex-col gap-6 px-4 pb-16 pt-6">
-        {view === "main" && (
+        {view === null && (
           <>
-            <div className="flex flex-col items-center gap-2 text-center">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-accent-strong text-[2rem] font-semibold text-white">
-                {initial}
-              </div>
+            <div className="flex flex-col items-center gap-1 text-center">
+              <div className="mb-1 flex h-20 w-20 items-center justify-center rounded-full bg-accent-strong text-[2rem] font-semibold text-white">{initial}</div>
               <p className="text-[1.25rem] font-semibold text-text-primary">{profile.name ?? "Your profile"}</p>
+              <p className="max-w-full truncate text-[0.9rem] text-text-secondary">{user?.email ?? ""}</p>
             </div>
 
-            <Section title="Profile">
-              <Row icon={MailIcon} label="Email" value={user?.email ?? ""} />
+            <Section title="Account">
+              <Row icon={UserIcon} label="Account details" onClick={() => open("account")} />
+              <Row icon={LockIcon} label="Security & logins" onClick={() => open("security")} />
             </Section>
 
-            <Section title="General">
-              <Row icon={BellIcon} label="Notifications" onClick={() => setView("notifications")} />
-              <Row icon={theme === "dark" ? MoonIcon : SunIcon} label="Appearance" onClick={() => setView("appearance")} />
-              <Row icon={ChatIcon} label="Chat settings" onClick={() => setView("chat")} />
+            <Section title="Preferences">
+              <Row icon={BellIcon} label="Notifications" onClick={() => open("notifications")} />
+              <Row icon={PaletteIcon} label="Appearance" onClick={() => open("appearance")} />
+              <Row icon={VolumeIcon} label="Voice" onClick={() => open("voice")} />
+            </Section>
+
+            <Section title="Memory & privacy">
+              <Row icon={DatabaseIcon} label="Memory" soon onClick={() => open("memory")} />
+              <Row icon={DownloadIcon} label="Import memory" soon onClick={() => open("import-memory")} />
+              <Row icon={ShieldIcon} label="Data & privacy" onClick={() => open("privacy")} />
             </Section>
 
             <Section title="Support">
               <Row icon={FlagIcon} label="Report an avatar" onClick={onReportAvatar} />
-              <Row icon={FlagIcon} label="My reports" onClick={() => setView("reports")} />
+              <Row icon={FileIcon} label="My reports" onClick={() => open("reports")} />
               <Row icon={ChatIcon} label="Report a problem" onClick={onReportProblem} />
-              <Row icon={SendIcon} label="Send feedback" onClick={() => setView("feedback")} />
+              <Row icon={SendIcon} label="Send feedback" onClick={() => open("feedback")} />
+            </Section>
+
+            <Section title="About & legal">
+              <Row icon={InfoIcon} label="About Synthia" onClick={() => open("about")} />
+              <Row icon={RetryIcon} label="Check for updates" onClick={() => open("updates")} />
+              <Row icon={ShieldIcon} label="Legal & safety" onClick={() => open("legal")} />
             </Section>
 
             <button
               type="button"
               onClick={() => void signOut().then(onBack)}
-              className="flex items-center justify-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-5 py-3.5 text-body font-semibold text-coral active:scale-[0.98]"
+              className="mt-2 flex min-h-[3.25rem] items-center justify-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-5 py-3.5 text-body font-semibold text-coral active:scale-[0.98]"
             >
               <LogOutIcon className="h-[1.1rem] w-[1.1rem]" />
               Sign out
             </button>
           </>
         )}
-        {view === "appearance" && (
-          <>
-            <ThemePage />
-            <Section title="Background">
-              <div className="p-3">
-                <AppBackgroundSetting />
-              </div>
-            </Section>
-          </>
-        )}
-        {view === "reports" && <MyReportsPage />}
-        {view === "feedback" && <FeedbackPage onSent={() => setView("main")} />}
+
+        {view === "account" && <AccountDetailsPage />}
+        {view === "security" && <SecurityPage />}
         {view === "notifications" && <ProactiveSettingsPage />}
-        {view === "chat" && <SoonPage what="Chat settings" />}
+        {view === "appearance" && <AppearancePage />}
+        {view === "voice" && <VoicePage />}
+        {view === "memory" && <MemoryPage />}
+        {view === "import-memory" && <ImportMemoryPage />}
+        {view === "privacy" && <DataPrivacyPage />}
+        {view === "reports" && <MyReportsPage />}
+        {view === "feedback" && <FeedbackPage onSent={back} />}
+        {view === "about" && <AboutPage />}
+        {view === "updates" && <UpdatesPage />}
+        {view === "legal" && <LegalPage onReportAvatar={onReportAvatar} onReportProblem={onReportProblem} />}
       </main>
     </div>
   );
