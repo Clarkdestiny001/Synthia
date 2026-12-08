@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAttachmentUrl } from "../conversation/conversation.engine";
 import type { Attachment } from "../conversation/conversation.model";
-import { isImageMime } from "../chat/chat.logic";
+import { isGeneratedAttachment, isImageMime } from "../chat/chat.logic";
 import { FileIcon } from "./icons";
 
 function formatSize(bytes: number): string {
@@ -45,14 +45,23 @@ export function AttachmentView({ attachment, onOpenImage }: AttachmentViewProps)
     if (!url) {
       return <div className="h-40 w-40 animate-pulse rounded-2xl bg-[var(--bg-elevated)]" aria-label="Loading picture" />;
     }
+    // A picture the character made is labelled, so it is never mistaken for a photo someone sent.
+    const generated = isGeneratedAttachment(attachment);
     const img = (
-      <img
-        src={url}
-        alt={attachment.name}
-        loading="lazy"
-        onError={() => setBroken(true)}
-        className="block max-h-64 w-auto max-w-full rounded-2xl object-cover"
-      />
+      <span className="relative block">
+        <img
+          src={url}
+          alt={generated ? "Generated image" : attachment.name}
+          loading="lazy"
+          onError={() => setBroken(true)}
+          className="block max-h-64 w-auto max-w-full rounded-2xl object-cover"
+        />
+        {generated && (
+          <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[0.65rem] font-semibold text-white">
+            AI generated
+          </span>
+        )}
+      </span>
     );
     return onOpenImage ? (
       <button type="button" aria-label={`Open ${attachment.name}`} onClick={() => onOpenImage(url, attachment.name)} className="block max-w-full active:scale-[0.99]">

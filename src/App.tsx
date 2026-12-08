@@ -20,23 +20,18 @@ import { AppBackground } from "./components/BackgroundPicker";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
+import { canGoBack, currentState, goBack, initHistory, parsePath, pushScreen } from "./navigation/appHistory";
 
 interface CharacterView {
   characterId: string;
   chat: boolean;
 }
 
-/** Matches "/characters/:id" and "/characters/:id/chat". No router
- *  dependency, this app only has these two dynamic routes, so the
- *  browser's own History API is enough. */
+/** The character screen an address stands for, or null for any other address. No router
+ *  dependency: the browser's own History API is enough, see navigation/appHistory.ts. */
 function parseCharacterPath(pathname: string): CharacterView | null {
-  const chatMatch = pathname.match(/^\/characters\/([^/]+)\/chat\/?$/);
-  if (chatMatch) return { characterId: decodeURIComponent(chatMatch[1]), chat: true };
-
-  const profileMatch = pathname.match(/^\/characters\/([^/]+)\/?$/);
-  if (profileMatch) return { characterId: decodeURIComponent(profileMatch[1]), chat: false };
-
-  return null;
+  const parsed = parsePath(pathname);
+  return parsed.kind === "character" ? { characterId: parsed.characterId, chat: parsed.chat } : null;
 }
 
 function CenteredMessage({ label }: { label: string }) {
@@ -54,7 +49,9 @@ function AppShell() {
   const { user, loading: authLoading, linkError, clearLinkError } = useAuth();
 
   const [route, setRoute] = useState<RouteKey>("home");
-  const [showProfile, setShowProfile] = useState(false);
+  const [showProfile, setShowProfile] = useState(() =>
+    typeof window !== "undefined" ? parsePath(window.location.pathname).kind === "profile-page" : false
+  );
   const [characterView, setCharacterView] = useState<CharacterView | null>(() =>
     typeof window !== "undefined" ? parseCharacterPath(window.location.pathname) : null
   );
@@ -143,9 +140,14 @@ function AppShell() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [loadCharacters, authLoading]);
 
+  // The address bar and the screen always agree: whichever way the person goes back (the back icon, the
+  // phone's back action, the swipe from the left edge), this reads the address and shows that screen.
   useEffect(() => {
+    initHistory();
     function handlePopState() {
-      setCharacterView(parseCharacterPath(window.location.pathname));
+      const path = window.location.pathname;
+      setCharacterView(parseCharacterPath(path));
+      setShowProfile(parsePath(path).kind === "profile-page");
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -183,26 +185,44 @@ function AppShell() {
     };
   }, [characterView, userId]);
 
-  function openCharacterProfile(characterId: string) {
-    window.history.pushState({}, "", `/characters/${characterId}`);
+  // Forward moves push one entry. Back icons go back one entry (see appHistory.ts), they never push.
+  function openCharacterProfile(characterId: string, fromChat = false) {
+    pushScreen(`/characters/${characterId}`, fromChat ? { fromChat: true } : {}, window.history, window.location.pathname);
     setCharacterView({ characterId, chat: false });
   }
 
   function openConversation(characterId: string, draft = "", sessionId?: string) {
     setChatDraft(draft);
     setChatSessionId(sessionId);
-    window.history.pushState({}, "", `/characters/${characterId}/chat`);
+    pushScreen(`/characters/${characterId}/chat`, {}, window.history, window.location.pathname);
     setCharacterView({ characterId, chat: true });
   }
 
-  function backToProfile(characterId: string) {
-    window.history.pushState({}, "", `/characters/${characterId}`);
-    setCharacterView({ characterId, chat: false });
+  /** "Start talking" on a profile that was opened from this character's chat just goes back to that chat. */
+  function startTalking(characterId: string) {
+    if (currentState()?.fromChat && canGoBack()) {
+      goBack(`/characters/${characterId}/chat`);
+      return;
+    }
+    openConversation(characterId);
+  }
+
+  /** Back out of a chat: to wherever the person came from, or to the profile when opened from a link. */
+  function closeChat(characterId: string) {
+    if (goBack(`/characters/${characterId}`) === "fallback") setCharacterView({ characterId, chat: false });
   }
 
   function closeCharacterView() {
-    window.history.pushState({}, "", "/");
-    setCharacterView(null);
+    if (goBack("/") === "fallback") setCharacterView(null);
+  }
+
+  function openProfilePage() {
+    pushScreen("/profile", {}, window.history, window.location.pathname);
+    setShowProfile(true);
+  }
+
+  function closeProfilePage() {
+    if (goBack("/") === "fallback") setShowProfile(false);
   }
 
   function handleCharacterCreated(characterId: string) {
@@ -216,15 +236,12 @@ function AppShell() {
 
     if (showProfile && !characterView) {
       if (!user) {
-        return <SignInScreen onBack={() => setShowProfile(false)} />;
+        return <SignInScreen onBack={closeProfilePage} />;
       }
       return (
         <ProfileScreen
-          onBack={() => setShowProfile(false)}
-          onReportProblem={() => {
-            setShowProfile(false);
-            openConversation(SYNTHIA_ID, "I want to report a problem: ");
-          }}
+          onBack={closeProfilePage}
+          onReportProblem={() => openConversation(SYNTHIA_ID, "I want to report a problem: ")}
           onReportAvatar={() => setReportFlow({})}
         />
       );
@@ -237,14 +254,17 @@ function AppShell() {
 
       if (characterView.chat) {
         if (authLoading) return <CenteredMessage label="Loading..." />;
-        if (!user) return <SignInScreen onBack={() => backToProfile(activeCharacter.id)} />;
+        if (!user) return <SignInScreen onBack={() => closeChat(activeCharacter.id)} />;
         return (
           <ConversationScreen
             key={activeCharacter.id}
             character={activeCharacter}
             initialDraft={chatDraft}
             initialSessionId={chatSessionId}
-            onBack={() => backToProfile(activeCharacter.id)}
+            onSessionChange={setChatSessionId}
+            onDraftUsed={() => setChatDraft("")}
+            onOpenProfile={() => openCharacterProfile(activeCharacter.id, true)}
+            onBack={() => closeChat(activeCharacter.id)}
             onReport={(reported, sessionId) => setReportFlow({ sessionId, characterName: reported.name })}
             onPickReport={() => setReportFlow({})}
           />
@@ -258,13 +278,13 @@ function AppShell() {
             character={activeCharacter}
             userId={user?.id}
             onBack={closeCharacterView}
-            onStartTalking={(characterId) => openConversation(characterId)}
+            onStartTalking={startTalking}
             onAvatarChanged={(updated) => {
               // Show the new picture here right away, then refresh the lists behind it (Home, Discover).
               setActiveCharacter(updated);
               loadCharacters();
             }}
-            onReportProblem={() => (user ? setReportFlow({}) : setShowProfile(true))}
+            onReportProblem={() => (user ? setReportFlow({}) : openProfilePage())}
           />
           <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => setReportFlow({})} />
         </div>
@@ -282,7 +302,7 @@ function AppShell() {
             </button>
           </div>
         )}
-        <AppHeader onOpenProfile={() => setShowProfile(true)} overlay={route === "home" || route === "conversations" || route === "discover" || (route === "create" && !!user)} />
+        <AppHeader onOpenProfile={openProfilePage}overlay={route === "home" || route === "conversations" || route === "discover" || (route === "create" && !!user)} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
@@ -326,7 +346,7 @@ function AppShell() {
               known={[...ownCharacters, ...characters]}
               onNavigate={setRoute}
               onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
-              onSignIn={() => setShowProfile(true)}
+              onSignIn={openProfilePage}
             />
           )}
           {route === "create" &&
@@ -339,7 +359,7 @@ function AppShell() {
             ))}
         </main>
         {!(route === "create" && !user) && (
-          <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => (user ? setReportFlow({}) : setShowProfile(true))} />
+          <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => (user ? setReportFlow({}) : openProfilePage())} />
         )}
         <BottomNav active={route} onNavigate={setRoute} />
       </div>

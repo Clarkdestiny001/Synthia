@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "../styles/chat.css";
+import { useDismiss } from "../lib/useDismiss";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
@@ -24,22 +25,40 @@ import {
   regenerateReply,
   setMessageFeedback,
 } from "../conversation/conversation.engine";
-import { sendGeneratedImage } from "../conversation/imageMessage";
+import { sendGeneratedImage, sendImageClarification } from "../conversation/imageMessage";
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { ProviderError, geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
 import { generateImageFile, isImageGenerationConfigured } from "../providers/imageProvider";
 import { isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
-import { cleanImagePrompt, dayLabel, formatTime, imageRequestText, isNewDay } from "../chat/chat.logic";
+import { IMAGE_CLARIFY_QUESTION, dayLabel, detectImageIntent, formatTime, isNewDay } from "../chat/chat.logic";
 import { useVisualViewport } from "../chat/useVisualViewport";
+
+/** A small pencil on a page, the "start a new chat" mark. Local, so the shared icon file stays untouched. */
+function NewChatIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
 
 const MAX_ATTACHMENTS = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 /**
- * Remembers each open conversation for the life of the page, so going out of a chat and back in shows
- * it at once while the fresh copy loads quietly behind it. The database stays the source of truth.
+ * Remembers the last conversation shown with each character for the life of the page: its messages, the
+ * scroll position and any unsent text. Going to the character's profile and back (or out of a chat and
+ * back in) then shows the chat at once, where the person left it, while the fresh copy loads quietly
+ * behind it. The database stays the source of truth.
  */
-const chatCache = new Map<string, { session: Session; messages: Message[] }>();
+interface CachedChat {
+  session: Session;
+  messages: Message[];
+  scrollTop: number | null;
+  draft: string;
+}
+const chatCache = new Map<string, CachedChat>();
 
 interface ConversationScreenProps {
   character: CharacterPreview;
@@ -52,6 +71,12 @@ interface ConversationScreenProps {
   initialDraft?: string;
   /** Open this exact conversation (for example the one a character wrote to) instead of the last one used. */
   initialSessionId?: string;
+  /** Tapping the character's avatar or name opens their profile. */
+  onOpenProfile?: () => void;
+  /** Tells the app which conversation is on screen, so coming back to this chat reopens the same one. */
+  onSessionChange?: (sessionId: string) => void;
+  /** Called once the starting text has been put in the box, so it is not put there again later. */
+  onDraftUsed?: () => void;
 }
 
 /**
@@ -59,17 +84,31 @@ interface ConversationScreenProps {
  * (and imageMessage.ts for pictures). This component loads a conversation, renders the messages and calls
  * the engine. No Supabase calls happen here.
  */
-export function ConversationScreen({ character, onBack, onReport, onPickReport, initialDraft, initialSessionId }: ConversationScreenProps) {
+export function ConversationScreen({
+  character,
+  onBack,
+  onReport,
+  onPickReport,
+  initialDraft,
+  initialSessionId,
+  onOpenProfile,
+  onSessionChange,
+  onDraftUsed,
+}: ConversationScreenProps) {
   const { user } = useAuth();
-  const cacheKey = user ? `${user.id}:${character.id}:${initialSessionId ?? ""}` : "";
-  const cached = cacheKey ? chatCache.get(cacheKey) : undefined;
+  const cacheKey = user ? `${user.id}:${character.id}` : "";
+  // The remembered chat is used unless a different exact conversation was asked for.
+  const found = cacheKey ? chatCache.get(cacheKey) : undefined;
+  const [cached] = useState<CachedChat | undefined>(() =>
+    found && (!initialSessionId || found.session.id === initialSessionId) ? found : undefined
+  );
 
   const [session, setSession] = useState<Session | null>(cached?.session ?? null);
   const [messages, setMessages] = useState<Message[]>(cached?.messages ?? []);
   const [loading, setLoading] = useState(!cached);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [draft, setDraft] = useState(initialDraft ?? "");
+  const [draft, setDraft] = useState(initialDraft || cached?.draft || "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -82,9 +121,9 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
 
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
-  // Image generation: shown only when the server really has an image model.
+  // Whether the server really has an image model. Pictures are requested in plain conversation,
+  // there is no button. When it is off, a request for a picture says so instead of pretending.
   const [imageAvailable, setImageAvailable] = useState(false);
-  const [imageMode, setImageMode] = useState(false);
   const [viewer, setViewer] = useState<{ url: string; name: string } | null>(null);
 
   // Reminders and check-ins this character has offered and the person has not answered yet.
@@ -93,6 +132,8 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const didInitialScroll = useRef(false);
+  // Where the chat was scrolled to when the person left it, used once on coming back.
+  const restoreTop = useRef<number | null>(cached?.scrollTop ?? null);
   const { height: viewportHeight, keyboardOpen } = useVisualViewport();
 
   // Stop talking when leaving the chat.
@@ -116,8 +157,37 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   useEffect(() => {
     if (!cacheKey || !session) return;
     if (messages.some((m) => m.id.startsWith("pending-"))) return;
-    chatCache.set(cacheKey, { session, messages });
+    const previous = chatCache.get(cacheKey);
+    const keep = previous && previous.session.id === session.id ? previous : null;
+    chatCache.set(cacheKey, {
+      session,
+      messages,
+      scrollTop: keep ? keep.scrollTop : null,
+      draft: keep ? keep.draft : "",
+    });
   }, [cacheKey, session, messages]);
+
+  // Remember the unsent text and where the person had scrolled to.
+  useEffect(() => {
+    const entry = cacheKey ? chatCache.get(cacheKey) : undefined;
+    if (entry && session && entry.session.id === session.id) entry.draft = draft;
+  }, [cacheKey, session, draft]);
+
+  function rememberScroll() {
+    const entry = cacheKey ? chatCache.get(cacheKey) : undefined;
+    const el = scrollRef.current;
+    if (entry && el && session && entry.session.id === session.id) entry.scrollTop = el.scrollTop;
+  }
+
+  // Tell the app which chat is open (so a return reopens it) and that the starting text was used.
+  useEffect(() => {
+    if (session) onSessionChange?.(session.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.id]);
+  useEffect(() => {
+    if (initialDraft) onDraftUsed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Free the local picture previews when leaving the chat.
   const pendingRef = useRef<PendingAttachment[]>([]);
@@ -211,15 +281,34 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [character.id, user?.id]);
 
+  // Runs when the number of messages, the newest message, the typing state or the offers change. A quiet
+  // refresh that brings the same messages does not move the scroll position.
+  const lastMessageId = messages[messages.length - 1]?.id;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (!didInitialScroll.current && messages.length > 0) {
+      didInitialScroll.current = true;
+      // Coming back from the character's profile: put the chat exactly where it was.
+      if (restoreTop.current != null) {
+        el.scrollTop = restoreTop.current;
+        restoreTop.current = null;
+        return;
+      }
+      el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+      return;
+    }
     el.scrollTo({ top: el.scrollHeight, behavior: didInitialScroll.current ? "smooth" : "auto" });
-    if (messages.length > 0) didInitialScroll.current = true;
-  }, [messages, isTyping, drafts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages.length, lastMessageId, isTyping, drafts]);
 
-  // The keyboard opening or closing changes the visible height. Keep the newest message in view.
+  // The keyboard opening or closing changes the visible height. Keep the newest message in view
+  // (but not on the very first reading of the height, which would undo a restored scroll position).
+  const lastViewportHeight = useRef<number | null>(null);
   useEffect(() => {
+    const previous = lastViewportHeight.current;
+    lastViewportHeight.current = viewportHeight;
+    if (previous === null || viewportHeight === null) return;
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
   }, [viewportHeight]);
@@ -272,8 +361,12 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
   activeSessionRef.current = session?.id ?? null;
 
   /** Swaps the screen to another conversation. Nothing from the one being left stays on screen or in the box. */
+  // A ref, not state: two quick taps on New chat both run before the screen re-renders, and a state flag
+  // would still read "not switching" for the second one. The lock makes the second tap do nothing.
+  const switchLock = useRef(false);
   async function switchTo(load: () => Promise<{ session: Session; messages: Message[] }>) {
-    if (!user || isTyping || switching) return;
+    if (!user || isTyping || switching || switchLock.current) return;
+    switchLock.current = true;
     setSwitching(true);
     setSendError(null);
     try {
@@ -283,7 +376,6 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
       pending.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
       setPending([]);
       setDraft("");
-      setImageMode(false);
       setDrafts([]);
       setLoadError(null);
       setSession(result.session);
@@ -291,9 +383,11 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
       setHistoryOpen(false);
       setMenuOpen(false);
       didInitialScroll.current = false;
+      restoreTop.current = null;
     } catch {
       setSendError("Couldn't switch chats. Check your connection and try again.");
     } finally {
+      switchLock.current = false;
       setSwitching(false);
     }
   }
@@ -318,6 +412,21 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     const text = draft.trim();
     const sending = pending;
     if ((!text && sending.length === 0) || !session || isTyping) return;
+
+    // A plain request to draw or generate a picture (never an ordinary message, and never when files are
+    // attached) goes to the image maker. Everything else is a normal message below.
+    if (text && sending.length === 0 && !character.isSystem) {
+      const intent = detectImageIntent(text);
+      if (intent.kind !== "none") {
+        if (!imageAvailable) {
+          setSendError("Picture making isn't switched on yet, so that request wasn't sent. Nothing was made.");
+          return;
+        }
+        if (intent.kind === "generate") void handleImageRequest(text, intent.prompt);
+        else void handleImageClarify(text);
+        return;
+      }
+    }
 
     const historyBeforeSend = messages;
     const optimisticId = `pending-${Date.now()}`;
@@ -377,45 +486,66 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     }
   }
 
-  /** Makes a picture from the box's text and drops it into the conversation. Nothing is saved if it fails. */
-  async function handleGenerate() {
-    const prompt = cleanImagePrompt(draft);
-    if (!prompt || !session || isTyping) return;
+  function optimisticUser(sessionId: string, id: string, content: string): Message {
+    return { id, sessionId, role: "user", content, createdAt: new Date().toISOString(), attachments: [], feedback: null };
+  }
+
+  /**
+   * The person asked in their own words for a picture. It is made on the server and dropped into the
+   * conversation. If it fails, nothing is saved, their text goes back in the box and the error says so.
+   */
+  async function handleImageRequest(text: string, prompt: string) {
+    if (!session || isTyping) return;
 
     const optimisticId = `pending-${Date.now()}`;
     setSendError(null);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: optimisticId,
-        sessionId: session.id,
-        role: "user",
-        content: imageRequestText(prompt),
-        createdAt: new Date().toISOString(),
-        attachments: [],
-        feedback: null,
-      },
-    ]);
+    setMessages((prev) => [...prev, optimisticUser(session.id, optimisticId, text)]);
     setDraft("");
     setIsTyping(true);
     setGenerating(true);
 
     try {
-      const result = await sendGeneratedImage({ session, prompt, generate: generateImageFile });
+      const result = await sendGeneratedImage({ session, prompt, requestText: text, generate: generateImageFile });
       if (activeSessionRef.current !== session.id) return;
       setMessages((prev) => [
         ...prev.filter((message) => message.id !== optimisticId),
         result.userMessage,
         result.characterMessage,
       ]);
-      setImageMode(false);
     } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
-      setDraft(prompt);
+      setDraft(text);
       setSendError(error instanceof ProviderError ? error.message : "Couldn't make that image. Try again.");
     } finally {
       setIsTyping(false);
       setGenerating(false);
+    }
+  }
+
+  /** A picture was asked for without saying what of: save it and ask one short question back. */
+  async function handleImageClarify(text: string) {
+    if (!session || isTyping) return;
+
+    const optimisticId = `pending-${Date.now()}`;
+    setSendError(null);
+    setMessages((prev) => [...prev, optimisticUser(session.id, optimisticId, text)]);
+    setDraft("");
+    setIsTyping(true);
+
+    try {
+      const result = await sendImageClarification({ session, requestText: text, question: IMAGE_CLARIFY_QUESTION });
+      if (activeSessionRef.current !== session.id) return;
+      setMessages((prev) => [
+        ...prev.filter((message) => message.id !== optimisticId),
+        result.userMessage,
+        result.characterMessage,
+      ]);
+    } catch {
+      setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
+      setDraft(text);
+      setSendError("Couldn't send that message. Try again.");
+    } finally {
+      setIsTyping(false);
     }
   }
 
@@ -482,6 +612,10 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
     />
   );
 
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuOpen, menuRef, closeMenu);
+
   const menuItem =
     "flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98] disabled:opacity-40";
 
@@ -502,22 +636,44 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         >
           <BackIcon className="h-5 w-5" />
         </button>
-        <div className="relative shrink-0">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -inset-1.5 rounded-full blur-md transition-opacity duration-medium"
-            style={{ backgroundColor: accent, opacity: isTyping ? 0.5 : 0 }}
-          />
-          {avatar("relative !h-10 !w-10")}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-body font-semibold leading-tight text-text-primary">{character.name}</p>
-          <p className="flex items-center gap-1.5 truncate text-[0.75rem] text-text-tertiary">
-            {isTyping && <span className="breathing-dot h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: accent }} aria-hidden="true" />}
-            <span className="truncate">{isTyping ? typingText : character.presence ?? character.tag}</span>
-          </p>
-        </div>
-        <div className="relative shrink-0">
+        {/* Avatar and name are one button: it opens this character's profile straight away. */}
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          disabled={!onOpenProfile}
+          aria-label={`Open ${character.name}'s profile`}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left transition duration-fast ease-out active:opacity-75 disabled:active:opacity-100"
+        >
+          <span className="relative shrink-0">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1.5 rounded-full blur-md transition-opacity duration-medium"
+              style={{ backgroundColor: accent, opacity: isTyping ? 0.5 : 0 }}
+            />
+            {avatar("relative !h-10 !w-10")}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body font-semibold leading-tight text-text-primary">{character.name}</span>
+            <span className="flex items-center gap-1.5 truncate text-[0.75rem] text-text-tertiary">
+              {isTyping && <span className="breathing-dot h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: accent }} aria-hidden="true" />}
+              <span className="truncate">{isTyping ? typingText : character.presence ?? character.tag}</span>
+            </span>
+          </span>
+        </button>
+        {user && (
+          <button
+            type="button"
+            aria-label="New chat"
+            title="New chat"
+            disabled={isTyping || switching || loading}
+            onClick={() => void startNewChat()}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95 disabled:opacity-40"
+          >
+            <NewChatIcon className="h-[1.15rem] w-[1.15rem]" />
+          </button>
+        )}
+        {/* The ref holds the trigger and the menu together: a tap anywhere else closes it, a tap on the trigger toggles it. */}
+        <div ref={menuRef} className="relative shrink-0">
           <button
             type="button"
             aria-label="Chat actions"
@@ -529,10 +685,9 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
           </button>
           {menuOpen && (
             <>
-              <button type="button" aria-label="Close menu" className="fixed inset-0 z-20 cursor-default" onClick={() => setMenuOpen(false)} />
               <div
                 role="menu"
-                className="absolute right-0 top-full z-30 mt-2 w-60 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
+                className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
               >
                 {user && (
                   <>
@@ -585,7 +740,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
                     }}
                     className={`${menuItem} justify-between gap-2`}
                   >
-                    <span>Reminders and check-ins</span>
+                    <span className="whitespace-nowrap">Reminders and check-ins</span>
                     <span className="text-caption font-semibold text-text-tertiary">{proactiveOn ? "On" : "Off"}</span>
                   </button>
                 )}
@@ -622,7 +777,7 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
       </header>
 
       {/* Conversation */}
-      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-8">
+      <div ref={scrollRef} onScroll={rememberScroll} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-8">
         <div className="mx-auto flex max-w-xl flex-col">
           {!user && <p className="mt-8 text-center text-body text-text-secondary">Sign in to talk with {character.name}.</p>}
 
@@ -734,10 +889,6 @@ export function ConversationScreen({ character, onBack, onReport, onPickReport, 
         disabled={!user || loading || switching || Boolean(loadError)}
         busy={isTyping}
         error={sendError}
-        imageAvailable={imageAvailable && Boolean(session)}
-        imageMode={imageMode}
-        onToggleImageMode={() => setImageMode((on) => !on)}
-        onGenerate={handleGenerate}
         keyboardOpen={keyboardOpen}
       />
 

@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useDismiss } from "../lib/useDismiss";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EditAvatarSheet } from "../components/EditAvatarSheet";
 import { BackIcon, ChevronRightIcon, FlagIcon, MoreIcon } from "../components/icons";
@@ -75,6 +76,10 @@ function deviceStorage(): Storage | null {
 export function CharacterProfileScreen({ character, userId, onBack, onStartTalking, onAvatarChanged, onReportProblem }: CharacterProfileScreenProps) {
   const [editing, setEditing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The ref holds the trigger and the menu: a tap anywhere else closes the menu, the trigger toggles it.
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuOpen, menuRef, closeMenu);
   const [hasChat, setHasChat] = useState(false);
   const [saved, setSaved] = useState(() => readSaved(deviceStorage()).includes(character.id));
   const canEdit = canEditCharacter(userId, character);
@@ -111,13 +116,12 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
             <BackIcon className="h-text h-5 w-5" />
           </button>
           <p className="h-accent flex-1 text-center text-[1.15rem] font-medium">Synthia</p>
-          <div className="relative">
+          <div ref={menuRef} className="relative">
             <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="More options" aria-expanded={menuOpen} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
               <MoreIcon className="h-text h-5 w-5" />
             </button>
             {menuOpen && (
               <>
-                <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-20 cursor-default" />
                 <div role="menu" className="h-card-strong absolute right-0 top-12 z-30 flex w-52 flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] py-1 shadow-xl">
                   {canEdit && (
                     <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditing(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
