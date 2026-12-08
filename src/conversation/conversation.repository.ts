@@ -83,6 +83,25 @@ async function summarise(sessions: Session[], perSession = 60, cap = 1000): Prom
   return summaries;
 }
 
+/** Lookups of "latest chat, or create the first one" that are running right now, by person and character. */
+const pendingOpen = new Map < string, Promise < Session >> ();
+
+async function lookupOrCreateSession(userId: string, characterId: string): Promise < Session > {
+  const { data, error } = await supabase
+  .from(SESSIONS_TABLE)
+  .select()
+  .eq("user_id", userId)
+  .eq("character_id", characterId)
+  .order("updated_at", { ascending: false })
+  .order("created_at", { ascending: false })
+  .limit(1)
+  .maybeSingle();
+  if (error) throw error;
+  if (data) return toSession(data as SessionRow);
+
+  return conversationRepository.createSession(userId, characterId);
+}
+
 export const conversationRepository = {
   async createSession(userId: string, characterId: string): Promise < Session > {
     const { data, error } = await supabase
@@ -105,19 +124,16 @@ export const conversationRepository = {
    * A person can have many conversations with one character; this picks the most recently active.
    */
   async getOrCreateSession(userId: string, characterId: string): Promise < Session > {
-    const { data, error } = await supabase
-    .from(SESSIONS_TABLE)
-    .select()
-    .eq("user_id", userId)
-    .eq("character_id", characterId)
-    .order("updated_at", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-    if (error) throw error;
-    if (data) return toSession(data as SessionRow);
-    
-    return conversationRepository.createSession(userId, characterId);
+    // Two calls for the same person and character at the same moment (a double tap, or React running an
+    // effect twice in development) share one lookup, so a first chat can never be created twice.
+    const key = `${userId}:${characterId}`;
+    const running = pendingOpen.get(key);
+    if (running) return running;
+    const job = lookupOrCreateSession(userId, characterId).finally(() => {
+      pendingOpen.delete(key);
+    });
+    pendingOpen.set(key, job);
+    return job;
   },
   
   /** A conversation by id, only if it belongs to this person and this character. Otherwise null. */

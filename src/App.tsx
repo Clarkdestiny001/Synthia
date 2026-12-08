@@ -324,7 +324,7 @@ function AppShell() {
                   userName={displayFirstName(user)}
                   userId={user?.id}
                   onNavigate={setRoute}
-                  onOpenCharacter={openCharacterProfile}
+                  onOpenCharacter={(characterId) => openConversation(characterId)}
                   onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
                 />
               </>

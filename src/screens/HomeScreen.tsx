@@ -15,6 +15,7 @@ interface HomeScreenProps {
   /** Needed for "Continue chatting" and "Recent activity". Signed out, those parts are simply not shown. */
   userId?: string;
   onNavigate: (route: RouteKey) => void;
+  /** A character card was tapped. The app opens the latest chat with that character (or starts the first one), never the profile. */
   onOpenCharacter: (characterId: string) => void;
   /** Opens one exact conversation. */
   onOpenConversation: (characterId: string, sessionId: string) => void;
