@@ -4,9 +4,23 @@ import {
   HISTORY_MAX_CHARS,
   HISTORY_MAX_MESSAGES,
   profileFor,
+  retryCeiling,
   supportsReasoningEffort,
   type Tier,
 } from "./_lib/models";
+import {
+  CODE_CALL_TIMEOUT_MS,
+  CODE_DEADLINE_MS,
+  cleanHistoryForModel,
+  completeCutOff,
+  continuationInstruction,
+  hasOpenFence,
+  isContinueRequest,
+  keepAliveResponse,
+  markTruncated,
+  previousCutOff,
+  shapeManualContinuation,
+} from "./_lib/longform";
 import { analyzeConversation } from "./_lib/adaptive";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
@@ -65,7 +79,18 @@ export interface HistoryTurn {
 
 type Provider = "groq" | "gemini";
 
-export type UpstreamResult = { ok: true; text: string; model?: string; toolOk?: boolean } | { ok: false; response: Response };
+export type UpstreamResult =
+  | {
+      ok: true;
+      text: string;
+      model?: string;
+      toolOk?: boolean;
+      /** The reply hit the length limit and could not be completed. It must be marked as unfinished. */
+      truncated?: boolean;
+      /** A model after the first choice answered. */
+      backup?: boolean;
+    }
+  | { ok: false; response: Response };
 
 interface AuthedUser {
   id: string;
@@ -693,6 +718,13 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "Couldn't find that conversation." }, 404);
   }
 
+  // A reply of ours that was cut off carries a note in its saved text. The model never sees that note, and if
+  // the person asks to continue, it is shown the earlier text exactly as it stood when it was stopped.
+  const previousCut = previousCutOff(context.history);
+  const continuing = previousCut && isContinueRequest(context.userMessage) ? previousCut : null;
+  const history = cleanHistoryForModel(context.history);
+  if (continuing) history[history.length - 1] = { role: "assistant", content: continuing.partial };
+
   const isSynthia = context.character.isSystem;
   const capabilities = isSynthia ? await loadCapabilities(user.token) : undefined;
   // Owner status is checked by the server only in Synthia's chat. Ordinary avatars never get it.
@@ -720,6 +752,13 @@ async function handlePost(req: Request): Promise<Response> {
       : null;
   const hasTools = Boolean(toolKit && toolKit.defs.length > 0);
 
+  // Ordinary chat keeps its small budgets. Code and whole file requests, and a short "continue" after one of
+  // our replies was cut off, get the long budget.
+  let tier = classifyTier(context.userMessage);
+  // A message about something coming up needs a little more thought than small talk, so the offer is judged properly.
+  if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
+  if (continuing) tier = "code";
+
   const promptInput = {
     character: context.character,
     user: userForPrompt(user.metadata),
@@ -729,41 +768,58 @@ async function handlePost(req: Request): Promise<Response> {
     isOwner,
     probeNotice: probeLevel === 1,
     // Read from the chat itself on every message. Nothing is stored.
-    adaptive: analyzeConversation(context.history, context.userMessage),
+    adaptive: analyzeConversation(history, context.userMessage),
+    longOutput: tier === "code" && !continuing,
+    continuing: continuing ? { language: continuing.language } : undefined,
   };
   // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
   const prompts = {
     withTools: buildSystemPrompt({ ...promptInput, toolsAvailable: hasTools, scheduleTool: scheduleOn && hasTools }),
     plain: buildSystemPrompt({ ...promptInput, toolsAvailable: false, scheduleTool: false }),
   };
-  let tier = classifyTier(context.userMessage);
-  // A message about something coming up needs a little more thought than small talk, so the offer is judged properly.
-  if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
-  console.log("[api/conversation-reply] request shape", { historyLength: context.history.length, tier, tools: hasTools });
+  console.log("[api/conversation-reply] request shape", { historyLength: history.length, tier, tools: hasTools, continuing: Boolean(continuing) });
 
-  const modelStarted = Date.now();
-  let result: UpstreamResult | null = null;
-  if (hasProvider("groq")) {
-    result = await callGroq(prompts, context.history, context.userMessage, tier, hasTools ? toolKit : null);
-  }
-  // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
-  if ((!result || !result.ok) && hasProvider("gemini")) {
-    if (result) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
-    result = await callGemini(prompts.plain, context.history, context.userMessage, tier);
-  }
-  if (!result) return json({ error: "not_configured" }, 503);
-  console.log("[api/conversation-reply] timing", {
-    authMs,
-    contextMs,
-    modelMs: Date.now() - modelStarted,
-    totalMs: Date.now() - startedAt,
-    model: result.ok ? result.model : "none",
-    ok: result.ok,
-    tier,
-  });
+  const deadlineAt = tier === "code" ? startedAt + CODE_DEADLINE_MS : undefined;
 
-  if (!result.ok) return result.response;
-  return json({ text: isSynthia ? guardClaims(result.text, Boolean(result.toolOk)) : guardScheduleClaims(result.text, Boolean(result.toolOk)) });
+  const generate = async (): Promise<Response> => {
+    const modelStarted = Date.now();
+    let result: UpstreamResult | null = null;
+    if (hasProvider("groq")) {
+      result = await callGroq(prompts, history, context.userMessage, tier, hasTools ? toolKit : null, deadlineAt);
+    }
+    // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
+    if ((!result || !result.ok) && hasProvider("gemini")) {
+      if (result) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
+      result = await callGemini(prompts.plain, history, context.userMessage, tier, deadlineAt);
+    }
+    if (!result) return json({ error: "not_configured" }, 503);
+    console.log("[api/conversation-reply] timing", {
+      authMs,
+      contextMs,
+      modelMs: Date.now() - modelStarted,
+      totalMs: Date.now() - startedAt,
+      model: result.ok ? result.model : "none",
+      ok: result.ok,
+      tier,
+      truncated: result.ok ? Boolean(result.truncated) : false,
+    });
+
+    if (!result.ok) return result.response;
+
+    let text = result.text;
+    if (continuing) text = shapeManualContinuation(continuing, text);
+    text = isSynthia ? guardClaims(text, Boolean(result.toolOk)) : guardScheduleClaims(text, Boolean(result.toolOk));
+    if (result.truncated) {
+      // Never passed off as finished: the saved text itself says it stopped, and the next "continue" resumes it.
+      return json({ text: markTruncated(text, { backup: result.backup }), truncated: true });
+    }
+    // A continuation is saved as its own message, so a code block it reopened must be closed.
+    if (continuing && hasOpenFence(text)) text += "\n```";
+    return json({ text });
+  };
+
+  // A long code reply can outlast Vercel's 25 second wait for a first byte. Only code replies are kept alive.
+  return tier === "code" ? keepAliveResponse(generate()) : generate();
 }
 
 /** Turns an upstream failure status into a code the app can explain. */
@@ -807,7 +863,7 @@ interface ToolCall {
 }
 
 type GroqOutcome =
-  | { kind: "ok"; text: string; finishReason: string | null; usage: unknown; cutOff: boolean }
+  | { kind: "ok"; text: string; raw: string; finishReason: string | null; usage: unknown; cutOff: boolean }
   | { kind: "tool_calls"; calls: ToolCall[]; raw: unknown }
   | { kind: "unavailable" }
   | { kind: "bad_param" }
@@ -829,26 +885,33 @@ export async function callGroq(
   history: HistoryTurn[],
   userMessage: string,
   tier: Tier,
-  tools: ToolKit | null
+  tools: ToolKit | null,
+  deadlineAt?: number
 ): Promise<UpstreamResult> {
   const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
   const ordered = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
-  const candidates = lastWorkingGroqModel
-    ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
-    : ordered;
+  // Large coding tasks always start with the strongest model, even if a smaller one answered last time.
+  const candidates =
+    lastWorkingGroqModel && tier !== "code"
+      ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
+      : ordered;
+  const callTimeout = () =>
+    tier === "code" ? Math.max(15_000, Math.min(CODE_CALL_TIMEOUT_MS, (deadlineAt ?? Date.now() + CODE_CALL_TIMEOUT_MS) - Date.now() - 5000)) : undefined;
 
   let last: UpstreamResult = {
     ok: false,
     response: json({ error: "The character couldn't respond right now." }, 502),
   };
   for (const model of candidates) {
+    // A code reply must finish inside the platform's time limit, so no new model is tried when time is nearly gone.
+    if (deadlineAt !== undefined && model !== candidates[0] && Date.now() > deadlineAt - 20_000) break;
     // Tool calling is only used on the gpt-oss models. Others get the plain prompt.
     const useTools = Boolean(tools) && model.toLowerCase().includes("gpt-oss");
     const messages = groqMessages(useTools ? prompts.withTools : prompts.plain, history, userMessage);
 
     let toolOk = false;
     let rounds = 0;
-    let outcome = await runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined);
+    let outcome = await runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined, callTimeout());
     // The model may ask for a tool, see the real result, then write its reply. At most two rounds.
     while (outcome.kind === "tool_calls" && tools && rounds < 2) {
       rounds += 1;
@@ -868,7 +931,7 @@ export async function callGroq(
         messages.push({ role: "tool", tool_call_id: call.id, content: result.message });
       }
       // After the second round, no more tools: the model has to answer.
-      outcome = await runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined);
+      outcome = await runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined, callTimeout());
     }
     if (outcome.kind === "tool_calls") outcome = { kind: "empty", data: "too many tool rounds" };
 
@@ -879,7 +942,32 @@ export async function callGroq(
     }
     if (outcome.kind === "ok") {
       lastWorkingGroqModel = model;
-      return { ok: true, text: outcome.text, model, toolOk };
+      const firstOutcome = outcome;
+      // A reply that hit the length limit is continued (code) or ended at a sentence (prose), never passed off as whole.
+      const finished = await completeCutOff(
+        { raw: firstOutcome.raw, cutOff: firstOutcome.cutOff },
+        async (partial, timeoutMs) => {
+          const more = await runGroqModel(
+            model,
+            [...messages, { role: "assistant", content: partial }, { role: "user", content: continuationInstruction(partial) }],
+            "code",
+            undefined,
+            timeoutMs
+          );
+          return more.kind === "ok" ? { raw: more.raw, cutOff: more.cutOff } : null;
+        },
+        deadlineAt
+      );
+      if (firstOutcome.cutOff) {
+        console.log("[api/conversation-reply] reply hit the length limit", {
+          model,
+          tier,
+          continuations: finished.continuations,
+          truncated: finished.truncated,
+          usage: firstOutcome.usage,
+        });
+      }
+      return { ok: true, text: finished.text, model, toolOk, truncated: finished.truncated, backup: model !== candidates[0] && model !== ordered[0] };
     }
     if (outcome.kind === "network") {
       last = networkFailure("Groq", outcome.error);
@@ -902,20 +990,26 @@ export async function callGroq(
  * a parameter the model rejects is dropped and retried, and a reply that ran
  * out of budget while thinking is retried once with more room.
  */
-async function runGroqModel(model: string, messages: GroqMessage[], tier: Tier, toolDefs?: unknown[]): Promise<GroqOutcome> {
+async function runGroqModel(
+  model: string,
+  messages: GroqMessage[],
+  tier: Tier,
+  toolDefs?: unknown[],
+  timeoutMs?: number
+): Promise<GroqOutcome> {
   const profile = profileFor(model);
   let cap = profile.maxTokens[tier];
   let effort: "low" | "medium" | "high" | null =
     supportsReasoningEffort(model) && profile.reasoningEffort ? profile.reasoningEffort[tier] : null;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs);
+    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs, timeoutMs);
     if (outcome.kind === "bad_param" && effort) {
       effort = null;
       continue;
     }
     if (outcome.kind === "empty_length") {
-      cap = Math.min(cap * 2, 6000);
+      cap = Math.min(cap * 2, retryCeiling(tier));
       if (effort) effort = "low";
       continue;
     }
@@ -924,13 +1018,33 @@ async function runGroqModel(model: string, messages: GroqMessage[], tier: Tier, 
   return { kind: "empty", data: "retries exhausted" };
 }
 
+/** One Groq request. With a timeout (code replies only) the request is abandoned instead of hanging. */
 async function groqCall(
   model: string,
   messages: GroqMessage[],
   temperature: number,
   maxTokens: number,
   effort: "low" | "medium" | "high" | null,
-  toolDefs?: unknown[]
+  toolDefs?: unknown[],
+  timeoutMs?: number
+): Promise<GroqOutcome> {
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await groqCallInner(model, messages, temperature, maxTokens, effort, toolDefs, controller ? controller.signal : undefined);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function groqCallInner(
+  model: string,
+  messages: GroqMessage[],
+  temperature: number,
+  maxTokens: number,
+  effort: "low" | "medium" | "high" | null,
+  toolDefs?: unknown[],
+  signal?: AbortSignal
 ): Promise<GroqOutcome> {
   const apiKey = process.env.GROQ_API_KEY as string;
   console.log("[api/conversation-reply] calling Groq", { model, maxTokens, effort });
@@ -939,6 +1053,7 @@ async function groqCall(
   try {
     response = await fetch(GROQ_URL, {
       method: "POST",
+      signal,
       headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model,
@@ -980,9 +1095,11 @@ async function groqCall(
     return parsed.finishReason === "length" ? { kind: "empty_length" } : { kind: "empty", data };
   }
   const cutOff = parsed.finishReason === "length";
+  // The text is returned whole. What to do with a cut off reply is decided by the caller, which can continue it.
   return {
     kind: "ok",
-    text: cutOff ? trimToSentence(parsed.text) : parsed.text,
+    text: parsed.text,
+    raw: parsed.raw ?? parsed.text,
     finishReason: parsed.finishReason,
     usage: parsed.usage,
     cutOff,
@@ -1012,8 +1129,8 @@ function extractToolCalls(data: unknown): ToolCall[] {
   return calls;
 }
 
-function extractGroq(data: unknown): { text: string | null; finishReason: string | null; usage: unknown } {
-  const empty = { text: null, finishReason: null, usage: null };
+function extractGroq(data: unknown): { text: string | null; raw: string | null; finishReason: string | null; usage: unknown } {
+  const empty = { text: null, raw: null, finishReason: null, usage: null };
   if (typeof data !== "object" || data === null) return empty;
   const usage = (data as { usage?: unknown }).usage ?? null;
   const choices = (data as { choices?: unknown }).choices;
@@ -1022,29 +1139,21 @@ function extractGroq(data: unknown): { text: string | null; finishReason: string
   const choice = choices[0] as { message?: { content?: unknown }; finish_reason?: unknown };
   const finishReason = typeof choice.finish_reason === "string" ? choice.finish_reason : null;
   const content = choice.message?.content;
-  if (typeof content !== "string") return { text: null, finishReason, usage };
+  if (typeof content !== "string") return { text: null, raw: null, finishReason, usage };
 
   // Some models wrap their reasoning in <think>...</think>; users never see it.
   const cleaned = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-  return { text: cleaned.length > 0 ? cleaned : null, finishReason, usage };
-}
-
-/** If a reply was cut off by the limit, end it at the last full sentence. */
-function trimToSentence(text: string): string {
-  const matches = [...text.matchAll(/[.!?]["')\]]?(?=\s|$)/g)];
-  const last = matches[matches.length - 1];
-  if (!last || last.index === undefined) return text;
-  const end = last.index + last[0].length;
-  return end >= text.length * 0.5 ? text.slice(0, end).trim() : text;
+  const raw = content.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  return { text: cleaned.length > 0 ? cleaned : null, raw: cleaned.length > 0 ? raw : null, finishReason, usage };
 }
 
 // ---------------------------------------------------------------------------
 // Gemini (the backup when Groq is busy, or the only provider without a Groq key)
 // ---------------------------------------------------------------------------
-const GEMINI_TOKENS: Record<Tier, number> = { light: 250, standard: 700, deep: 1500 };
+const GEMINI_TOKENS: Record<Tier, number> = { light: 250, standard: 700, deep: 1500, code: 8000 };
 
 type GeminiOutcome =
-  | { kind: "ok"; text: string; cutOff: boolean; usage: unknown }
+  | { kind: "ok"; text: string; raw: string; cutOff: boolean; usage: unknown }
   | { kind: "empty_length" }
   | { kind: "bad_param" }
   | { kind: "empty"; data: unknown }
@@ -1057,16 +1166,18 @@ async function geminiCall(
   history: HistoryTurn[],
   userMessage: string,
   maxTokens: number,
-  minimalThinking: boolean
+  minimalThinking: boolean,
+  extra: HistoryTurn[] = [],
+  timeoutMs?: number
 ): Promise<GeminiOutcome> {
-  const apiKey = process.env.GEMINI_API_KEY as string;
-
   const contents = [
     ...history.map((turn) => ({
       role: turn.role === "assistant" ? "model" : "user",
       parts: [{ text: turn.content }],
     })),
     { role: "user", parts: [{ text: userMessage }] },
+    // Continuation turns after a cut off reply: what was written so far, then the request to carry on.
+    ...extra.map((turn) => ({ role: turn.role === "assistant" ? "model" : "user", parts: [{ text: turn.content }] })),
   ];
 
   const requestBody = {
@@ -1083,10 +1194,27 @@ async function geminiCall(
 
   console.log("[api/conversation-reply] calling Gemini", { model, maxTokens });
 
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await geminiRequest(model, requestBody, minimalThinking, controller ? controller.signal : undefined);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function geminiRequest(
+  model: string,
+  requestBody: unknown,
+  minimalThinking: boolean,
+  signal?: AbortSignal
+): Promise<GeminiOutcome> {
+  const apiKey = process.env.GEMINI_API_KEY as string;
   let response: Response;
   try {
     response = await fetch(geminiUrl(model), {
       method: "POST",
+      signal,
       headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify(requestBody),
     });
@@ -1114,7 +1242,7 @@ async function geminiCall(
   const usage = (data as { usageMetadata?: unknown })?.usageMetadata ?? null;
   if (!text) return finish === "MAX_TOKENS" ? { kind: "empty_length" } : { kind: "empty", data };
   const cutOff = finish === "MAX_TOKENS";
-  return { kind: "ok", text: cutOff ? trimToSentence(text) : text, cutOff, usage };
+  return { kind: "ok", text, raw: text, cutOff, usage };
 }
 
 /** One Gemini model with the per message budget. Thinking models can use up the
@@ -1124,18 +1252,20 @@ async function runGeminiModel(
   systemPrompt: string,
   history: HistoryTurn[],
   userMessage: string,
-  tier: Tier
+  tier: Tier,
+  extra: HistoryTurn[] = [],
+  timeoutMs?: number
 ): Promise<GeminiOutcome> {
   let cap = GEMINI_TOKENS[tier];
   let minimalThinking = true;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking);
+    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking, extra, timeoutMs);
     if (outcome.kind === "bad_param") {
       minimalThinking = false;
       continue;
     }
     if (outcome.kind === "empty_length") {
-      cap = Math.min(cap * 3, 6000);
+      cap = Math.min(cap * 3, retryCeiling(tier));
       continue;
     }
     return outcome;
@@ -1147,10 +1277,37 @@ export async function callGemini(
   systemPrompt: string,
   history: HistoryTurn[],
   userMessage: string,
-  tier: Tier
+  tier: Tier,
+  deadlineAt?: number
 ): Promise<UpstreamResult> {
-  const outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier);
-  if (outcome.kind === "ok") return { ok: true, text: outcome.text, model: geminiModelName() };
+  const timeout = tier === "code" ? Math.max(15_000, Math.min(CODE_CALL_TIMEOUT_MS, (deadlineAt ?? Date.now() + CODE_CALL_TIMEOUT_MS) - Date.now() - 5000)) : undefined;
+  const outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier, [], timeout);
+  if (outcome.kind === "ok") {
+    const first = outcome;
+    const finished = await completeCutOff(
+      { raw: first.raw, cutOff: first.cutOff },
+      async (partial, timeoutMs) => {
+        const more = await runGeminiModel(
+          geminiModelName(),
+          systemPrompt,
+          history,
+          userMessage,
+          "code",
+          [
+            { role: "assistant", content: partial },
+            { role: "user", content: continuationInstruction(partial) },
+          ],
+          timeoutMs
+        );
+        return more.kind === "ok" ? { raw: more.raw, cutOff: more.cutOff } : null;
+      },
+      deadlineAt
+    );
+    if (first.cutOff) {
+      console.log("[api/conversation-reply] Gemini reply hit the length limit", { continuations: finished.continuations, truncated: finished.truncated, usage: first.usage });
+    }
+    return { ok: true, text: finished.text, model: geminiModelName(), truncated: finished.truncated, backup: hasProvider("groq") };
+  }
   if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
   if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
   return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);

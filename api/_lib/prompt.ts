@@ -1,5 +1,6 @@
 import type { Tier } from "./models";
 import { buildAdaptiveGuidance, type ConversationSignals } from "./adaptive";
+import { isCodeRequest } from "./longform";
 
 export interface PromptCharacter {
   name: string;
@@ -38,6 +39,10 @@ export interface PromptInput {
   scheduleTool?: boolean;
   /** Read from the visible chat by the reply handler. Left out by the scheduler, so reminders and check-ins are unchanged. */
   adaptive?: ConversationSignals | null;
+  /** The request needs a long deliverable (code or a whole file). Adds a short, conditional output rule. */
+  longOutput?: boolean;
+  /** The person asked to continue a reply that was cut off. The server tells the model exactly where it stopped. */
+  continuing?: { language: string };
   /** Set only by the scheduler: this message is being written because a confirmed schedule came due. */
   proactive?: {
     kind: "reminder" | "follow_up";
@@ -308,6 +313,26 @@ export function buildSystemPrompt(input: PromptInput): string {
   sections.push(describeNow(input.now, input.timeZone));
   sections.push(`How you talk:\n${HOW_YOU_TALK.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
 
+  if (input.continuing) {
+    sections.push(
+      [
+        "Your previous message was cut off by a length limit, and the person has asked you to carry on.",
+        "Write only the missing remainder, starting exactly where the earlier text stopped, even if that is mid line. Do not repeat what is already written, do not start over, and do not add an introduction.",
+        input.continuing.language
+          ? `If the earlier text stopped inside a ${input.continuing.language} code block, continue the raw code with no new code fence and close the block when the code is complete.`
+          : "If the earlier text stopped inside a code block, continue the raw code with no new code fence and close the block when the code is complete.",
+        "Finish the whole job in this reply, keeping the rest compact if room is tight.",
+      ].join("\n")
+    );
+  } else if (input.longOutput) {
+    sections.push(
+      [
+        "If this request is for code or a whole file or page, deliver the complete, working result in one fenced code block with the language name. Never leave placeholders like 'rest of the code here' or 'add more sections'. Keep any explanation short and after the block.",
+        "Never mention token limits, character limits or output limits, and never invent one. Only say a reply was cut off if the conversation tells you it was.",
+      ].join("\n")
+    );
+  }
+
   if (input.adaptive && !input.proactive) {
     const guidance = buildAdaptiveGuidance(input.adaptive, {
       isMinor: user.isMinor,
@@ -332,6 +357,8 @@ const EMOTION_WORDS =
 export function classifyTier(message: string): Tier {
   const text = message.trim();
   const words = text.split(/\s+/).filter(Boolean).length;
+  // Code and whole file requests get the long output budget (see models.ts). Everything else is as before.
+  if (isCodeRequest(text)) return "code";
   const deepSignal = DEEP_WORDS.test(text);
   const emotional = EMOTION_WORDS.test(text);
 

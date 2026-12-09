@@ -3,7 +3,7 @@
 // Vercel, so this folder is safe inside /api.
 
 /** How much thinking and writing a message needs. Picked per message. */
-export type Tier = "light" | "standard" | "deep";
+export type Tier = "light" | "standard" | "deep" | "code";
 
 export interface ModelProfile {
   /** Reasoning models spend part of their token budget thinking. */
@@ -15,17 +15,23 @@ export interface ModelProfile {
   reasoningEffort?: Record<Tier, "low" | "medium" | "high">;
 }
 
+// The "code" tier is for requests that need a long deliverable: a whole file, page or site.
+// Reasoning models spend part of max_completion_tokens thinking, and that thinking is counted in the
+// same budget, so their cap is set above the visible target. Targets: about 10,000 visible tokens on
+// the reasoning models (12,000 minus up to 2,000 for thinking) and about 8,000 on the plain chat model,
+// which does not think. Groq allows far more (65,536 on gpt-oss, 131,072 on llama-3.1-8b-instant).
+// The other tiers are unchanged.
 const CHAT_PROFILE: ModelProfile = {
   reasoning: false,
   temperature: 0.75,
-  maxTokens: { light: 220, standard: 650, deep: 1400 },
+  maxTokens: { light: 220, standard: 650, deep: 1400, code: 8000 },
 };
 
 const REASONING_PROFILE: ModelProfile = {
   reasoning: true,
   temperature: 0.7,
-  maxTokens: { light: 700, standard: 1300, deep: 2600 },
-  reasoningEffort: { light: "low", standard: "low", deep: "medium" },
+  maxTokens: { light: 700, standard: 1300, deep: 2600, code: 12000 },
+  reasoningEffort: { light: "low", standard: "low", deep: "medium", code: "medium" },
 };
 
 export function profileFor(model: string): ModelProfile {
@@ -43,6 +49,11 @@ export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 // If Groq says an account has no access to a model, the next one is tried,
 // so one missing model never breaks the chat. This is the existing chain.
 export const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+
+/** Retry ceiling when a reply ran out of budget while thinking. Ordinary chat keeps its old limit. */
+export function retryCeiling(tier: Tier): number {
+  return tier === "code" ? 16000 : 6000;
+}
 
 // History sent to the model: the newest messages only, within a size limit.
 export const HISTORY_MAX_MESSAGES = 30;

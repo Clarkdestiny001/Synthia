@@ -6,6 +6,15 @@ const ENDPOINT = "/api/conversation-reply";
 /** An error whose message is safe and clear enough to show to the user. */
 export class ProviderError extends Error {}
 
+/** Turns a failed status and server error code into a message that is safe to show. */
+function errorFor(status: number, code: string): ProviderError {
+  if (status === 401) return new ProviderError("Your session expired. Sign out and sign back in.");
+  if (code === "ai_unavailable") return new ProviderError("The AI service is unavailable right now (API key or billing issue).");
+  if (code === "ai_busy") return new ProviderError("The AI is busy right now. Wait a minute and try again.");
+  if (status === 404) return new ProviderError("Couldn't find that conversation. Go back and open it again.");
+  return new ProviderError("The character couldn't respond right now.");
+}
+
 /**
  * Cached for the lifetime of the page load, one cheap capability check
  * instead of one per message. Resolves false on any error, so a network
@@ -52,27 +61,18 @@ export const geminiProvider: LLMProvider = {
       throw new ProviderError("Couldn't reach the server. Check your connection and try again.");
     }
     
+    // Long code replies are kept alive while they are written, so their errors arrive inside a 200 response
+    // with the original status in `failedStatus`. Ordinary errors keep their real status as before.
     if (!response.ok) {
       // Never silently swallowed into a fake reply, always a real error.
       const errorBody = (await response.json().catch(() => null)) as { error ? : unknown } | null;
-      const code = typeof errorBody?.error === "string" ? errorBody.error : "";
-      
-      if (response.status === 401) {
-        throw new ProviderError("Your session expired. Sign out and sign back in.");
-      }
-      if (code === "ai_unavailable") {
-        throw new ProviderError("The AI service is unavailable right now (API key or billing issue).");
-      }
-      if (code === "ai_busy") {
-        throw new ProviderError("The AI is busy right now. Wait a minute and try again.");
-      }
-      if (response.status === 404) {
-        throw new ProviderError("Couldn't find that conversation. Go back and open it again.");
-      }
-      throw new ProviderError("The character couldn't respond right now.");
+      throw errorFor(response.status, typeof errorBody?.error === "string" ? errorBody.error : "");
     }
     
-    const data = (await response.json().catch(() => null)) as { text ? : unknown } | null;
+    const data = (await response.json().catch(() => null)) as { text ? : unknown;error ? : unknown;failedStatus ? : unknown } | null;
+    if (data && typeof data.error === "string" && typeof data.failedStatus === "number") {
+      throw errorFor(data.failedStatus, data.error);
+    }
     if (!data || typeof data.text !== "string" || data.text.trim().length === 0) {
       throw new ProviderError("The character didn't say anything back.");
     }
