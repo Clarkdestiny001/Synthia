@@ -329,3 +329,27 @@ export function RetryIcon({ filled: _filled, ...props }: IconProps) {
     </Svg>
   );
 }
+
+/* ---- Code block toolbar ------------------------------------------------- */
+
+export function DownloadIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M12 15V3" />
+    </Svg>
+  );
+}
+
+export function ListNumbersIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M11 6h9" />
+      <path d="M11 12h9" />
+      <path d="M12 18h8" />
+      <path d="M4 16a2 2 0 1 1 4 0c0 .591-.5 1.318-1 2l-3 3h4" />
+      <path d="M6 10V4l-2 2" />
+    </Svg>
+  );
+}

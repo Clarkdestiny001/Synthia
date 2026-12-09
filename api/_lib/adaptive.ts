@@ -37,6 +37,8 @@ export interface ConversationSignals {
   /** The person made a dark joke or asked for one, and has not declined since. */
   darkOk: boolean;
   playful: boolean;
+  /** The newest message is an informal greeting or check in, in any style of English. */
+  greeting: boolean;
   seeksAdvice: boolean;
   frustrated: boolean;
   stale: boolean;
@@ -75,6 +77,7 @@ interface Read {
   darkJoke: boolean;
   frustrated: boolean;
   lowEffort: boolean;
+  greeting: boolean;
 }
 
 const LAUGH = /\b(lol|lmao|lmfao|rofl|haha+|hehe+|ahah+|bruh|xd)\b|[\u{1F602}\u{1F923}\u{1F480}\u{1F606}\u{1F639}]/iu;
@@ -100,6 +103,10 @@ const DARK_ASK = /\b(dark (humou?r|joke)s?|morbid|gallows)\b/i;
 const DARK_TOPIC = /\b(dead|die|dying|kill|murder|grave|funeral|corpse|apocalypse|doom|reaper)\b/i;
 const FRUSTRATED =
   /\b(ugh+|argh+|annoying|annoyed|frustrat\w+|so stupid|hate this|fed up|sick of|can'?t believe|ridiculous|what a day)\b/i;
+// Short greetings and check ins in everyday English, Nigerian English and Pidgin. A reading aid only: the prompt tells every
+// character to understand this kind of language in general, whether or not it appears here.
+const CASUAL_GREETING =
+  /^\W*(?:(?:hey+|hi+|hello|hiya|heya|yo+|sup|xup|wassup|wazzup|whats? ?up|what'?s up|wyd|hbu|how far|how you dey|how una dey|how body|wetin dey|wetin dey happen|what'?s good|whats good|gm|good (?:morning|afternoon|evening)|how('?s| is| are)? ?(?:you|it going|things)|how u|hru|bros?|boss)\b[\s,!.?]*)+(?:[\w'-]+)?\W*$/i;
 const LOW_EFFORT = /^(ok|okay|k|kk|idk|yeah|yea|yep|yup|nah|nope|hm+|mhm|sure|cool|nice|fine|same|true|nothing|not much)\W*$/i;
 const GREETING = /^\W*(hey|hi|hello|yo|hiya|heya|hey there)\b/i;
 
@@ -131,6 +138,7 @@ function readMessage(raw: string): Read {
     darkJoke: laugh && DARK_TOPIC.test(text) && !heavy,
     frustrated: !heavy && FRUSTRATED.test(text),
     lowEffort: LOW_EFFORT.test(text) && !laugh,
+    greeting: text.split(" ").length <= 6 && CASUAL_GREETING.test(text),
   };
 }
 
@@ -228,6 +236,7 @@ export function analyzeConversation(history: AdaptiveTurn[], latest: string): Co
       enjoysTeasing,
       darkOk,
       playful,
+      greeting: last.greeting && !heavy,
       seeksAdvice: last.advice,
       frustrated: last.frustrated,
       stale,
@@ -335,6 +344,11 @@ function describeMoment(s: ConversationSignals, ctx: GuidanceContext): string[] 
   } else if (s.stale && !closed) {
     lines.push(
       "The chat looks flat, with short low effort replies. Change gears yourself: bring up something specific and interesting, share a short observation or story, or ask one sharp unusual question. Humour is one option, not the only one. Do not fall back on a generic question like how their day is going."
+    );
+  }
+  if (s.greeting) {
+    lines.push(
+      "Their message is just an informal greeting or check in. Answer it the way a person would, briefly and in your own voice, and do not ask what it means or what they need help with."
     );
   }
   if (s.firstContact && !closed) {

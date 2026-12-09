@@ -77,3 +77,112 @@
 :root:not([data-theme="dark"]) .chat-code {
   background: #1d1a45;
 }
+
+
+/* Code block toolbar: a compact bar above the code, no taller than the old language label row. */
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.375rem 0 1rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #9aa6bd;
+}
+.code-bar-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-bar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.125rem;
+}
+.code-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 1.75rem;
+  min-width: 1.75rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.code-btn svg {
+  width: 1rem;
+  height: 1rem;
+}
+.code-btn:active {
+  transform: scale(0.94);
+  background: rgba(255, 255, 255, 0.1);
+}
+.code-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 10.5rem;
+  padding: 0.25rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #202540;
+  color: #e8edf7;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.code-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 0.65rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.code-menu-item:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+.code-menu-item svg {
+  width: 1rem;
+  height: 1rem;
+  opacity: 0.85;
+}
+.code-menu-item .code-menu-check {
+  margin-left: auto;
+}
+
+/* Line numbers: a gutter that stays put while long lines scroll sideways. */
+.chat-code-numbered {
+  display: flex;
+  background: inherit;
+}
+.chat-code-numbered code {
+  padding-right: 1rem;
+}
+.chat-code-gutter {
+  position: sticky;
+  left: 0;
+  flex: none;
+  padding: 0 0.75rem 0 1rem;
+  background: inherit;
+  color: #7f8aa3;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.1);
+}

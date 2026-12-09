@@ -1,16 +1,15 @@
-import { useState, type ReactNode } from "react";
-import { copyToClipboard } from "../lib/share";
-import { CheckIcon, CopyIcon } from "./icons";
+import type { ReactNode } from "react";
+import { CodeBlock } from "./CodeBlock";
 
 /**
  * Shows a character's reply the way a good chat app does: paragraphs with
- * breathing room, lists, `inline code`, and code in its own block with the
- * language name and a Copy button. Plain React elements only, never raw HTML,
+ * breathing room, lists, `inline code`, and code in its own block with a small
+ * toolbar (see CodeBlock). Plain React elements only, never raw HTML,
  * so nothing in a reply can inject markup.
  */
 
 type Block =
-  | { kind: "code"; language: string; code: string }
+  | { kind: "code"; info: string; code: string }
   | { kind: "text"; text: string };
 
 /** Splits the reply into prose and fenced code blocks. An unfinished fence runs to the end. */
@@ -21,7 +20,7 @@ function splitBlocks(text: string): Block[] {
   let match: RegExpExecArray | null;
   while ((match = fence.exec(text)) !== null) {
     if (match.index > last) blocks.push({ kind: "text", text: text.slice(last, match.index) });
-    blocks.push({ kind: "code", language: match[1].trim(), code: match[2].replace(/\n$/, "") });
+    blocks.push({ kind: "code", info: match[1].trim(), code: match[2].replace(/\n$/, "") });
     last = match.index + match[0].length;
     if (match[0].length === 0) fence.lastIndex += 1;
   }
@@ -112,35 +111,12 @@ function renderProse(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
-function CodeBlock({ language, code }: { language: string; code: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    if (await copyToClipboard(code)) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    }
-  }
-
-  return (
-    <div className="chat-code overflow-hidden rounded-2xl">
-      <div className="flex items-center justify-between px-4 pt-2.5 text-[0.75rem] font-semibold text-[#9aa6bd]">
-        <span>{language || "code"}</span>
-        <button
-          type="button"
-          onClick={() => void copy()}
-          aria-label={copied ? "Copied" : "Copy code"}
-          className="flex items-center gap-1.5 rounded-full px-2 py-1 active:scale-95"
-        >
-          {copied ? <CheckIcon className="h-4 w-4" /> : <CopyIcon className="h-4 w-4" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre className="overflow-x-auto px-4 pb-4 pt-2 font-mono text-[0.8rem] leading-relaxed">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
+/** The last non empty line of the prose before a code block. A file name on its own line there names the file. */
+function lastLine(blocks: Block[], index: number): string {
+  const before = blocks[index - 1];
+  if (!before || before.kind !== "text") return "";
+  const lines = before.text.split("\n").filter((line) => line.trim() !== "");
+  return lines.length > 0 ? lines[lines.length - 1] : "";
 }
 
 export function MessageContent({ text }: { text: string }) {
@@ -149,7 +125,7 @@ export function MessageContent({ text }: { text: string }) {
     <div className="flex min-w-0 flex-col gap-3 break-words">
       {blocks.map((block, index) =>
         block.kind === "code" ? (
-          <CodeBlock key={index} language={block.language} code={block.code} />
+          <CodeBlock key={index} info={block.info} code={block.code} hint={lastLine(blocks, index)} />
         ) : (
           renderProse(block.text, `b${index}`)
         )
