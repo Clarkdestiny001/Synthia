@@ -1,4 +1,5 @@
 import type { Tier } from "./models";
+import { buildAdaptiveGuidance, type ConversationSignals } from "./adaptive";
 
 export interface PromptCharacter {
   name: string;
@@ -35,6 +36,8 @@ export interface PromptInput {
   probeNotice?: boolean;
   /** Ordinary characters only: the schedule tool is attached, so the character may offer reminders and check-ins. */
   scheduleTool?: boolean;
+  /** Read from the visible chat by the reply handler. Left out by the scheduler, so reminders and check-ins are unchanged. */
+  adaptive?: ConversationSignals | null;
   /** Set only by the scheduler: this message is being written because a confirmed schedule came due. */
   proactive?: {
     kind: "reminder" | "follow_up";
@@ -304,6 +307,15 @@ export function buildSystemPrompt(input: PromptInput): string {
 
   sections.push(describeNow(input.now, input.timeZone));
   sections.push(`How you talk:\n${HOW_YOU_TALK.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
+
+  if (input.adaptive && !input.proactive) {
+    const guidance = buildAdaptiveGuidance(input.adaptive, {
+      isMinor: user.isMinor,
+      isSystem: character.isSystem,
+      platformSerious: Boolean(input.probeNotice),
+    });
+    if (guidance.length > 0) sections.push(guidance.join("\n"));
+  }
 
   return sections.join("\n\n");
 }

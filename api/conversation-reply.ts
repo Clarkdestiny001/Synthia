@@ -7,6 +7,7 @@ import {
   supportsReasoningEffort,
   type Tier,
 } from "./_lib/models";
+import { analyzeConversation } from "./_lib/adaptive";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
   DEFAULT_CAPABILITIES,
@@ -727,6 +728,8 @@ async function handlePost(req: Request): Promise<Response> {
     capabilities,
     isOwner,
     probeNotice: probeLevel === 1,
+    // Read from the chat itself on every message. Nothing is stored.
+    adaptive: analyzeConversation(context.history, context.userMessage),
   };
   // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
   const prompts = {
