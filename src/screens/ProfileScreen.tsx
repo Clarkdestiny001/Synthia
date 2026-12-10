@@ -111,8 +111,8 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
             </Section>
 
             <Section title="Memory & privacy">
-              <Row icon={DatabaseIcon} label="Memory" soon onClick={() => open("memory")} />
-              <Row icon={DownloadIcon} label="Import memory" soon onClick={() => open("import-memory")} />
+              <Row icon={DatabaseIcon} label="Memory" onClick={() => open("memory")} />
+              <Row icon={DownloadIcon} label="Import memory" onClick={() => open("import-memory")} />
               <Row icon={ShieldIcon} label="Data & privacy" onClick={() => open("privacy")} />
             </Section>
 

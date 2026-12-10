@@ -21,6 +21,7 @@ import {
   previousCutOff,
   shapeManualContinuation,
 } from "./_lib/longform";
+import { formatContinuity, formatMemories, queryTerms, type ContinuityRow, type RetrievedMemory } from "./_lib/memory";
 import { analyzeConversation } from "./_lib/adaptive";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
@@ -685,6 +686,68 @@ export default async function handler(req: Request): Promise<Response> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Memory: what this character knows about this person
+// ---------------------------------------------------------------------------
+interface MemoryContext {
+  memories: string[];
+  continuity?: string;
+  paused: boolean;
+}
+
+/** One database function call, as the person, that gives up quickly so a slow memory never slows the chat. */
+async function memoryRpc<T>(token: string, name: string, args: Record<string, unknown>): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(args),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      console.error("[api/conversation-reply] memory lookup failed", { name, status: response.status });
+      return null;
+    }
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The notes for the character in THIS chat. The database function decides what this character may see: its own
+ * private notes, plus anything the person explicitly shared with it. The character id comes from the chat itself,
+ * never from the request. If memory cannot be read, the chat carries on without it.
+ */
+async function loadMemoryContext(
+  user: AuthedUser,
+  characterId: string,
+  sessionId: string,
+  history: HistoryTurn[],
+  userMessage: string
+): Promise<MemoryContext> {
+  const recentUser = [userMessage, ...history.filter((turn) => turn.role === "user").slice(-2).map((turn) => turn.content)];
+  const [rows, notes, settings] = await Promise.all([
+    memoryRpc<RetrievedMemory[]>(user.token, "memory_retrieve", {
+      p_character_id: characterId,
+      p_terms: queryTerms(recentUser),
+      p_limit: 12,
+    }),
+    memoryRpc<ContinuityRow[]>(user.token, "memory_continuity", { p_character_id: characterId, p_session_id: sessionId, p_limit: 4 }),
+    rest<{ collection_paused: boolean }[]>(user.token, `memory_settings?user_id=eq.${user.id}&select=collection_paused`),
+  ]);
+  const now = new Date();
+  return {
+    memories: Array.isArray(rows) ? formatMemories(rows, now) : [],
+    continuity: Array.isArray(notes) ? formatContinuity(notes, now) : undefined,
+    paused: Boolean(settings?.[0]?.collection_paused),
+  };
+}
+
 async function handlePost(req: Request): Promise<Response> {
   // Auth first, before anything that could spend AI quota.
   const startedAt = Date.now();
@@ -759,7 +822,15 @@ async function handlePost(req: Request): Promise<Response> {
   if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
   if (continuing) tier = "code";
 
+  // Memory is read after the cheap checks above, and only for ordinary chat (reminders written by the scheduler
+  // build their own prompt). A failure here never blocks the reply.
+  const memory = await loadMemoryContext(user, context.characterId, body.sessionId, history, context.userMessage);
+  console.log("[api/conversation-reply] memory", { notes: memory.memories.length, continuity: Boolean(memory.continuity), paused: memory.paused });
+
   const promptInput = {
+    memories: memory.memories,
+    continuity: memory.continuity,
+    memoryPaused: memory.paused,
     character: context.character,
     user: userForPrompt(user.metadata),
     now: new Date(),

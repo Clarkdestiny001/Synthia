@@ -4,6 +4,7 @@ import type { Session, SessionSummary, Message, MessageFeedback } from "./conver
 import type { LLMProvider } from "../providers/llm-provider.interface";
 import type { CharacterPreview } from "../data/characters";
 import { stripDashes } from "../lib/text";
+import { noteExchange } from "../memory/memory.service";
 
 export interface OpenConversationResult {
   session: Session;
@@ -242,6 +243,8 @@ export async function sendMessage(params: SendMessageParams): Promise<SendMessag
   const characterMessage = await conversationRepository.addMessage(session.id, "character", replyText);
   // This is now the conversation that opens next time.
   await conversationRepository.touchSession(session.id).catch(() => undefined);
+  // Let memory look at the chat in the background. It never affects the conversation.
+  noteExchange(session.id, content);
 
   return { userMessage, characterMessage };
 }
