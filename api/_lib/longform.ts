@@ -36,7 +36,26 @@ export function openFenceLanguage(text: string): string {
   const index = text.lastIndexOf("```");
   if (index === -1) return "";
   const line = text.slice(index + 3).split("\n")[0] ?? "";
-  return /^[\w+#.-]{0,20}$/.test(line.trim()) ? line.trim() : "";
+  // "html index.html" has the language first, then the file name.
+  const first = line.trim().split(/[\s:]+/)[0] ?? "";
+  return /^[\w+#.-]{0,20}$/.test(first) && !line.includes("`") ? first : "";
+}
+
+/** The whole info line of the last code block that is still open, for example "html index.html". */
+export function openFenceInfo(text: string): string {
+  const index = text.lastIndexOf("```");
+  if (index === -1) return "";
+  const line = (text.slice(index + 3).split("\n")[0] ?? "").trim();
+  return line.length <= 80 && !line.includes("`") ? line : "";
+}
+
+/** The code written so far inside the last open code block (everything after its fence line). */
+export function openFenceCode(text: string): string {
+  const index = text.lastIndexOf("```");
+  if (index === -1) return "";
+  const rest = text.slice(index + 3);
+  const newline = rest.indexOf("\n");
+  return newline === -1 ? "" : rest.slice(newline + 1);
 }
 
 /**
@@ -147,14 +166,27 @@ export function stripCutNote(content: string, options: { reopen?: boolean } = {}
  * carries our note, or (for older messages saved before the note existed) ends inside a code block or
  * is a page of HTML that never reaches its closing tag.
  */
-export function previousCutOff(history: { role: string; content: string }[]): { partial: string; language: string } | null {
+export interface CutOff {
+  partial: string;
+  language: string;
+  /** The full fence line of the open block, such as "html index.html", so a continuation keeps the file name. */
+  info: string;
+  /** The code of the open block written so far. */
+  openCode: string;
+}
+
+function cutOffOf(partial: string): CutOff {
+  return { partial, language: openFenceLanguage(partial), info: openFenceInfo(partial), openCode: openFenceCode(partial) };
+}
+
+export function previousCutOff(history: { role: string; content: string }[]): CutOff | null {
   const last = history[history.length - 1];
   if (!last || last.role !== "assistant") return null;
   const stripped = stripCutNote(last.content, { reopen: true });
-  if (stripped.wasCut) return { partial: stripped.text, language: openFenceLanguage(stripped.text) };
+  if (stripped.wasCut) return cutOffOf(stripped.text);
   const text = last.content;
   const unfinishedPage = /<html[\s>]/i.test(text) && !/<\/html>/i.test(text);
-  if (hasOpenFence(text) || unfinishedPage) return { partial: text, language: openFenceLanguage(text) };
+  if (hasOpenFence(text) || unfinishedPage) return cutOffOf(text);
   return null;
 }
 
@@ -220,14 +252,17 @@ export function stitch(partial: string, continuation: string): string {
 
 /**
  * The continuation of a message the person asked to continue is saved as a new message, so it has to
- * stand on its own: if the earlier message stopped inside a code block, this one reopens it.
+ * stand on its own. When the earlier message stopped inside a code block, this one holds the WHOLE file:
+ * the code written so far plus the rest, in one block with the same fence line (so the file keeps its name
+ * and shows as one complete file card, not a second half with no beginning).
  */
-export function shapeManualContinuation(previous: { partial: string; language: string }, reply: string): string {
+export function shapeManualContinuation(previous: CutOff, reply: string): string {
   const body = normalizeContinuation(previous.partial, reply).replace(/^\n+/, "");
   if (!hasOpenFence(previous.partial)) return body;
-  // The reopened block is closed by the model's own closing fence. If it never wrote one, the caller
-  // either closes it (a finished reply) or marks the reply as cut off (an unfinished one).
-  return `\`\`\`${previous.language}\n${body}`;
+  // The block is closed by the model's own closing fence. If it never wrote one, the caller either
+  // closes it (a finished reply) or marks the reply as cut off (an unfinished one).
+  const joined = previous.openCode + body;
+  return `\`\`\`${previous.info || previous.language}\n${joined}`;
 }
 
 export interface Piece {

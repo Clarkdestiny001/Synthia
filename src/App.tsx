@@ -20,7 +20,7 @@ import { AppBackground } from "./components/BackgroundPicker";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
-import { canGoBack, currentState, goBack, initHistory, parsePath, pushScreen } from "./navigation/appHistory";
+import { canGoBack, currentState, goBack, handleOverlayPop, initHistory, parsePath, pushScreen } from "./navigation/appHistory";
 
 interface CharacterView {
   characterId: string;
@@ -145,6 +145,8 @@ function AppShell() {
   useEffect(() => {
     initHistory();
     function handlePopState() {
+      // A file viewer open over the chat takes this back step itself, and the chat stays as it is.
+      if (handleOverlayPop()) return;
       const path = window.location.pathname;
       setCharacterView(parseCharacterPath(path));
       setShowProfile(parsePath(path).kind === "profile-page");

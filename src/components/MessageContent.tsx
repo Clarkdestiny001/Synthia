@@ -1,32 +1,14 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import { planReply } from "../lib/fileDelivery";
 import { CodeBlock } from "./CodeBlock";
+import { FileCards } from "./FileCards";
 
 /**
  * Shows a character's reply the way a good chat app does: paragraphs with
  * breathing room, lists, `inline code`, and code in its own block with a small
- * toolbar (see CodeBlock). Plain React elements only, never raw HTML,
+ * toolbar (see CodeBlock), and whole files as attachment cards (see FileCards and fileDelivery). Plain React elements only, never raw HTML,
  * so nothing in a reply can inject markup.
  */
-
-type Block =
-  | { kind: "code"; info: string; code: string }
-  | { kind: "text"; text: string };
-
-/** Splits the reply into prose and fenced code blocks. An unfinished fence runs to the end. */
-function splitBlocks(text: string): Block[] {
-  const blocks: Block[] = [];
-  const fence = /```([^\n`]*)\n?([\s\S]*?)(?:```|$)/g;
-  let last = 0;
-  let match: RegExpExecArray | null;
-  while ((match = fence.exec(text)) !== null) {
-    if (match.index > last) blocks.push({ kind: "text", text: text.slice(last, match.index) });
-    blocks.push({ kind: "code", info: match[1].trim(), code: match[2].replace(/\n$/, "") });
-    last = match.index + match[0].length;
-    if (match[0].length === 0) fence.lastIndex += 1;
-  }
-  if (last < text.length) blocks.push({ kind: "text", text: text.slice(last) });
-  return blocks;
-}
 
 function renderInline(text: string): ReactNode[] {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((part, index) => {
@@ -111,25 +93,15 @@ function renderProse(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
-/** The last non empty line of the prose before a code block. A file name on its own line there names the file. */
-function lastLine(blocks: Block[], index: number): string {
-  const before = blocks[index - 1];
-  if (!before || before.kind !== "text") return "";
-  const lines = before.text.split("\n").filter((line) => line.trim() !== "");
-  return lines.length > 0 ? lines[lines.length - 1] : "";
-}
-
 export function MessageContent({ text }: { text: string }) {
-  const blocks = splitBlocks(text);
+  const segments = useMemo(() => planReply(text), [text]);
   return (
     <div className="flex min-w-0 flex-col gap-3 break-words">
-      {blocks.map((block, index) =>
-        block.kind === "code" ? (
-          <CodeBlock key={index} info={block.info} code={block.code} hint={lastLine(blocks, index)} />
-        ) : (
-          renderProse(block.text, `b${index}`)
-        )
-      )}
+      {segments.map((segment, index) => {
+        if (segment.kind === "text") return renderProse(segment.text, `b${index}`);
+        if (segment.kind === "files") return <FileCards key={`files${index}`} files={segment.files} />;
+        return <CodeBlock key={`s${index}`} info={segment.info} code={segment.code} hint={segment.hint} />;
+      })}
     </div>
   );
 }

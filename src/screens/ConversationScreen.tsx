@@ -11,6 +11,7 @@ import { AttachmentView } from "../components/AttachmentView";
 import { ImageViewer } from "../components/ImageViewer";
 import { MessageActions } from "../components/MessageActions";
 import { MessageContent } from "../components/MessageContent";
+import { messageHasFiles } from "../lib/fileDelivery";
 import { ScheduleCards } from "../components/ScheduleCards";
 import { proactiveRepository, type Schedule } from "../proactive/proactive.repository";
 import { conversationRepository } from "../conversation/conversation.repository";
@@ -834,7 +835,7 @@ export function ConversationScreen({
 
       {/* Conversation */}
       <div ref={scrollRef} onScroll={rememberScroll} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-8">
-        <div className="mx-auto flex max-w-xl flex-col">
+        <div className="mx-auto flex max-w-2xl flex-col">
           {!user && <p className="mt-8 text-center text-body text-text-secondary">Sign in to talk with {character.name}.</p>}
 
           {user && loading && <p className="mt-8 text-center text-body text-text-secondary">Loading conversation...</p>}
@@ -857,6 +858,7 @@ export function ConversationScreen({
               const newDay = isNewDay(index > 0 ? messages[index - 1].createdAt : null, message.createdAt);
               const time = formatTime(message.createdAt);
               const hasText = message.content.trim().length > 0;
+              const hasFiles = isCharacter && messageHasFiles(message.content);
               const attachmentList = message.attachments.map((attachment) => (
                 <AttachmentView key={attachment.path} attachment={attachment} onOpenImage={openImage} />
               ));
@@ -878,8 +880,8 @@ export function ConversationScreen({
                     {isCharacter && <div className="h-8 w-8 shrink-0">{shouldShowAvatar(index) && avatar("!h-8 !w-8")}</div>}
 
                     {isCharacter ? (
-                      <div className="flex min-w-0 max-w-[82%] flex-col items-start">
-                        <div className="chat-bubble-char flex min-w-0 max-w-full flex-col gap-2 px-3.5 py-2.5 text-body leading-relaxed text-text-primary">
+                      <div className={`flex min-w-0 max-w-[90%] flex-col items-start ${hasFiles ? "w-full" : ""}`}>
+                        <div className={`chat-bubble-char flex min-w-0 max-w-full flex-col gap-2 px-3.5 py-2.5 text-body leading-relaxed text-text-primary ${hasFiles ? "w-full" : ""}`}>
                           {attachmentList}
                           {hasText && <MessageContent text={message.content} />}
                         </div>
@@ -903,7 +905,7 @@ export function ConversationScreen({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex min-w-0 max-w-[80%] flex-col items-end gap-1.5">
+                      <div className="flex min-w-0 max-w-[90%] flex-col items-end gap-1.5">
                         {attachmentList}
                         {hasText && (
                           <p className="chat-bubble-user max-w-full whitespace-pre-wrap break-words px-3.5 py-2.5 text-body leading-relaxed">

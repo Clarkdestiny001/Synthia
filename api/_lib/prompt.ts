@@ -338,7 +338,10 @@ export function buildSystemPrompt(input: PromptInput): string {
   } else if (input.longOutput) {
     sections.push(
       [
-        "If this request is for code or a whole file or page, deliver the complete, working result in one fenced code block with the language name. Never leave placeholders like 'rest of the code here' or 'add more sections'. Keep any explanation short and after the block.",
+        "If this request is for code or a whole file or page, deliver the complete, working result with no placeholders like 'rest of the code here' or 'add more sections'.",
+        "Files are shown to the person as attachments. Put each file in its own fenced code block and write the file name right after the language on the opening line, for example ```html index.html or ```css style.css or ```js app.js. Use the real file names a project needs, and make every reference match them exactly (a link href, a script src, an import path). Never leave a file out and never merge several files into one block.",
+        "Write a short explanation of what you made BEFORE the files, in your own voice, and keep anything after them to a line or two. Do not paste the code again in the text.",
+        "A small snippet of a few lines that only illustrates a point is not a file: give it as a plain fenced block with just the language and no file name.",
         "Never mention token limits, character limits or output limits, and never invent one. Only say a reply was cut off if the conversation tells you it was.",
       ].join("\n")
     );

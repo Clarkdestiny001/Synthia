@@ -16,6 +16,8 @@ export interface NavState {
   idx: number;
   /** The profile was opened from this character's chat, so "Start talking" can simply go back to it. */
   fromChat?: boolean;
+  /** A full screen viewer (the file viewer) is open on top of the current screen. */
+  overlay?: boolean;
 }
 
 interface HistoryLike {
@@ -81,6 +83,53 @@ export function goBack(
 /** Test helper: forget the double tap guard. */
 export function resetBackGuard(): void {
   lastBackAt = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Overlays. A full screen viewer opened over the chat gets its own history entry, so the phone's back action
+// closes the viewer and leaves the chat exactly as it was (the chat is never unmounted).
+// ---------------------------------------------------------------------------
+let overlayClose: (() => void) | null = null;
+let skipNextPop = false;
+
+/** Opens an overlay entry. `close` is called when the person goes back with the phone's own back action. */
+export function openOverlayEntry(close: () => void, history: HistoryLike = window.history): void {
+  const next: NavState = { synthia: true, idx: depthOf(history.state) + 1, overlay: true };
+  history.pushState(next, "");
+  overlayClose = close;
+}
+
+/** Closes the open overlay from the screen itself (its own back arrow): the entry is removed again. */
+export function closeOverlayEntry(history: HistoryLike = window.history): void {
+  const close = overlayClose;
+  if (!close) return;
+  overlayClose = null;
+  skipNextPop = true;
+  close();
+  history.back();
+}
+
+/** The overlay went away for another reason (its screen unmounted). Removes its entry quietly. */
+export function dropOverlayEntry(history: HistoryLike = window.history): void {
+  if (!overlayClose) return;
+  overlayClose = null;
+  skipNextPop = true;
+  history.back();
+}
+
+/** Called first by the popstate listener. True means the overlay handled this step and nothing else should. */
+export function handleOverlayPop(): boolean {
+  if (skipNextPop) {
+    skipNextPop = false;
+    return true;
+  }
+  if (overlayClose) {
+    const close = overlayClose;
+    overlayClose = null;
+    close();
+    return true;
+  }
+  return false;
 }
 
 export type AppPath =

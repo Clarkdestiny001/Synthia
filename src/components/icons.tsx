@@ -353,3 +353,14 @@ export function ListNumbersIcon({ filled: _filled, ...props }: IconProps) {
     </Svg>
   );
 }
+
+export function WrapIcon({ filled: _filled, ...props }: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3 6h18" />
+      <path d="M3 12h15a3 3 0 1 1 0 6h-4" />
+      <path d="m16 16-2 2 2 2" />
+      <path d="M3 18h7" />
+    </Svg>
+  );
+}
