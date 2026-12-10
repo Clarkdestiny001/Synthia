@@ -33,7 +33,7 @@ import { sendGeneratedImage, sendImageClarification } from "../conversation/imag
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { ProviderError, geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
 import { generateImageFile, isImageGenerationConfigured } from "../providers/imageProvider";
-import { isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
+import { characterVoiceFor, deliveryFor, isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
 import { IMAGE_CLARIFY_QUESTION, dayLabel, detectImageIntent, formatTime, isNewDay } from "../chat/chat.logic";
 import { useVisualViewport } from "../chat/useVisualViewport";
 
@@ -242,7 +242,12 @@ export function ConversationScreen({
     speakText(
       content,
       () => setSpeakingId((current) => (current === messageId ? null : current)),
-      () => setSendError("Couldn't play the sound. Check that your phone isn't on silent and the volume is up, then try again.")
+      () => setSendError("Couldn't play the sound. Check that your phone isn't on silent and the volume is up, then try again."),
+      {
+        // This character's own voice first, then the person's global voice, then the device's best.
+        voice: characterVoiceFor(character.id, character.voice),
+        delivery: deliveryFor({ traits: character.traits, temperament: character.temperament, speakingStyle: character.speakingStyle }),
+      }
     );
   }
 

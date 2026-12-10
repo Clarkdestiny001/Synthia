@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import type { CharacterVoice } from "../voice/voiceTypes";
 
 const TABLE = "characters";
 export const AVATAR_BUCKET = "character-avatars";
@@ -16,6 +17,8 @@ export interface CharacterRow {
   temperament: string | null;
   backstory: string | null;
   behavioral_rules: string[];
+  /** Added by the voice migration. Missing until then, which simply means "Default". */
+  voice?: unknown;
   created_at: string;
   updated_at: string;
 }
@@ -29,6 +32,8 @@ export interface CharacterInput {
   temperament?: string;
   backstory?: string;
   behavioralRules?: string[];
+  /** Left out unless a voice is being set or cleared, so saving a character never depends on the voice column. */
+  voice?: CharacterVoice | null;
 }
 
 export type CharacterUpdateInput = Partial<CharacterInput>;
@@ -44,6 +49,7 @@ function toRow(input: CharacterUpdateInput, ownerId?: string): Record<string, un
   if (input.temperament !== undefined) row.temperament = input.temperament || null;
   if (input.backstory !== undefined) row.backstory = input.backstory || null;
   if (input.behavioralRules !== undefined) row.behavioral_rules = input.behavioralRules;
+  if (input.voice !== undefined) row.voice = input.voice;
   return row;
 }
 
@@ -95,6 +101,13 @@ export const characterRepository = {
   /** Changes the picture and nothing else. The update names one column, so no other field can be touched. */
   async setAvatar(id: string, avatarUrl: string): Promise<CharacterRow> {
     const { data, error } = await supabase.from(TABLE).update({ avatar_url: avatarUrl }).eq("id", id).select().single();
+    if (error) throw error;
+    return data as CharacterRow;
+  },
+
+  /** Changes the voice and nothing else. Null puts the character back on Default. */
+  async setVoice(id: string, voice: CharacterVoice | null): Promise<CharacterRow> {
+    const { data, error } = await supabase.from(TABLE).update({ voice }).eq("id", id).select().single();
     if (error) throw error;
     return data as CharacterRow;
   },

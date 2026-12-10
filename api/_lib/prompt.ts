@@ -1,6 +1,7 @@
 import type { Tier } from "./models";
 import { buildAdaptiveGuidance, type ConversationSignals } from "./adaptive";
 import { isCodeRequest } from "./longform";
+import { describeWrittenVoice } from "./writtenVoice";
 
 export interface PromptCharacter {
   name: string;
@@ -336,6 +337,8 @@ export function buildSystemPrompt(input: PromptInput): string {
 
   sections.push(PLATFORM_RULES.join("\n"));
   sections.push(describeCharacter(character).join("\n"));
+  const written = describeWrittenVoice(character);
+  if (written.length > 0) sections.push(written.join("\n"));
   sections.push(
     (character.isSystem
       ? describeSynthia(input.capabilities ?? DEFAULT_CAPABILITIES, Boolean(input.toolsAvailable), Boolean(input.isOwner), Boolean(input.probeNotice))

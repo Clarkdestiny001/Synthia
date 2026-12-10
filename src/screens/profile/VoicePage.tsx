@@ -73,14 +73,14 @@ export function VoicePage() {
         />
       </Section>
 
-      <Section title="Voice" hint="Voices come from your device, so the list is different on every phone.">
+      <Section title="Voice" hint="Your default voice for every character. A voice chosen for a specific character overrides it. Voices come from your device, so the list is different on every phone.">
         <div role="radiogroup" aria-label="Voice">
           <VoiceRow label="Device default" detail="Picks a natural voice for you" active={selected === null} onPick={() => { setChosen(null); setPreferredVoiceUri(null); }} />
           {voices.map((voice) => (
             <VoiceRow
               key={voice.uri}
               label={voice.name}
-              detail={voice.lang}
+              detail={`${voice.accent} · ${voice.quality === "premium" ? "Natural" : voice.quality === "enhanced" ? "Enhanced" : "Standard"}`}
               active={selected === voice.uri}
               onPick={() => {
                 setChosen(voice.uri);
@@ -99,6 +99,11 @@ export function VoicePage() {
         {playing ? <StopIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
         {playing ? "Stop" : "Play a sample"}
       </button>
+      <InfoCard title="Voices sounding flat?">
+        <p>Voices marked Natural or Enhanced sound the most human. Standard voices are the basic ones every device ships with.</p>
+        <p>On iPhone you can add better ones in Settings, Accessibility, Spoken Content, Voices. Download an Enhanced or Premium voice and it shows up here.</p>
+        <p>You can also give each character its own voice from their profile.</p>
+      </InfoCard>
       {problem && (
         <p role="alert" className="px-1 text-caption text-coral">
           Nothing played. Check that your phone isn't on silent and try again.

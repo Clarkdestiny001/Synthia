@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useDismiss } from "../lib/useDismiss";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EditAvatarSheet } from "../components/EditAvatarSheet";
+import { EditVoiceSheet } from "../components/EditVoiceSheet";
+import { characterVoiceFor, isSpeechSupported } from "../voice/speech";
 import { BackIcon, ChevronRightIcon, FlagIcon, MoreIcon } from "../components/icons";
 import { canEditCharacter } from "../characters/character.service";
 import { readSaved, shortDescription, talkingPoints, toggleSaved, type TalkingPoint } from "../characters/profile.logic";
@@ -15,7 +17,7 @@ interface CharacterProfileScreenProps {
   userId?: string;
   onBack: () => void;
   onStartTalking: (characterId: string) => void;
-  /** Called with the saved character after a picture change, so every list shows the new picture. */
+  /** Called with the saved character after a picture or voice change, so every list shows the change. */
   onAvatarChanged: (updated: CharacterPreview) => void;
   onReportProblem: () => void;
 }
@@ -25,6 +27,16 @@ function PencilIcon({ className = "" }: { className?: string }) {
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" />
       <path d="M13.5 6.5l4 4" />
+    </svg>
+  );
+}
+
+function VoiceIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9v6h3.5L12 19V5L7.5 9Z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6" />
+      <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
     </svg>
   );
 }
@@ -75,6 +87,8 @@ function deviceStorage(): Storage | null {
  */
 export function CharacterProfileScreen({ character, userId, onBack, onStartTalking, onAvatarChanged, onReportProblem }: CharacterProfileScreenProps) {
   const [editing, setEditing] = useState(false);
+  const [editingVoice, setEditingVoice] = useState(false);
+  const [voiceTick, setVoiceTick] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   // The ref holds the trigger and the menu: a tap anywhere else closes the menu, the trigger toggles it.
   const menuRef = useRef<HTMLDivElement>(null);
@@ -129,6 +143,12 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
                       Change picture
                     </button>
                   )}
+                  {isSpeechSupported && (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditingVoice(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
+                      <VoiceIcon className="h-4 w-4" />
+                      Change voice
+                    </button>
+                  )}
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onReportProblem(); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
                     <FlagIcon className="h-4 w-4" />
                     Report a problem
@@ -174,6 +194,19 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
               </span>
             ))}
           </div>
+        )}
+
+        {isSpeechSupported && userId && (
+          <button type="button" onClick={() => setEditingVoice(true)} className="h-card flex w-full items-center gap-3 rounded-[1.5rem] p-4 text-left active:scale-[0.99]" data-voice-tick={voiceTick}>
+            <span className="h-pill h-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
+              <VoiceIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="h-accent block text-[0.75rem] font-semibold uppercase tracking-wide">Voice</span>
+              <span className="h-text block truncate text-[1rem]">{characterVoiceFor(character.id, character.voice)?.name ?? "Default"}</span>
+            </span>
+            <ChevronRightIcon className="h-sub h-5 w-5" />
+          </button>
         )}
 
         {character.backstory && (
@@ -226,6 +259,21 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           </button>
         </div>
       </div>
+
+      {editingVoice && userId && (
+        <EditVoiceSheet
+          ownerId={canEdit ? userId : undefined}
+          character={character}
+          onClose={() => {
+            setEditingVoice(false);
+            setVoiceTick((n) => n + 1);
+          }}
+          onSaved={(updated) => {
+            setEditingVoice(false);
+            onAvatarChanged(updated);
+          }}
+        />
+      )}
 
       {editing && userId && (
         <EditAvatarSheet

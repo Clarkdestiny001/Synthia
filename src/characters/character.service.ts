@@ -6,6 +6,7 @@ import {
 } from "./character.repository";
 import { isSupabaseConfigured } from "../lib/supabase";
 import type { CharacterPreview } from "../data/characters";
+import { parseCharacterVoice, type CharacterVoice } from "../voice/voiceTypes";
 
 // Character Service → Character Repository → Supabase. This file never
 // imports the Supabase client directly, and never imports an LLM SDK.
@@ -48,6 +49,7 @@ function toPreview(row: CharacterRow): CharacterPreview {
     isSystem: row.is_system,
     visibility: row.visibility,
     createdAt: row.created_at,
+    voice: parseCharacterVoice(row.voice),
   };
 }
 
@@ -113,6 +115,17 @@ export async function changeCharacterAvatar(userId: string, character: Character
     throw error;
   }
   if (character.avatarUrl && character.avatarUrl !== url) await characterRepository.removeAvatarFile(userId, character.avatarUrl).catch(() => undefined);
+  return toPreview(row);
+}
+
+/**
+ * Gives a character its own voice (or null for Default). Only the owner may, the database enforces this too, and
+ * only the voice field is written, so personality, rules, memories and chats are never touched. Other characters
+ * keep their own voices.
+ */
+export async function changeCharacterVoice(userId: string, character: CharacterPreview, voice: CharacterVoice | null): Promise<CharacterPreview> {
+  if (character.isSystem || !character.ownerId || character.ownerId !== userId) throw new Error("not_owner");
+  const row = await characterRepository.setVoice(character.id, voice);
   return toPreview(row);
 }
 

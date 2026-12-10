@@ -23,6 +23,8 @@ import {
   Toggle,
 } from "../create/WizardParts";
 import { ChatIcon } from "../components/icons";
+import { VoicePicker } from "../components/VoicePicker";
+import { deliveryFor } from "../voice/speech";
 import {
   draftLabel,
   emptyData,
@@ -479,6 +481,20 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
               </div>
             ))}
             <p className="h-sub text-[0.8rem]">Tapping an option writes it into the speaking style above, so you can still edit the words.</p>
+
+            <div className="flex flex-col gap-2 border-t border-[var(--h-line)] pt-4">
+              <p className="h-text text-[1rem] font-semibold">Voice</p>
+              <p className="h-sub text-[0.85rem] leading-snug">
+                Optional. Pick how {data.name.trim() || "your character"} sounds when read aloud, or leave it on Default. You can change it later from their profile.
+              </p>
+              <VoicePicker
+                tone="wizard"
+                value={data.voice}
+                onChange={(voice) => update({ voice })}
+                characterName={data.name}
+                delivery={deliveryFor({ traits: data.traits, temperament: data.temperament, speakingStyle: data.speakingStyle })}
+              />
+            </div>
           </SectionCard>
         )}
 
@@ -535,6 +551,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 { label: "Traits", index: 1, body: data.traits.length ? <span className="flex flex-wrap gap-1.5">{data.traits.map((t) => <span key={t} className="rounded-full bg-[var(--h-btn)] px-3 py-1 text-[0.85rem] font-semibold text-white">{t}</span>)}</span> : dash },
                 { label: "Temperament", index: 1, body: data.temperament.trim() || dash },
                 { label: "Speaking style", index: 2, body: data.speakingStyle.trim() || dash },
+                { label: "Voice", index: 2, body: data.voice ? data.voice.name : "Default" },
                 { label: "Backstory", index: 3, body: data.backstory.trim() ? <span className="line-clamp-4">{data.backstory.trim()}</span> : dash },
                 { label: "Behaviour rules", index: 4, body: data.rules.length ? <span className="flex flex-col gap-0.5">{data.rules.map((r) => <span key={r}>{r}</span>)}</span> : dash },
               ].map((row) => (

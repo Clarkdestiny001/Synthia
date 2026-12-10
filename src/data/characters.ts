@@ -1,4 +1,5 @@
 import type { PortraitMotif } from "../components/CharacterPortrait";
+import type { CharacterVoice } from "../voice/voiceTypes";
 
 /**
  * The application's one character model. Used for demo/fallback data
@@ -45,6 +46,8 @@ export interface CharacterPreview {
   visibility?: "private" | "public";
   /** Matches the `created_at` column. */
   createdAt?: string;
+  /** Matches the `voice` column: the device voice chosen for this character, or absent for Default. */
+  voice?: CharacterVoice | null;
 }
 
 export interface ConversationPreview {
