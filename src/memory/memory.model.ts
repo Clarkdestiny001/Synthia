@@ -1,3 +1,5 @@
+import { tr } from "../i18n/store";
+
 export type MemoryKind =
   | "fact"
   | "preference"
@@ -14,22 +16,25 @@ export type MemoryKind =
 /** Kept so the older, unused extractor files still compile. New code uses MemoryKind. */
 export type MemoryType = MemoryKind;
 
-export const MEMORY_KINDS: { value: MemoryKind; label: string }[] = [
-  { value: "fact", label: "About you" },
-  { value: "preference", label: "Likes and preferences" },
-  { value: "interest", label: "Interests" },
-  { value: "routine", label: "Habits and routines" },
-  { value: "goal", label: "Goals" },
-  { value: "project", label: "Projects" },
-  { value: "relationship", label: "People" },
-  { value: "event", label: "Events" },
-  { value: "upcoming", label: "Coming up" },
-  { value: "interaction", label: "How to talk to you" },
-  { value: "other", label: "Other" },
-];
+/** Labels are looked up when called, so they follow the interface language. The stored values stay English. */
+export function memoryKinds(): { value: MemoryKind; label: string }[] {
+  return [
+    { value: "fact", label: tr("memory.kind.fact") },
+    { value: "preference", label: tr("memory.kind.preference") },
+    { value: "interest", label: tr("memory.kind.interest") },
+    { value: "routine", label: tr("memory.kind.routine") },
+    { value: "goal", label: tr("memory.kind.goal") },
+    { value: "project", label: tr("memory.kind.project") },
+    { value: "relationship", label: tr("memory.kind.relationship") },
+    { value: "event", label: tr("memory.kind.event") },
+    { value: "upcoming", label: tr("memory.kind.upcoming") },
+    { value: "interaction", label: tr("memory.kind.interaction") },
+    { value: "other", label: tr("memory.kind.other") },
+  ];
+}
 
 export function kindLabel(kind: MemoryKind): string {
-  return MEMORY_KINDS.find((item) => item.value === kind)?.label ?? "Other";
+  return memoryKinds().find((item) => item.value === kind)?.label ?? tr("memory.kind.other");
 }
 
 export type MemorySource = "conversation" | "import" | "manual";

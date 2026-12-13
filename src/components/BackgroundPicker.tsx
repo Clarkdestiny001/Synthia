@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode, type SVGProps } from "react";
+import { useT } from "../i18n";
 import {
   BUILTIN_BACKGROUNDS,
+  backgroundLabel,
   MAX_UPLOADS,
   addUpload,
   appBackgroundNow,
@@ -72,6 +74,7 @@ interface TileProps {
 }
 
 function Tile({ label, selected, onClick, image, onRemove, children }: TileProps) {
+  const { t } = useT();
   return (
     <div className="relative">
       <button
@@ -91,12 +94,12 @@ function Tile({ label, selected, onClick, image, onRemove, children }: TileProps
           </span>
         )}
         {selected && (
-          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent-strong text-white">
+          <span className="absolute end-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent-strong text-white">
             <CheckIcon className="h-3 w-3" />
           </span>
         )}
         {image && (
-          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/55 to-transparent px-1.5 pb-1 pt-4 text-left text-[0.65rem] font-medium text-white">
+          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/55 to-transparent px-1.5 pb-1 pt-4 text-start text-[0.65rem] font-medium text-white">
             {label}
           </span>
         )}
@@ -105,8 +108,8 @@ function Tile({ label, selected, onClick, image, onRemove, children }: TileProps
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`Remove ${label}`}
-          className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white active:scale-90"
+          aria-label={t("appearance.bg.removeItem", { label })}
+          className="absolute start-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white active:scale-90"
         >
           <CloseIcon className="h-3 w-3" />
         </button>
@@ -124,6 +127,7 @@ interface GridProps {
 
 /** The picker: none, your own photos, an upload button, then the built in pictures. */
 export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
+  const { t } = useT();
   useBackgroundVersion();
   const uploads = getUploads();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -145,20 +149,20 @@ export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-3 gap-2.5">
         {allowDefault && (
-          <Tile label="Same as app" selected={value === "default"} onClick={() => onChange("default")}>
+          <Tile label={t("appearance.bg.sameAsApp")} selected={value === "default"} onClick={() => onChange("default")}>
             <PictureIcon className="h-5 w-5" />
-            Same as app
+            {t("appearance.bg.sameAsApp")}
           </Tile>
         )}
-        <Tile label="None" selected={value === "none"} onClick={() => onChange("none")}>
+        <Tile label={t("appearance.bg.none")} selected={value === "none"} onClick={() => onChange("none")}>
           <CloseIcon className="h-5 w-5" />
-          None
+          {t("appearance.bg.none")}
         </Tile>
 
         {uploads.map((item, index) => (
           <Tile
             key={item.id}
-            label={`Your photo ${index + 1}`}
+            label={t("appearance.bg.yourPhotoN", { number: index + 1 })}
             image={item.dataUrl}
             selected={value === `upload:${item.id}`}
             onClick={() => onChange(`upload:${item.id}`)}
@@ -170,16 +174,16 @@ export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
         ))}
 
         {uploads.length < MAX_UPLOADS && (
-          <Tile label="Add your photo" selected={false} onClick={() => fileInput.current?.click()}>
+          <Tile label={t("appearance.bg.addPhoto")} selected={false} onClick={() => fileInput.current?.click()}>
             <span className="text-[1.5rem] leading-none text-accent">+</span>
-            {busy ? "Adding..." : "Your photo"}
+            {busy ? t("appearance.bg.adding") : t("appearance.bg.yourPhoto")}
           </Tile>
         )}
 
         {BUILTIN_BACKGROUNDS.map((item) => (
           <Tile
             key={item.id}
-            label={item.label}
+            label={backgroundLabel(item)}
             image={resolveBackground(item.id)}
             selected={value === item.id}
             onClick={() => onChange(item.id)}
@@ -201,18 +205,19 @@ export function BackgroundGrid({ value, onChange, allowDefault }: GridProps) {
 
 /** A small bar that pops up near the top the moment a new picture is picked. */
 function SavePopup({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
+  const { t } = useT();
   return (
     <div className="pointer-events-none fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] z-50 flex justify-center px-4">
       <div
         role="status"
-        className="enter-rise pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] py-1.5 pl-4 pr-1.5 shadow-[0_8px_30px_var(--shadow-color)]"
+        className="enter-rise pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] py-1.5 ps-4 pe-1.5 shadow-[0_8px_30px_var(--shadow-color)]"
       >
-        <span className="text-caption font-medium text-text-secondary">Previewing</span>
+        <span className="text-caption font-medium text-text-secondary">{t("appearance.bg.previewing")}</span>
         <button type="button" onClick={onCancel} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
-          Cancel
+          {t("common.cancel")}
         </button>
         <button type="button" onClick={onSave} className="rounded-full bg-accent-strong px-4 py-1.5 text-caption font-semibold text-white active:scale-95">
-          Save
+          {t("common.save")}
         </button>
       </div>
     </div>
@@ -256,6 +261,7 @@ export function AppBackgroundSetting() {
 
 /** Bottom sheet opened from a chat's header to pick that chat's background. */
 export function ChatBackgroundSheet({ characterId, characterName, onClose }: { characterId: string; characterName: string; onClose: () => void }) {
+  const { t } = useT();
   useBackgroundVersion();
   const saved = getChatChoice(characterId);
   const [draft, setDraft] = useState<string | null>(null);
@@ -282,20 +288,20 @@ export function ChatBackgroundSheet({ characterId, characterName, onClose }: { c
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center">
-      <button type="button" aria-label="Close" onClick={close} className="absolute inset-0 cursor-default bg-black/25" />
+      <button type="button" aria-label={t("common.close")} onClick={close} className="absolute inset-0 cursor-default bg-black/25" />
       {changed && <SavePopup onSave={save} onCancel={close} />}
       <div
         role="dialog"
-        aria-label="Chat background"
+        aria-label={t("appearance.bg.chatBackground")}
         className="enter-rise relative flex max-h-[82dvh] w-full max-w-xl flex-col gap-3 rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_var(--shadow-color)]"
       >
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-body font-semibold text-text-primary">Chat background</p>
-            <p className="truncate text-[0.75rem] text-text-tertiary">Only for your chat with {characterName}</p>
+            <p className="text-body font-semibold text-text-primary">{t("appearance.bg.chatBackground")}</p>
+            <p className="truncate text-[0.75rem] text-text-tertiary">{t("appearance.bg.onlyFor", { name: characterName })}</p>
           </div>
           <button type="button" onClick={close} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
-            Close
+            {t("common.close")}
           </button>
         </div>
         <div className="overflow-y-auto pb-1">

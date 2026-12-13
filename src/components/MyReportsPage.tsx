@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { STATUS_LABEL, REPORT_CATEGORIES, reportReference, reportRepository, type MyReport } from "../reports/report.repository";
+import { formatDate, useT } from "../i18n";
+import { statusLabel, reportCategories, reportReference, reportRepository, type MyReport } from "../reports/report.repository";
 
 /** Profile, Support, My reports. Shows the person's own reports and their status. */
 export function MyReportsPage() {
+  const { t, tn } = useT();
   const [reports, setReports] = useState<MyReport[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -17,10 +19,10 @@ export function MyReportsPage() {
     };
   }, []);
 
-  if (failed) return <p className="text-body text-text-secondary">Couldn't load your reports. Go back and try again.</p>;
-  if (!reports) return <p className="text-body text-text-secondary">Loading...</p>;
+  if (failed) return <p className="text-body text-text-secondary">{t("report.mine.loadFailed")}</p>;
+  if (!reports) return <p className="text-body text-text-secondary">{t("common.loading")}</p>;
   if (reports.length === 0) {
-    return <p className="text-body text-text-secondary">You haven't sent any reports. If an avatar crosses a line, use Report in its chat menu.</p>;
+    return <p className="text-body text-text-secondary">{t("report.mine.empty")}</p>;
   }
 
   return (
@@ -30,19 +32,20 @@ export function MyReportsPage() {
           <div className="flex items-center gap-2">
             <p className="min-w-0 flex-1 truncate text-body font-semibold text-text-primary">{report.characterName}</p>
             <span className="rounded-full bg-[var(--glass-1-bg)] px-2.5 py-0.5 text-[0.75rem] font-semibold text-text-secondary">
-              {STATUS_LABEL[report.status]}
+              {statusLabel(report.status)}
             </span>
           </div>
           <p className="text-caption text-text-secondary">
-            {REPORT_CATEGORIES.find((item) => item.value === report.category)?.label}, {report.evidenceCount} message
-            {report.evidenceCount === 1 ? "" : "s"}
+            {tn("report.mine.count", report.evidenceCount, {
+              category: reportCategories().find((item) => item.value === report.category)?.label ?? "",
+            })}
           </p>
           <p className="text-[0.75rem] text-text-tertiary">
-            Ref {reportReference(report.id)} · {new Date(report.createdAt).toLocaleDateString()}
+            {t("report.mine.ref", { ref: reportReference(report.id), date: formatDate(report.createdAt) })}
           </p>
         </div>
       ))}
-      <p className="px-1 pt-1 text-[0.75rem] text-text-tertiary">"Received" means it is saved. It is not a promise of a review or an outcome.</p>
+      <p className="px-1 pt-1 text-[0.75rem] text-text-tertiary">{t("report.mine.note")}</p>
     </div>
   );
 }

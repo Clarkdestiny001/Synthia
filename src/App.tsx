@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback, type ReactElement } from "react";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
+import { I18nProvider, useT } from "./i18n";
 import { SignInScreen } from "./auth/SignInScreen";
 import { AppHeader } from "./navigation/AppHeader";
 import { BottomNav, type RouteKey } from "./navigation/BottomNav";
@@ -46,6 +47,7 @@ function CenteredMessage({ label }: { label: string }) {
 }
 
 function AppShell() {
+  const { t } = useT();
   const { user, loading: authLoading, linkError, clearLinkError } = useAuth();
 
   const [route, setRoute] = useState<RouteKey>("home");
@@ -238,7 +240,7 @@ function AppShell() {
 
     if (showProfile && !characterView) {
       // While the saved sign-in is still being read, do not flash the sign-in screen (it uses the phone's appearance).
-      if (authLoading) return <CenteredMessage label="Loading..." />;
+      if (authLoading) return <CenteredMessage label={t("common.loading")} />;
       if (!user) {
         return <SignInScreen onBack={closeProfilePage} />;
       }
@@ -253,11 +255,11 @@ function AppShell() {
 
     if (characterView) {
       if (activeCharacterLoading || !activeCharacter) {
-        return <CenteredMessage label={activeCharacterLoading ? "Loading..." : "That character couldn't be found."} />;
+        return <CenteredMessage label={activeCharacterLoading ? t("common.loading") : t("app.characterNotFound")} />;
       }
 
       if (characterView.chat) {
-        if (authLoading) return <CenteredMessage label="Loading..." />;
+        if (authLoading) return <CenteredMessage label={t("common.loading")} />;
         if (!user) return <SignInScreen onBack={() => closeChat(activeCharacter.id)} />;
         return (
           <ConversationScreen
@@ -311,7 +313,7 @@ function AppShell() {
         <main className="pb-32">
           {route === "home" &&
             (charactersLoading && characters.length === 0 && ownCharacters.length === 0 ? (
-              <CenteredMessage label="Loading characters..." />
+              <CenteredMessage label={t("discover.loading")} />
             ) : (
               <>
                 {loadFailed && !charactersLoading && (
@@ -355,7 +357,7 @@ function AppShell() {
           )}
           {route === "create" &&
             (authLoading ? (
-              <CenteredMessage label="Loading..." />
+              <CenteredMessage label={t("common.loading")} />
             ) : user ? (
               <CreateCharacterScreen onCreated={handleCharacterCreated} onCancel={() => setRoute("home")} />
             ) : (
@@ -389,7 +391,9 @@ function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <AppShell />
+        <I18nProvider>
+          <AppShell />
+        </I18nProvider>
       </AuthProvider>
     </ThemeProvider>
   );

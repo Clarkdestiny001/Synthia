@@ -1,3 +1,5 @@
+import { tr } from "../i18n";
+
 /** Picture rules and the maths for the crop box. Kept free of the screen so it can be tested on its own. */
 
 export const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"] as
@@ -12,15 +14,15 @@ export const OUTPUT_SIZE = 512;
 /** A friendly reason the file cannot be used, or null when it is fine. */
 export function checkImageFile(file: { type: string;size: number }): string | null {
   if (!file.type || !(ACCEPTED_TYPES as readonly string[]).includes(file.type)) {
-    return "That file type isn't supported. Please choose a JPEG, PNG or WebP picture.";
+    return tr("character.image.badType");
   }
-  if (file.size <= 0) return "That file looks empty. Please choose another picture.";
-  if (file.size > MAX_INPUT_BYTES) return "That picture is too big. Please choose one under 12 MB.";
+  if (file.size <= 0) return tr("character.image.empty");
+  if (file.size > MAX_INPUT_BYTES) return tr("character.image.tooBig");
   return null;
 }
 
 export function checkImageSize(width: number, height: number): string | null {
-  if (Math.min(width, height) < MIN_SIDE) return `That picture is too small. Please choose one at least ${MIN_SIDE} px wide and tall.`;
+  if (Math.min(width, height) < MIN_SIDE) return tr("character.image.tooSmall", { min: MIN_SIDE });
   return null;
 }
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT, formatNumber } from "../i18n";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { ChevronRightIcon } from "../components/icons";
@@ -23,6 +24,7 @@ interface ChatsScreenProps {
  * that chat. "Previous chats" lists all the chats with that character. Nothing here changes any conversation.
  */
 export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onSignIn }: ChatsScreenProps) {
+  const { t } = useT();
   const { chats, loading, failed, reload } = useChats(userId, { known });
   const [history, setHistory] = useState<ChatEntry | null>(null);
 
@@ -31,36 +33,36 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onS
       <div className="home-scene" aria-hidden="true" />
       <div className="enter-rise mx-auto flex max-w-xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-8">
         <div>
-          <h1 className="h-text text-[1.7rem] font-semibold leading-tight">Chats</h1>
-          <p className="h-sub text-[0.95rem]">Pick up any conversation. Every chat is kept.</p>
+          <h1 className="h-text text-[1.7rem] font-semibold leading-tight">{t("nav.chats")}</h1>
+          <p className="h-sub text-[0.95rem]">{t("chats.subtitle")}</p>
         </div>
 
         {!userId && (
           <div className="h-card flex flex-col items-center gap-3 rounded-[1.5rem] p-6 text-center">
-            <p className="h-text text-[1.05rem] font-semibold">Sign in to see your chats</p>
+            <p className="h-text text-[1.05rem] font-semibold">{t("chats.signInPrompt")}</p>
             <button type="button" onClick={onSignIn} className="h-btn rounded-full px-6 py-2.5 text-[0.95rem] font-semibold active:scale-95">
-              Sign in
+              {t("auth.signIn")}
             </button>
           </div>
         )}
 
-        {userId && loading && <p className="h-sub py-8 text-center text-[0.95rem]">Loading your chats...</p>}
+        {userId && loading && <p className="h-sub py-8 text-center text-[0.95rem]">{t("chats.loading")}</p>}
 
         {userId && !loading && failed && (
           <div className="h-card flex items-center gap-3 rounded-[1.5rem] p-4">
-            <p className="h-sub flex-1 text-[0.95rem]">Your chats didn't load.</p>
+            <p className="h-sub flex-1 text-[0.95rem]">{t("chats.loadFailed")}</p>
             <button type="button" onClick={reload} className="h-accent text-[0.95rem] font-semibold active:opacity-70">
-              Try again
+              {t("common.retry")}
             </button>
           </div>
         )}
 
         {userId && !loading && !failed && chats.length === 0 && (
           <div className="h-card flex flex-col items-center gap-3 rounded-[1.5rem] p-6 text-center">
-            <p className="h-text text-[1.05rem] font-semibold">No chats yet</p>
-            <p className="h-sub text-[0.95rem]">When you talk to a character, the conversation shows up here.</p>
+            <p className="h-text text-[1.05rem] font-semibold">{t("chats.empty.title")}</p>
+            <p className="h-sub text-[0.95rem]">{t("chats.empty.body")}</p>
             <button type="button" onClick={() => onNavigate("home")} className="h-btn rounded-full px-6 py-2.5 text-[0.95rem] font-semibold active:scale-95">
-              Find someone to talk to
+              {t("chats.empty.cta")}
             </button>
           </div>
         )}
@@ -70,7 +72,7 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onS
             <button
               type="button"
               onClick={() => onOpenConversation(entry.character.id, entry.latest.session.id)}
-              className="flex items-center gap-3 text-left active:opacity-80"
+              className="flex items-center gap-3 text-start active:opacity-80"
             >
               <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl">
                 <CharacterPortrait id={entry.character.id} name={entry.character.name} hue={entry.character.hue} motif={entry.character.motif} imageUrl={entry.character.avatarUrl} size="fill" />
@@ -80,7 +82,7 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onS
                   <span className="h-text min-w-0 flex-1 truncate text-[1.05rem] font-semibold">{entry.character.name}</span>
                   <span className="h-sub shrink-0 text-[0.8rem]">{timeAgo(entry.latest.lastAt)}</span>
                 </span>
-                <span className="h-sub block truncate text-[0.9rem]">{entry.latest.preview || "Open this chat"}</span>
+                <span className="h-sub block truncate text-[0.9rem]">{entry.latest.preview || t("chats.openChat")}</span>
               </span>
               <ChevronRightIcon className="h-text h-5 w-5 shrink-0" />
             </button>
@@ -90,7 +92,7 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onS
                 onClick={() => setHistory(entry)}
                 className="h-accent self-start rounded-full border border-[var(--h-line)] px-3.5 py-1.5 text-[0.85rem] font-semibold active:opacity-70"
               >
-                Previous chats ({entry.count})
+                {t("chats.previous", { count: formatNumber(entry.count) })}
               </button>
             )}
           </div>

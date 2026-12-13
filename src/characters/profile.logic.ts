@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { CharacterPreview } from "../data/characters";
 
 /** A short line under the name, from the character's real backstory (first sentence), else its traits. Never invented. */
@@ -21,10 +22,10 @@ export interface TalkingPoint {
 /** What makes this character interesting to talk to, taken only from the fields the character really has. */
 export function talkingPoints(character: Pick<CharacterPreview, "speakingStyle" | "temperament" | "traits">): TalkingPoint[] {
   const points: TalkingPoint[] = [];
-  if (character.speakingStyle?.trim()) points.push({ key: "style", label: "How they talk", text: character.speakingStyle.trim() });
-  if (character.temperament?.trim()) points.push({ key: "vibe", label: "Their vibe", text: character.temperament.trim() });
+  if (character.speakingStyle?.trim()) points.push({ key: "style", label: tr("app.talkingPoint.style"), text: character.speakingStyle.trim() });
+  if (character.temperament?.trim()) points.push({ key: "vibe", label: tr("app.talkingPoint.vibe"), text: character.temperament.trim() });
   const traits = (character.traits ?? []).filter(Boolean);
-  if (traits.length) points.push({ key: "personality", label: "Personality", text: traits.slice(0, 4).join(", ") });
+  if (traits.length) points.push({ key: "personality", label: tr("app.talkingPoint.personality"), text: traits.slice(0, 4).join(", ") });
   return points;
 }
 

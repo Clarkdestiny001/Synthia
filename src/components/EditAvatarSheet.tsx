@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useT } from "../i18n";
 import { AVATAR_LIBRARY } from "../characters/avatarLibrary";
 import { changeCharacterAvatar, type AvatarChoice } from "../characters/character.service";
 import type { CharacterPreview } from "../data/characters";
@@ -41,6 +42,7 @@ const FRAME = 256;
  * about the character.
  */
 export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, title, confirmLabel }: EditAvatarSheetProps) {
+  const { t } = useT();
   const [picked, setPicked] = useState<Picked | null>(null);
   const [showLibrary, setShowLibrary] = useState(false);
   const [crop, setCrop] = useState<CropState>({ zoom: 1, x: 0, y: 0 });
@@ -74,7 +76,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
       setCrop({ zoom: 1, x: 0, y: 0 });
       setPicked({ kind: "file", img, objectUrl: url });
     } catch {
-      setError("We couldn't open that picture. Please try another one.");
+      setError(t("character.avatar.errOpen"));
     }
   }
 
@@ -130,10 +132,10 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
       const message = e instanceof Error ? e.message : "";
       setError(
         message === "not_owner"
-          ? "Only the person who made this character can change its picture."
+          ? t("character.avatar.errNotOwner")
           : message === "too_big"
-            ? "That picture is still too big after shrinking it. Please try a different one."
-            : "We couldn't save the new picture. Check your connection and try again."
+            ? t("character.avatar.errTooBig")
+            : t("character.avatar.errSave")
       );
       setBusy(false);
     }
@@ -144,16 +146,16 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <button type="button" aria-label="Cancel" onClick={busy ? undefined : onClose} className="absolute inset-0 cursor-default bg-black/50" />
+      <button type="button" aria-label={t("common.cancel")} onClick={busy ? undefined : onClose} className="absolute inset-0 cursor-default bg-black/50" />
       <div
         role="dialog"
-        aria-label="Change picture"
+        aria-label={t("character.changePicture")}
         className="enter-rise relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_var(--shadow-color)]"
       >
         <div className="flex items-center gap-2">
-          <p className="flex-1 text-body font-semibold text-text-primary">{title ?? `Change ${character.name}'s picture`}</p>
+          <p className="flex-1 text-body font-semibold text-text-primary">{title ?? t("character.avatar.title", { name: character.name })}</p>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95 disabled:opacity-50">
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
 
@@ -162,7 +164,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
           {file && shown ? (
             <div
               role="img"
-              aria-label="Drag to move the picture"
+              aria-label={t("character.avatar.dragAria")}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -198,36 +200,36 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
                 max={4}
                 step={0.01}
                 value={crop.zoom}
-                aria-label="Zoom"
+                aria-label={t("character.avatar.zoom")}
                 onChange={(event) => applyCrop({ ...crop, zoom: Number(event.target.value) })}
                 className="w-full accent-[var(--accent-strong)]"
               />
-              <p className="text-center text-[0.75rem] text-text-tertiary">Drag to reposition. Pinch or slide to zoom.</p>
+              <p className="text-center text-[0.75rem] text-text-tertiary">{t("character.avatar.dragHint")}</p>
             </div>
           ) : (
-            <p className="text-[0.75rem] text-text-tertiary">{picked ? "This is how it will look." : "Current picture"}</p>
+            <p className="text-[0.75rem] text-text-tertiary">{picked ? t("character.avatar.looksLike") : t("character.avatar.current")}</p>
           )}
         </div>
 
         <div className="grid grid-cols-3 gap-2">
           <button type="button" onClick={() => setShowLibrary((v) => !v)} className={`flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98] ${showLibrary ? "border-accent-strong" : "border-[var(--glass-1-border)]"}`}>
             <ImageIcon className="h-6 w-6" />
-            Choose an avatar
+            {t("character.avatar.chooseAvatar")}
           </button>
           <button type="button" onClick={() => uploadRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98]">
             <FileIcon className="h-6 w-6" />
-            Upload a picture
+            {t("character.avatar.upload")}
           </button>
           <button type="button" onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98]">
             <CameraIcon className="h-6 w-6" />
-            Take a photo
+            {t("character.avatar.takePhoto")}
           </button>
         </div>
         <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
         <input ref={cameraRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
 
         {showLibrary && (
-          <div className="grid grid-cols-4 gap-2" role="listbox" aria-label="Avatar library">
+          <div className="grid grid-cols-4 gap-2" role="listbox" aria-label={t("character.avatar.library")}>
             {AVATAR_LIBRARY.map((avatar) => {
               const on = picked?.kind === "library" && picked.url === avatar.url;
               return (
@@ -242,7 +244,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
                 >
                   <img src={avatar.url} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
                   {on && (
-                    <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent-strong text-white">
+                    <span className="absolute end-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent-strong text-white">
                       <CheckIcon className="h-3 w-3" />
                     </span>
                   )}
@@ -260,10 +262,10 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
 
         <div className="flex gap-2">
           <button type="button" onClick={onClose} disabled={busy} className="flex-1 rounded-full border border-[var(--glass-1-border)] px-4 py-3 text-caption font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
-            Cancel
+            {t("common.cancel")}
           </button>
           <button type="button" onClick={() => void save()} disabled={!picked || busy} className="flex-[1.4] rounded-full bg-accent-strong px-4 py-3 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-50">
-            {busy ? "Saving..." : (confirmLabel ?? "Save changes")}
+            {busy ? t("common.saving") : (confirmLabel ?? t("character.avatar.saveChanges"))}
           </button>
         </div>
       </div>

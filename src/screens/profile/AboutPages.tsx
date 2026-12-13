@@ -1,50 +1,51 @@
+import { useT } from "../../i18n";
 import { InfoCard, PrimaryButton, Row, Section, ComingSoon } from "./ui";
 import { FlagIcon, ChatIcon } from "../../components/icons";
 
 export function AboutPage() {
+  const { t } = useT();
   const host = typeof window !== "undefined" ? window.location.host : "";
   return (
     <>
       <InfoCard title="Synthia">
-        <p>An AI companion platform. Talk with AI characters, discover new ones, or create your own.</p>
-        <p>Characters are AI, not real people.</p>
+        <p>{t("profile.about.intro")}</p>
+        <p>{t("profile.about.notReal")}</p>
       </InfoCard>
       <Section>
-        <Row icon={FlagIcon} label="Address" value={host || "synthiaai.vercel.app"} />
+        <Row icon={FlagIcon} label={t("profile.about.address")} value={host || "synthiaai.vercel.app"} />
       </Section>
     </>
   );
 }
 
 export function UpdatesPage() {
+  const { t } = useT();
   return (
     <>
-      <InfoCard title="You are up to date by default">
-        <p>
-          Synthia is a web app. New versions go live on the server, and you get the newest one each time the app loads.
-          There is nothing to download or install.
-        </p>
-        <p>If something looks out of date, reload to fetch the latest version.</p>
+      <InfoCard title={t("profile.updates.title")}>
+        <p>{t("profile.updates.body1")}</p>
+        <p>{t("profile.updates.body2")}</p>
       </InfoCard>
-      <PrimaryButton onClick={() => window.location.reload()}>Reload Synthia</PrimaryButton>
+      <PrimaryButton onClick={() => window.location.reload()}>{t("profile.updates.reload")}</PrimaryButton>
     </>
   );
 }
 
 export function LegalPage({ onReportAvatar, onReportProblem }: { onReportAvatar: () => void; onReportProblem: () => void }) {
+  const { t } = useT();
   return (
     <>
-      <InfoCard title="Staying safe">
-        <p>Characters are AI. Don't share passwords or financial details in a chat.</p>
-        <p>You must be at least 13 to use Synthia.</p>
-        <p>If an avatar or a chat is not okay, report it. You can follow your reports in My reports.</p>
+      <InfoCard title={t("profile.legal.title")}>
+        <p>{t("profile.legal.ai")}</p>
+        <p>{t("profile.legal.age")}</p>
+        <p>{t("profile.legal.reportHint")}</p>
       </InfoCard>
-      <Section title="Report">
-        <Row icon={FlagIcon} label="Report an avatar" onClick={onReportAvatar} />
-        <Row icon={ChatIcon} label="Report a problem" onClick={onReportProblem} />
+      <Section title={t("profile.legal.reportSection")}>
+        <Row icon={FlagIcon} label={t("profile.reportAvatar")} onClick={onReportAvatar} />
+        <Row icon={ChatIcon} label={t("profile.reportProblem")} onClick={onReportProblem} />
       </Section>
-      <ComingSoon title="Terms of Service and Privacy Policy">
-        <p>These documents are not published yet. They will be linked here once they are.</p>
+      <ComingSoon title={t("profile.legal.termsTitle")}>
+        <p>{t("profile.legal.termsBody")}</p>
       </ComingSoon>
     </>
   );

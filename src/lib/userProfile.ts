@@ -4,6 +4,8 @@
  * and handed to the characters so they use the right name and pronouns.
  */
 
+import { tr } from "../i18n/store";
+
 export type Gender = "male" | "female";
 
 /** Youngest age that can create an account. */
@@ -40,12 +42,12 @@ export function ageFromDateOfBirth(dateOfBirth: string, now: Date = new Date()):
 
 /** Returns a friendly message if something is wrong, or null when all is fine. */
 export function validateSignUpProfile(input: { name: string; dateOfBirth: string; gender: Gender | null }): string | null {
-  if (cleanName(input.name).length < 2) return "Enter your name.";
-  if (!input.dateOfBirth) return "Enter your date of birth.";
+  if (cleanName(input.name).length < 2) return tr("auth.val.name");
+  if (!input.dateOfBirth) return tr("auth.val.dob");
   const age = ageFromDateOfBirth(input.dateOfBirth);
-  if (age === undefined || age < 0 || age > 120) return "That date of birth doesn't look right.";
-  if (age < MIN_AGE) return `You need to be at least ${MIN_AGE} to use Synthia.`;
-  if (!input.gender) return "Choose male or female.";
+  if (age === undefined || age < 0 || age > 120) return tr("auth.val.dobInvalid");
+  if (age < MIN_AGE) return tr("auth.val.minAge", { age: MIN_AGE });
+  if (!input.gender) return tr("auth.val.gender");
   return null;
 }
 

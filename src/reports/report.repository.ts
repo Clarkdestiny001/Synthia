@@ -1,14 +1,18 @@
 import { supabase } from "../lib/supabase";
+import { tr } from "../i18n/store";
 
 export type ReportCategory = "inappropriate" | "harassment" | "unsafe" | "impersonation" | "other";
 
-export const REPORT_CATEGORIES: { value: ReportCategory; label: string }[] = [
-  { value: "inappropriate", label: "Inappropriate behaviour" },
-  { value: "harassment", label: "Harassment or bullying" },
-  { value: "unsafe", label: "Unsafe or harmful content" },
-  { value: "impersonation", label: "Pretending to be someone real" },
-  { value: "other", label: "Something else" },
-];
+/** Labels are looked up when called, so they follow the interface language. Stored values stay English. */
+export function reportCategories(): { value: ReportCategory; label: string }[] {
+  return [
+    { value: "inappropriate", label: tr("report.cat.inappropriate") },
+    { value: "harassment", label: tr("report.cat.harassment") },
+    { value: "unsafe", label: tr("report.cat.unsafe") },
+    { value: "impersonation", label: tr("report.cat.impersonation") },
+    { value: "other", label: tr("report.cat.other") },
+  ];
+}
 
 export const MAX_REPORT_MESSAGES = 20;
 
@@ -37,12 +41,12 @@ export interface MyReport {
 /** Why a submit failed, in words a person can use. */
 export function reportErrorMessage(error: unknown): string {
   const text = String((error as { message?: unknown })?.message ?? "");
-  if (text.includes("rate_limited")) return "You have reached the report limit for now. Please try again a bit later.";
-  if (text.includes("too_many_messages")) return `You can attach up to ${MAX_REPORT_MESSAGES} messages.`;
-  if (text.includes("no_messages_selected")) return "Pick at least one message to attach.";
-  if (text.includes("reports_unavailable")) return "Reports are switched off right now.";
-  if (text.includes("messages_not_found") || text.includes("session_not_found")) return "Those messages couldn't be found. Close this and try again.";
-  return "The report didn't go through. Nothing was saved. Please try again.";
+  if (text.includes("rate_limited")) return tr("report.err.rateLimited");
+  if (text.includes("too_many_messages")) return tr("report.err.tooMany", { max: MAX_REPORT_MESSAGES });
+  if (text.includes("no_messages_selected")) return tr("report.err.noMessages");
+  if (text.includes("reports_unavailable")) return tr("report.err.unavailable");
+  if (text.includes("messages_not_found") || text.includes("session_not_found")) return tr("report.err.notFound");
+  return tr("report.err.failed");
 }
 
 export const reportRepository = {
@@ -62,7 +66,7 @@ export const reportRepository = {
     }[];
     return rows.map((row) => {
       const character = Array.isArray(row.characters) ? row.characters[0] : row.characters;
-      return { sessionId: row.id, characterId: row.character_id, characterName: character?.name ?? "Character" };
+      return { sessionId: row.id, characterId: row.character_id, characterName: character?.name ?? tr("memory.aCharacter") };
     });
   },
 
@@ -121,9 +125,15 @@ export function reportReference(id: string): string {
   return id.slice(0, 8).toUpperCase();
 }
 
-export const STATUS_LABEL: Record<MyReport["status"], string> = {
-  received: "Received",
-  under_review: "Under review",
-  resolved: "Resolved",
-  dismissed: "Closed",
-};
+export function statusLabel(status: MyReport["status"]): string {
+  switch (status) {
+    case "received":
+      return tr("report.status.received");
+    case "under_review":
+      return tr("report.status.underReview");
+    case "resolved":
+      return tr("report.status.resolved");
+    default:
+      return tr("report.status.closed");
+  }
+}

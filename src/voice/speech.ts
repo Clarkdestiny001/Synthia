@@ -13,6 +13,7 @@
  * the sound comes from, so a hosted voice service can replace this file later.
  */
 
+import { getLanguage, tr } from "../i18n";
 import { sameVoice, type CharacterVoice } from "./voiceTypes";
 
 export { sameVoice };
@@ -27,9 +28,9 @@ export const isSpeechSupported: boolean =
 export type VoiceRate = "slow" | "normal" | "fast";
 
 export const VOICE_RATES: { value: VoiceRate; label: string; rate: number }[] = [
-  { value: "slow", label: "Slow", rate: 0.85 },
-  { value: "normal", label: "Normal", rate: 1 },
-  { value: "fast", label: "Fast", rate: 1.2 },
+  { value: "slow", get label() { return tr("voice.rate.slow"); }, rate: 0.85 },
+  { value: "normal", get label() { return tr("voice.rate.normal"); }, rate: 1 },
+  { value: "fast", get label() { return tr("voice.rate.fast"); }, rate: 1.2 },
 ];
 
 export const VOICE_RATE_KEY = "synthia-voice-rate";
@@ -134,7 +135,7 @@ function qualityOf(voice: SpeechSynthesisVoice): VoiceQuality {
 
 function regionNames(): Intl.DisplayNames | null {
   try {
-    return new Intl.DisplayNames(["en"], { type: "region" });
+    return new Intl.DisplayNames([getLanguage()], { type: "region" });
   } catch {
     return null;
   }
@@ -142,7 +143,7 @@ function regionNames(): Intl.DisplayNames | null {
 
 function languageNames(): Intl.DisplayNames | null {
   try {
-    return new Intl.DisplayNames(["en"], { type: "language" });
+    return new Intl.DisplayNames([getLanguage()], { type: "language" });
   } catch {
     return null;
   }

@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type SVGProps } from "react";
 import { CheckIcon, CloseIcon } from "../components/icons";
+import { useT } from "../i18n";
 import { LIMITS, STEPS } from "./wizard.logic";
 
 /** Small building blocks for the character wizard. Colours come from the Home look (home.css) so it follows the theme. */
@@ -48,8 +49,9 @@ export const ArrowLeftIcon = (p: SVGProps<SVGSVGElement>) => (
 
 /** Six steps in a row. Finished steps show a tick, the current one is ringed, and visited steps can be tapped. */
 export function Stepper({ step, reached, done, onGo }: { step: number; reached: number; done: boolean[]; onGo: (index: number) => void }) {
+  const { t } = useT();
   return (
-    <nav aria-label="Progress" className="flex items-center justify-center">
+    <nav aria-label={t("create.stepper.progress")} className="flex items-center justify-center">
       {STEPS.map((info, index) => {
         const current = index === step;
         const complete = !current && done[index];
@@ -62,7 +64,7 @@ export function Stepper({ step, reached, done, onGo }: { step: number; reached: 
               disabled={!canGo}
               onClick={() => onGo(index)}
               aria-current={current ? "step" : undefined}
-              aria-label={`Step ${index + 1}, ${info.label}${complete ? ", done" : ""}`}
+              aria-label={t(complete ? "create.stepper.stepDone" : "create.stepper.step", { n: index + 1, label: info.label })}
               className={`flex h-8 w-8 items-center justify-center rounded-full text-[0.8rem] font-bold transition duration-fast ease-out ${
                 complete
                   ? "bg-[var(--h-btn)] text-white"
@@ -137,7 +139,7 @@ export function Toggle({ label, hint, on, onChange }: { label: string; hint?: st
       role="switch"
       aria-checked={on}
       onClick={() => onChange(!on)}
-      className="h-card flex w-full items-center gap-3 rounded-[1.25rem] px-4 py-3.5 text-left active:scale-[0.99]"
+      className="h-card flex w-full items-center gap-3 rounded-[1.25rem] px-4 py-3.5 text-start active:scale-[0.99]"
     >
       <span className="min-w-0 flex-1">
         <span className="h-text block text-[1rem] font-semibold">{label}</span>
@@ -166,6 +168,7 @@ export function TagInput({
   max: number;
   maxEach: number;
 }) {
+  const { t } = useT();
   const [draft, setDraft] = useState("");
   const full = values.length >= max;
 
@@ -192,19 +195,19 @@ export function TagInput({
           }}
           onBlur={commit}
           enterKeyHint="done"
-          placeholder={full ? `That's the most (${max})` : placeholder}
+          placeholder={full ? t("create.tag.max", { max }) : placeholder}
           className={inputClass}
         />
         <button type="button" onClick={commit} disabled={!draft.trim() || full} className="h-btn shrink-0 rounded-full px-5 text-[0.95rem] font-semibold active:scale-95 disabled:opacity-40">
-          Add
+          {t("create.tag.add")}
         </button>
       </div>
       {values.length > 0 && (
         <ul className="flex flex-col gap-2">
           {values.map((value) => (
-            <li key={value} className="h-card flex items-center gap-2 rounded-2xl py-2 pl-4 pr-2">
+            <li key={value} className="h-card flex items-center gap-2 rounded-2xl py-2 ps-4 pe-2">
               <span className="h-text min-w-0 flex-1 break-words text-[0.95rem]">{value}</span>
-              <button type="button" onClick={() => onChange(values.filter((v) => v !== value))} aria-label={`Remove ${value}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full active:scale-90">
+              <button type="button" onClick={() => onChange(values.filter((v) => v !== value))} aria-label={t("create.tag.remove", { value })} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full active:scale-90">
                 <CloseIcon className="h-sub h-4 w-4" />
               </button>
             </li>

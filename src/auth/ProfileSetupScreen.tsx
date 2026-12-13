@@ -3,9 +3,8 @@ import { CheckIcon, ChevronRightIcon, UserIcon } from "../components/icons";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { useSystemAppearance } from "../theme/ThemeProvider";
 import { cleanName, validateSignUpProfile, type Gender } from "../lib/userProfile";
+import { useT, formatDate } from "../i18n";
 import { useAuth } from "./AuthProvider";
-
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const fieldShell =
   "w-full rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] text-[1rem] text-text-primary shadow-[inset_0_1px_3px_var(--shadow-color)] transition focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--accent)_55%,transparent)]    ";
@@ -34,13 +33,13 @@ function DateSelect({
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={`w-full cursor-pointer appearance-none rounded-2xl bg-transparent py-3.5 pl-4 pr-8 text-[1rem] focus:outline-none dark:[color-scheme:dark] ${
+        className={`w-full cursor-pointer appearance-none rounded-2xl bg-transparent py-3.5 ps-4 pe-8 text-[1rem] focus:outline-none dark:[color-scheme:dark] ${
           value ? "" : "text-text-tertiary "
         }`}
       >
         {children}
       </select>
-      <ChevronRightIcon className="pointer-events-none absolute right-3 h-4 w-4 rotate-90 text-text-tertiary" />
+      <ChevronRightIcon className="pointer-events-none absolute end-3 h-4 w-4 rotate-90 rtl:-rotate-90 text-text-tertiary" />
     </label>
   );
 }
@@ -66,6 +65,7 @@ function GenderGlyph({ kind }: { kind: Gender }) {
 export function ProfileSetupScreen() {
   // Part of creating an account, so it also looks like the phone.
   useSystemAppearance();
+  const { t, language } = useT();
   const { saveProfile, signOut } = useAuth();
   const [name, setName] = useState("");
   const [month, setMonth] = useState("");
@@ -75,6 +75,10 @@ export function ProfileSetupScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const monthNames = useMemo(
+    () => Array.from({ length: 12 }, (_, index) => formatDate(new Date(2000, index, 1), { month: "long" })),
+    [language]
+  );
   const thisYear = new Date().getFullYear();
   const years = useMemo(() => Array.from({ length: 100 }, (_, index) => thisYear - 5 - index), [thisYear]);
   const dayCount = daysIn(Number(month), Number(year));
@@ -97,7 +101,7 @@ export function ProfileSetupScreen() {
     event.preventDefault();
     const problem = validateSignUpProfile({ name, dateOfBirth, gender });
     if (problem || !gender) {
-      setError(problem ?? "Choose male or female.");
+      setError(problem ?? t("auth.val.gender"));
       return;
     }
     setError(null);
@@ -113,21 +117,21 @@ export function ProfileSetupScreen() {
       {/* Soft glow behind the card */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[color-mix(in_srgb,var(--accent)_38%,transparent)] blur-3xl dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]"
+        className="pointer-events-none absolute -start-24 -top-24 h-72 w-72 rounded-full bg-[color-mix(in_srgb,var(--accent)_38%,transparent)] blur-3xl dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-28 top-1/3 h-72 w-72 rounded-full bg-[color-mix(in_srgb,var(--accent-strong)_22%,transparent)] blur-3xl dark:bg-[color-mix(in_srgb,var(--accent-strong)_26%,transparent)]"
+        className="pointer-events-none absolute -end-28 top-1/3 h-72 w-72 rounded-full bg-[color-mix(in_srgb,var(--accent-strong)_22%,transparent)] blur-3xl dark:bg-[color-mix(in_srgb,var(--accent-strong)_26%,transparent)]"
       />
 
       <div className="relative z-10 flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-2" aria-label="Step 2 of 2">
+        <div className="flex items-center gap-2" aria-label={t("auth.setup.step")}>
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-text-primary ">
             <CheckIcon className="h-3.5 w-3.5" />
           </span>
           <span className="h-1.5 w-8 rounded-full bg-[var(--accent)]" />
           <span className="h-1.5 w-8 rounded-full bg-[var(--accent-strong)]" />
-          <span className="ml-1 text-[0.72rem] font-bold uppercase tracking-[0.08em] text-text-secondary ">Step 2 of 2</span>
+          <span className="ms-1 text-[0.72rem] font-bold uppercase tracking-[0.08em] text-text-secondary ">{t("auth.setup.step")}</span>
         </div>
       </div>
 
@@ -138,10 +142,10 @@ export function ProfileSetupScreen() {
           </span>
           <div className="flex flex-col gap-1">
             <p className="text-[1.9rem] font-extrabold leading-[1.1] tracking-tight">
-              {first ? `Nice to meet you, ${first}.`: "Let's get to know you."}
+              {first ? t("auth.setup.niceToMeet", { name: first }) : t("auth.setup.getToKnow")}
             </p>
             <p className="text-[0.95rem] leading-snug text-text-secondary ">
-              Your email is verified. Three quick things and you are in.
+              {t("auth.setup.verified")}
             </p>
           </div>
         </div>
@@ -152,7 +156,7 @@ export function ProfileSetupScreen() {
         >
           <div className="flex flex-col gap-1.5">
             <label htmlFor="ps-name" className={labelClass}>
-              Full name
+              {t("auth.setup.fullName")}
             </label>
             <div className={`${fieldShell} flex items-center gap-3 px-4`}>
               <UserIcon className="h-5 w-5 shrink-0 text-text-tertiary" />
@@ -164,7 +168,7 @@ export function ProfileSetupScreen() {
                 maxLength={40}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="What should we call you?"
+                placeholder={t("auth.setup.namePlaceholder")}
                 className="min-w-0 flex-1 bg-transparent py-3.5 placeholder:text-text-tertiary focus:outline-none "
               />
               {cleanName(name).length >= 2 && (
@@ -176,21 +180,21 @@ export function ProfileSetupScreen() {
           </div>
 
           <fieldset className="flex flex-col gap-1.5">
-            <legend className={`${labelClass} mb-1.5`}>Date of birth</legend>
+            <legend className={`${labelClass} mb-1.5`}>{t("auth.setup.dob")}</legend>
             <div className="grid grid-cols-[1.6fr_1fr_1.2fr] gap-2">
-              <DateSelect label="Month" value={month} onChange={changeMonth}>
+              <DateSelect label={t("auth.setup.month")} value={month} onChange={changeMonth}>
                 <option value="" disabled>
-                  Month
+                  {t("auth.setup.month")}
                 </option>
-                {MONTHS.map((label, index) => (
-                  <option key={label} value={String(index + 1)}>
+                {monthNames.map((label, index) => (
+                  <option key={index} value={String(index + 1)}>
                     {label}
                   </option>
                 ))}
               </DateSelect>
-              <DateSelect label="Day" value={day} onChange={setDay}>
+              <DateSelect label={t("auth.setup.day")} value={day} onChange={setDay}>
                 <option value="" disabled>
-                  Day
+                  {t("auth.setup.day")}
                 </option>
                 {Array.from({ length: dayCount }, (_, index) => (
                   <option key={index + 1} value={String(index + 1)}>
@@ -198,9 +202,9 @@ export function ProfileSetupScreen() {
                   </option>
                 ))}
               </DateSelect>
-              <DateSelect label="Year" value={year} onChange={changeYear}>
+              <DateSelect label={t("auth.setup.year")} value={year} onChange={changeYear}>
                 <option value="" disabled>
-                  Year
+                  {t("auth.setup.year")}
                 </option>
                 {years.map((option) => (
                   <option key={option} value={String(option)}>
@@ -213,7 +217,7 @@ export function ProfileSetupScreen() {
 
           <div className="flex flex-col gap-1.5">
             <span id="ps-gender" className={labelClass}>
-              Gender
+              {t("auth.setup.gender")}
             </span>
             <div role="radiogroup" aria-labelledby="ps-gender" className="grid grid-cols-2 gap-2.5">
               {(["male", "female"] as const).map((option) => {
@@ -234,9 +238,9 @@ export function ProfileSetupScreen() {
                     <span className={selected ? "text-[var(--accent)]" : "text-text-tertiary"}>
                       <GenderGlyph kind={option} />
                     </span>
-                    {option === "male" ? "Male" : "Female"}
+                    {option === "male" ? t("auth.setup.male") : t("auth.setup.female")}
                     {selected && (
-                      <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-text-primary">
+                      <span className="absolute end-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-text-primary">
                         <CheckIcon className="h-3 w-3" />
                       </span>
                     )}
@@ -261,11 +265,11 @@ export function ProfileSetupScreen() {
               disabled={submitting || !ready}
               className="flex w-full items-center justify-center gap-1.5 rounded-full bg-accent-strong px-5 py-4 text-[1rem] font-semibold text-white shadow-[0_10px_24px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40 disabled:shadow-none   "
             >
-              {submitting ? "Saving..." : "Start chatting"}
+              {submitting ? t("common.saving") : t("discover.startChatting")}
               {!submitting && <ChevronRightIcon className="h-4 w-4" />}
             </button>
             <p className="px-2 text-center text-[0.75rem] leading-snug text-text-secondary ">
-              Characters use your name and pronouns. They never see your date of birth, only whether you are an adult.
+              {t("auth.setup.privacy")}
             </p>
           </div>
         </form>
@@ -275,7 +279,7 @@ export function ProfileSetupScreen() {
           onClick={() => void signOut()}
           className="self-center text-[0.85rem] text-text-secondary underline underline-offset-2 "
         >
-          Use a different account
+          {t("auth.setup.differentAccount")}
         </button>
       </div>
     </div>

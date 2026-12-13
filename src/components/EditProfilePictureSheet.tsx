@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { useT } from "../i18n";
 import {
   checkImageFile,
   checkImageSize,
@@ -28,6 +29,7 @@ interface Picked {
  * round frame and see exactly how it will look before saving. Pictures are shrunk to 512 px before upload.
  */
 export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const { user, savePicture } = useAuth();
   const profile = readUserProfile(user);
   const userId = user?.id ?? "";
@@ -64,7 +66,7 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
       setCrop({ zoom: 1, x: 0, y: 0 });
       setPicked({ img, objectUrl: url });
     } catch {
-      setError("We couldn't open that picture. Please try another one.");
+      setError(t("profile.picture.openFail"));
     }
   }
 
@@ -114,12 +116,12 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
       const message = e instanceof Error ? e.message : "";
       setError(
         message === "too_big"
-          ? "That picture is still too big after shrinking it. Please try a different one."
+          ? t("profile.picture.tooBig")
           : message === "upload_failed"
-            ? "The upload didn't go through. Check your connection and try again."
+            ? t("profile.picture.uploadFailed")
             : message === "save_failed"
-              ? "We couldn't attach the picture to your account. Please try again."
-              : "We couldn't save your picture. Check your connection and try again."
+              ? t("profile.picture.attachFailed")
+              : t("profile.picture.saveFailed")
       );
       setBusy(false);
     }
@@ -133,7 +135,7 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
       await removeProfilePicture(userId, profile.avatarUrl, savePicture);
       onClose();
     } catch {
-      setError("We couldn't remove your picture. Check your connection and try again.");
+      setError(t("profile.picture.removeFailed"));
       setBusy(false);
       setConfirmRemove(false);
     }
@@ -144,16 +146,16 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
   // Rendered on the page itself, so no screen animation or scroll area around it can trap or clip the sheet.
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <button type="button" aria-label="Cancel" onClick={busy ? undefined : onClose} className="absolute inset-0 cursor-default bg-black/50" />
+      <button type="button" aria-label={t("common.cancel")} onClick={busy ? undefined : onClose} className="absolute inset-0 cursor-default bg-black/50" />
       <div
         role="dialog"
-        aria-label="Profile picture"
+        aria-label={t("profile.picture.title")}
         className="enter-rise relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_var(--shadow-color)]"
       >
         <div className="flex items-center gap-2">
-          <p className="flex-1 text-body font-semibold text-text-primary">Profile picture</p>
+          <p className="flex-1 text-body font-semibold text-text-primary">{t("profile.picture.title")}</p>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95 disabled:opacity-50">
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
 
@@ -162,7 +164,7 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
           {picked && shown ? (
             <div
               role="img"
-              aria-label="Drag to move the picture"
+              aria-label={t("profile.picture.dragLabel")}
               data-testid="crop-frame"
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
@@ -192,25 +194,25 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
                 max={4}
                 step={0.01}
                 value={crop.zoom}
-                aria-label="Zoom"
+                aria-label={t("profile.picture.zoom")}
                 onChange={(event) => applyCrop({ ...crop, zoom: Number(event.target.value) })}
                 className="w-full accent-[var(--accent-strong)]"
               />
-              <p className="text-center text-[0.75rem] text-text-tertiary">Drag to reposition. Pinch or slide to zoom.</p>
+              <p className="text-center text-[0.75rem] text-text-tertiary">{t("profile.picture.dragHint")}</p>
             </div>
           ) : (
-            <p className="text-[0.75rem] text-text-tertiary">{profile.avatarUrl ? "Your current picture" : "You haven't added a picture yet"}</p>
+            <p className="text-[0.75rem] text-text-tertiary">{profile.avatarUrl ? t("profile.picture.current") : t("profile.picture.none")}</p>
           )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <button type="button" disabled={busy} onClick={() => uploadRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
             <FileIcon className="h-6 w-6" />
-            Choose from gallery
+            {t("profile.picture.gallery")}
           </button>
           <button type="button" disabled={busy} onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
             <CameraIcon className="h-6 w-6" />
-            Take a photo
+            {t("profile.picture.camera")}
           </button>
         </div>
         <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp" hidden data-testid="gallery-input" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
@@ -225,17 +227,17 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
         {profile.avatarUrl && !picked && (
           confirmRemove ? (
             <div className="flex items-center gap-2 rounded-2xl border border-[var(--glass-1-border)] px-3 py-2.5">
-              <p className="flex-1 text-caption text-text-primary">Remove your picture?</p>
+              <p className="flex-1 text-caption text-text-primary">{t("profile.picture.removeAsk")}</p>
               <button type="button" disabled={busy} onClick={() => setConfirmRemove(false)} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary disabled:opacity-50">
-                Keep it
+                {t("profile.picture.keep")}
               </button>
               <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-full bg-coral px-3.5 py-1.5 text-caption font-semibold text-white disabled:opacity-50">
-                {busy ? "Removing..." : "Remove"}
+                {busy ? t("profile.picture.removing") : t("profile.picture.remove")}
               </button>
             </div>
           ) : (
             <button type="button" disabled={busy} onClick={() => setConfirmRemove(true)} className="rounded-full border border-[var(--glass-1-border)] px-4 py-3 text-caption font-semibold text-coral active:scale-[0.98] disabled:opacity-50">
-              Remove picture
+              {t("profile.picture.removePicture")}
             </button>
           )
         )}
@@ -243,10 +245,10 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
         {picked && (
           <div className="flex gap-2">
             <button type="button" onClick={() => setPicked(null)} disabled={busy} className="flex-1 rounded-full border border-[var(--glass-1-border)] px-4 py-3 text-caption font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
-              Back
+              {t("common.back")}
             </button>
             <button type="button" onClick={() => void save()} disabled={busy} className="flex-[1.4] rounded-full bg-accent-strong px-4 py-3 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-50">
-              {busy ? "Saving..." : "Save picture"}
+              {busy ? t("common.saving") : t("profile.picture.savePicture")}
             </button>
           </div>
         )}

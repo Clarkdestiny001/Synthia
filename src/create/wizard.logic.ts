@@ -1,4 +1,5 @@
 import type { CharacterInput } from "../characters/character.repository";
+import { tr } from "../i18n";
 import { parseCharacterVoice, sameVoice, type CharacterVoice } from "../voice/voiceTypes";
 
 /** Pure rules for the six-step character wizard: what each step holds, what is valid, and how it is saved. */
@@ -10,14 +11,23 @@ export interface StepInfo {
   subtitle: string;
 }
 
-export const STEPS: StepInfo[] = [
-  { key: "identity", label: "Identity", title: "Who are they?", subtitle: "Add the basics to give your character an identity" },
-  { key: "personality", label: "Personality", title: "What are they like?", subtitle: "Pick a few traits, or add your own" },
-  { key: "communication", label: "Communication", title: "How do they talk?", subtitle: "Describe their voice in your own words" },
-  { key: "background", label: "Background", title: "What's their story?", subtitle: "Where they come from and what they care about" },
-  { key: "behaviour", label: "Behaviour", title: "How should they act?", subtitle: "Set the rules they always follow" },
-  { key: "review", label: "Review & Visibility", title: "Almost there!", subtitle: "Check everything, then choose who can see them" },
-];
+/** Texts are getters, so they follow the current language each time a screen renders. */
+function stepInfo(key: StepInfo["key"]): StepInfo {
+  return {
+    key,
+    get label() {
+      return tr(`create.step.${key}.label` as const);
+    },
+    get title() {
+      return tr(`create.step.${key}.title` as const);
+    },
+    get subtitle() {
+      return tr(`create.step.${key}.subtitle` as const);
+    },
+  };
+}
+
+export const STEPS: StepInfo[] = (["identity", "personality", "communication", "background", "behaviour", "review"] as const).map(stepInfo);
 
 export interface WizardData {
   name: string;
@@ -107,18 +117,18 @@ export function validateStep(step: number, data: WizardData): StepErrors {
   const errors: StepErrors = {};
   if (step === 0) {
     const name = data.name.trim();
-    if (!name) errors.name = "Give your character a name to continue.";
-    else if (name.length > LIMITS.name) errors.name = `Names can be up to ${LIMITS.name} characters. Yours is ${name.length}.`;
+    if (!name) errors.name = tr("create.err.nameRequired");
+    else if (name.length > LIMITS.name) errors.name = tr("create.err.nameTooLong", { max: LIMITS.name, count: name.length });
     const url = data.avatarUrl.trim();
-    if (url && (url.length > LIMITS.url || !isWebAddress(url))) errors.avatarUrl = "That doesn't look like a picture address. It should start with https://";
+    if (url && (url.length > LIMITS.url || !isWebAddress(url))) errors.avatarUrl = tr("create.err.avatarUrl");
   }
   if (step === 1) {
-    if (data.traits.length > LIMITS.traits) errors.traits = `Pick up to ${LIMITS.traits} traits.`;
-    if (data.temperament.length > LIMITS.temperament) errors.temperament = `Keep this under ${LIMITS.temperament} characters.`;
+    if (data.traits.length > LIMITS.traits) errors.traits = tr("create.err.traitsMax", { max: LIMITS.traits });
+    if (data.temperament.length > LIMITS.temperament) errors.temperament = tr("create.err.keepUnder", { max: LIMITS.temperament });
   }
-  if (step === 2 && data.speakingStyle.length > LIMITS.speakingStyle) errors.speakingStyle = `Keep this under ${LIMITS.speakingStyle} characters.`;
-  if (step === 3 && data.backstory.length > LIMITS.backstory) errors.backstory = `The story can be up to ${LIMITS.backstory} characters.`;
-  if (step === 4 && data.rules.length > LIMITS.rules) errors.rules = `Keep it to ${LIMITS.rules} rules or fewer.`;
+  if (step === 2 && data.speakingStyle.length > LIMITS.speakingStyle) errors.speakingStyle = tr("create.err.keepUnder", { max: LIMITS.speakingStyle });
+  if (step === 3 && data.backstory.length > LIMITS.backstory) errors.backstory = tr("create.err.storyMax", { max: LIMITS.backstory });
+  if (step === 4 && data.rules.length > LIMITS.rules) errors.rules = tr("create.err.rulesMax", { max: LIMITS.rules });
   return errors;
 }
 
@@ -192,7 +202,7 @@ export function parseData(raw: unknown): WizardData {
 }
 
 export function draftLabel(data: WizardData): string {
-  return data.name.trim() || "Untitled draft";
+  return data.name.trim() || tr("create.draft.untitled");
 }
 
 /** The unsaved working copy kept on this device, so leaving the screen never loses what was typed. */

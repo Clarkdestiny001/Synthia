@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { useSystemAppearance } from "../theme/ThemeProvider";
 import { BackIcon, MailIcon } from "../components/icons";
+import { useT } from "../i18n";
 import { useAuth } from "./AuthProvider";
 
 interface SignInScreenProps {
@@ -25,9 +26,26 @@ const darkButton =
 const lightButton =
   "flex w-full items-center justify-center gap-2.5 rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] px-5 py-3.5 text-[1rem] font-semibold text-text-primary shadow-[0_4px_14px_var(--shadow-color)] transition duration-fast ease-out active:scale-[0.98]    ";
 
+const EMAIL_MARK = "\u0001";
+
+/** Puts the email (bold, always left to right) where the translated sentence has {email}. */
+function withEmail(text: string, email: string) {
+  const [before, after = ""] = text.split(EMAIL_MARK);
+  return (
+    <>
+      {before}
+      <span dir="ltr" className="font-semibold text-text-primary ">
+        {email}
+      </span>
+      {after}
+    </>
+  );
+}
+
 export function SignInScreen({ onBack }: SignInScreenProps) {
   // Sign-in and sign-up always look like the phone, whatever Light or Dark the person chose inside the app.
   useSystemAppearance();
+  const { t } = useT();
   const { signInWithEmail, signInWithPassword, signUpWithPassword, resendConfirmation } = useAuth();
 
   const [view, setView] = useState<View>("landing");
@@ -71,7 +89,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   async function handleMagicLink() {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      setError("Enter your email first.");
+      setError(t("auth.enterEmailFirst"));
       return;
     }
 
@@ -100,7 +118,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     setSubmitting(true);
     const { error: resendError } = await resendConfirmation(email.trim());
     if (resendError) setError(resendError);
-    else setNote("Sent again. Check your inbox and your spam folder.");
+    else setNote(t("auth.sentAgain"));
     setSubmitting(false);
   }
 
@@ -111,8 +129,8 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       <button
         type="button"
         onClick={view === "form" && !showConfirmationMessage ? () => setView("landing") : onBack}
-        aria-label="Back"
-        className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)] active:scale-95  "
+        aria-label={t("common.back")}
+        className="absolute start-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)] active:scale-95  "
       >
         <BackIcon className="h-5 w-5" />
       </button>
@@ -135,18 +153,18 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
         {view === "landing" ? (
           <>
             <div className="flex flex-col gap-1.5">
-              <p className="text-[1.6rem] font-extrabold leading-tight tracking-tight">Got a problem? Ask Synthia.</p>
+              <p className="text-[1.6rem] font-extrabold leading-tight tracking-tight">{t("auth.landing.title")}</p>
               <p className="text-[0.95rem] leading-snug text-text-secondary ">
-                Chat with characters who remember you, and make them act the way you like.
+                {t("auth.landing.subtitle")}
               </p>
             </div>
             <div className="flex flex-col gap-2.5">
               <button type="button" onClick={() => openForm("signup")} className={darkButton}>
                 <MailIcon className="h-5 w-5" />
-                Sign up with email
+                {t("auth.signUpWithEmail")}
               </button>
               <button type="button" onClick={() => openForm("signin")} className={lightButton}>
-                I already have an account
+                {t("auth.haveAccountCta")}
               </button>
             </div>
           </>
@@ -155,33 +173,32 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
             <div className="flex flex-col gap-1.5">
               <p className="text-[1.5rem] font-extrabold leading-tight tracking-tight">
                 {showConfirmationMessage
-                  ? "Almost there"
+                  ? t("auth.almostThere")
                   : mode === "signin"
-                  ? "Welcome back"
-                  : "Create your account"}
+                  ? t("auth.welcomeBack")
+                  : t("auth.createYourAccount")}
               </p>
               {!showConfirmationMessage && (
                 <p className="text-[0.95rem] text-text-secondary ">
-                  {mode === "signin" ? "Use your email and password, or a sign-in link." : "Just an email and a password. You will add your details after you verify."}
+                  {mode === "signin" ? t("auth.hint.signin") : t("auth.hint.signup")}
                 </p>
               )}
             </div>
 
             {magicLinkSent ? (
               <p className="text-[0.95rem] text-text-secondary ">
-                Check <span className="font-semibold text-text-primary ">{email}</span> for a sign-in link.
+                {withEmail(t("auth.checkLink", { email: EMAIL_MARK }), email)}
               </p>
             ) : confirmationRequired ? (
               <div className="flex flex-col gap-3">
                 <p className="text-[0.95rem] text-text-secondary ">
-                  We sent a confirmation link to <span className="font-semibold text-text-primary ">{email}</span>. Open it,
-                  then come back here and tap the button below. Check your spam folder if you can't see it.
+                  {withEmail(t("auth.confirmSent", { email: EMAIL_MARK }), email)}
                 </p>
                 <button type="button" onClick={() => void handleVerified()} disabled={submitting} className={darkButton}>
-                  {submitting ? "Checking..." : "I've verified my email"}
+                  {submitting ? t("auth.checking") : t("auth.verifiedCta")}
                 </button>
                 <button type="button" onClick={() => void handleResend()} disabled={submitting} className={lightButton}>
-                  Send the email again
+                  {t("auth.resend")}
                 </button>
                 {note && <p className="px-1 text-[0.85rem] text-text-secondary ">{note}</p>}
                 {error && <p className="px-1 text-[0.85rem] text-[#c2412d] dark:text-[#ff8a75]">{error}</p>}
@@ -192,30 +209,30 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                   type="email"
                   required
                   autoComplete="email"
-                  aria-label="Email"
+                  aria-label={t("auth.email")}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="Email"
+                  placeholder={t("auth.email")}
                   className={inputClass}
                 />
                 <input
                   type="password"
                   required
                   autoComplete={mode === "signin" ? "current-password" : "new-password"}
-                  aria-label="Password"
+                  aria-label={t("auth.password")}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Password"
+                  placeholder={t("auth.password")}
                   className={inputClass}
                 />
                 <button type="submit" disabled={submitting} className={darkButton}>
                   {submitting
                     ? mode === "signin"
-                      ? "Signing in..."
-                      : "Creating account..."
+                      ? t("auth.signingIn")
+                      : t("auth.creatingAccount")
                     : mode === "signin"
-                    ? "Sign in"
-                    : "Create account"}
+                    ? t("auth.signIn")
+                    : t("auth.createAccount")}
                 </button>
 
                 {error && <p className="px-1 text-[0.85rem] text-[#c2412d] dark:text-[#ff8a75]">{error}</p>}
@@ -226,7 +243,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                     onClick={() => openForm(mode === "signin" ? "signup" : "signin")}
                     className="font-semibold text-text-primary "
                   >
-                    {mode === "signin" ? "Create an account" : "I have an account"}
+                    {mode === "signin" ? t("auth.switchToSignup") : t("auth.switchToSignin")}
                   </button>
                   {mode === "signin" && (
                     <button
@@ -235,7 +252,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                       disabled={submitting}
                       className="text-text-secondary  underline underline-offset-2"
                     >
-                      Email me a link
+                      {t("auth.emailMeLink")}
                     </button>
                   )}
                 </div>

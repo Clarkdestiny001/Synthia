@@ -26,14 +26,17 @@
 .chat-bubble-char {
   background: var(--chat-char-bg);
   border: 1px solid var(--chat-char-border);
-  border-radius: 1.25rem 1.25rem 1.25rem 0.375rem;
+  /* The small corner sits on the side the message comes from, so it mirrors in right to left languages. */
+  border-radius: 1.25rem;
+  border-end-start-radius: 0.375rem;
   box-shadow: 0 2px 10px var(--shadow-color);
 }
 
 .chat-bubble-user {
   background: var(--chat-user-bg);
   color: #ffffff;
-  border-radius: 1.25rem 1.25rem 0.375rem 1.25rem;
+  border-radius: 1.25rem;
+  border-end-end-radius: 0.375rem;
   box-shadow: 0 2px 10px var(--shadow-color);
 }
 
@@ -149,7 +152,7 @@
   color: inherit;
   font: inherit;
   font-size: 0.82rem;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -162,7 +165,7 @@
   opacity: 0.85;
 }
 .code-menu-item .code-menu-check {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Line numbers: a gutter that stays put while long lines scroll sideways. */
@@ -218,8 +221,9 @@
   flex: 1 1 auto;
   align-items: center;
   gap: 0.625rem;
-  padding: 0.5rem 0.5rem 0.5rem 0.625rem;
-  text-align: left;
+  padding: 0.5rem;
+  padding-inline-start: 0.625rem;
+  text-align: start;
   color: var(--text-primary);
   background: transparent;
   -webkit-tap-highlight-color: transparent;
@@ -266,7 +270,7 @@
   color: var(--text-tertiary);
 }
 .fc-warn {
-  margin-left: 0.4rem;
+  margin-inline-start: 0.4rem;
   font-weight: 700;
   color: #d9822b;
 }
@@ -282,7 +286,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  border-left: 1px solid var(--chat-char-border);
+  border-inline-start: 1px solid var(--chat-char-border);
   color: var(--text-secondary);
   background: transparent;
   -webkit-tap-highlight-color: transparent;
@@ -368,7 +372,7 @@
 }
 .fv-menu {
   position: absolute;
-  right: 0.5rem;
+  inset-inline-end: 0.5rem;
   top: calc(100% + 0.25rem);
   z-index: 2;
   min-width: 11.5rem;
@@ -388,7 +392,7 @@
   font-size: 0.875rem;
   color: var(--text-primary);
   background: transparent;
-  text-align: left;
+  text-align: start;
 }
 .fv-menu-item:active {
   background: color-mix(in srgb, var(--accent) 12%, transparent);

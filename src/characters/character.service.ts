@@ -4,8 +4,10 @@ import {
   type CharacterInput,
   type CharacterUpdateInput,
 } from "./character.repository";
+import { tr } from "../i18n";
 import { isSupabaseConfigured } from "../lib/supabase";
 import type { CharacterPreview } from "../data/characters";
+import { traitLabel } from "../create/labels";
 import { parseCharacterVoice, type CharacterVoice } from "../voice/voiceTypes";
 
 // Character Service → Character Repository → Supabase. This file never
@@ -34,7 +36,7 @@ function toPreview(row: CharacterRow): CharacterPreview {
     id: row.id,
     name: row.name,
     tagline: row.traits.length > 0 ? row.traits.slice(0, 2).join(" · ") : row.backstory ?? "",
-    tag: primaryTrait ?? "New",
+    tag: primaryTrait ?? tr("character.new"),
     hue,
     motif,
     descriptor: row.traits.length > 0 ? row.traits.join(", ") : undefined,
@@ -43,7 +45,7 @@ function toPreview(row: CharacterRow): CharacterPreview {
     speakingStyle: row.speaking_style ?? undefined,
     temperament: row.temperament ?? undefined,
     behavioralRules: row.behavioral_rules,
-    presence: primaryTrait ? `Usually ${primaryTrait.toLowerCase()}` : undefined,
+    presence: primaryTrait ? tr("character.presence", { trait: traitLabel(primaryTrait).toLowerCase() }) : undefined,
     avatarUrl: row.avatar_url ?? undefined,
     ownerId: row.owner_id ?? undefined,
     isSystem: row.is_system,

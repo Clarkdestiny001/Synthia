@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDismiss } from "../lib/useDismiss";
+import { useT } from "../i18n";
+import { traitLabel } from "../create/labels";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EditAvatarSheet } from "../components/EditAvatarSheet";
 import { EditVoiceSheet } from "../components/EditVoiceSheet";
@@ -86,6 +88,7 @@ function deviceStorage(): Storage | null {
  * pencil on the picture to change it. Nobody else does.
  */
 export function CharacterProfileScreen({ character, userId, onBack, onStartTalking, onAvatarChanged, onReportProblem }: CharacterProfileScreenProps) {
+  const { t } = useT();
   const [editing, setEditing] = useState(false);
   const [editingVoice, setEditingVoice] = useState(false);
   const [voiceTick, setVoiceTick] = useState(0);
@@ -126,32 +129,32 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
 
       <header className="home-header sticky top-0 z-10 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-8">
         <div className="mx-auto flex max-w-xl items-center">
-          <button type="button" onClick={onBack} aria-label="Back" className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
+          <button type="button" onClick={onBack} aria-label={t("character.back")} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
             <BackIcon className="h-text h-5 w-5" />
           </button>
           <p className="h-accent flex-1 text-center text-[1.15rem] font-medium">Synthia</p>
           <div ref={menuRef} className="relative">
-            <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label="More options" aria-expanded={menuOpen} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
+            <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label={t("character.moreOptions")} aria-expanded={menuOpen} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
               <MoreIcon className="h-text h-5 w-5" />
             </button>
             {menuOpen && (
               <>
-                <div role="menu" className="h-card-strong absolute right-0 top-12 z-30 flex w-52 flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] py-1 shadow-xl">
+                <div role="menu" className="h-card-strong absolute end-0 top-12 z-30 flex w-52 flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] py-1 shadow-xl">
                   {canEdit && (
-                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditing(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditing(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
                       <PencilIcon className="h-4 w-4" />
-                      Change picture
+                      {t("character.changePicture")}
                     </button>
                   )}
                   {isSpeechSupported && (
-                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditingVoice(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditingVoice(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
                       <VoiceIcon className="h-4 w-4" />
-                      Change voice
+                      {t("character.changeVoice")}
                     </button>
                   )}
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onReportProblem(); }} className="h-text flex items-center gap-2 px-4 py-3 text-left text-[0.95rem] active:opacity-70">
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onReportProblem(); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
                     <FlagIcon className="h-4 w-4" />
-                    Report a problem
+                    {t("character.reportProblem")}
                   </button>
                 </div>
               </>
@@ -169,8 +172,8 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
             <button
               type="button"
               onClick={() => setEditing(true)}
-              aria-label="Change picture"
-              className="absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--h-line)] bg-[#14163f] text-white shadow-lg active:scale-95"
+              aria-label={t("character.changePicture")}
+              className="absolute -bottom-2 -end-2 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--h-line)] bg-[#14163f] text-white shadow-lg active:scale-95"
             >
               <PencilIcon className="h-5 w-5" />
             </button>
@@ -181,7 +184,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           <h1 className="h-text text-[2rem] font-bold leading-tight">{character.name}</h1>
           <p className="flex items-center gap-1.5 text-[0.95rem] font-medium text-[#2ee59d]">
             <span className="h-2 w-2 rounded-full bg-[#2ee59d] shadow-[0_0_8px_#2ee59d]" aria-hidden="true" />
-            Ready to chat
+            {t("character.ready")}
           </p>
           {short && <p className="h-sub max-w-sm text-[1rem] leading-snug">{short}</p>}
         </div>
@@ -190,20 +193,20 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           <div className="flex flex-wrap justify-center gap-2">
             {traits.slice(0, 8).map((trait) => (
               <span key={trait} className="h-pill h-text rounded-full px-3.5 py-1.5 text-[0.9rem] font-semibold">
-                {trait}
+                {traitLabel(trait)}
               </span>
             ))}
           </div>
         )}
 
         {isSpeechSupported && userId && (
-          <button type="button" onClick={() => setEditingVoice(true)} className="h-card flex w-full items-center gap-3 rounded-[1.5rem] p-4 text-left active:scale-[0.99]" data-voice-tick={voiceTick}>
+          <button type="button" onClick={() => setEditingVoice(true)} className="h-card flex w-full items-center gap-3 rounded-[1.5rem] p-4 text-start active:scale-[0.99]" data-voice-tick={voiceTick}>
             <span className="h-pill h-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
               <VoiceIcon className="h-5 w-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="h-accent block text-[0.75rem] font-semibold uppercase tracking-wide">Voice</span>
-              <span className="h-text block truncate text-[1rem]">{characterVoiceFor(character.id, character.voice)?.name ?? "Default"}</span>
+              <span className="h-accent block text-[0.75rem] font-semibold uppercase tracking-wide">{t("character.voice")}</span>
+              <span className="h-text block truncate text-[1rem]">{characterVoiceFor(character.id, character.voice)?.name ?? t("common.default")}</span>
             </span>
             <ChevronRightIcon className="h-sub h-5 w-5" />
           </button>
@@ -213,7 +216,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           <section className="h-card flex w-full flex-col gap-2 rounded-[1.5rem] p-4">
             <h2 className="h-text flex items-center gap-2 text-[1.15rem] font-semibold">
               <SparkIcon className="h-accent h-5 w-5" />
-              About {character.name}
+              {t("character.about", { name: character.name })}
             </h2>
             <p className="h-sub text-[1rem] leading-relaxed">{character.backstory}</p>
           </section>
@@ -223,7 +226,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           <section className="h-card flex w-full flex-col gap-3 rounded-[1.5rem] p-4">
             <h2 className="h-text flex items-center gap-2 text-[1.15rem] font-semibold">
               <SparkIcon className="h-accent h-5 w-5" />
-              Why you'll love talking to {character.name}
+              {t("character.whyLove", { name: character.name })}
             </h2>
             {points.map((point) => (
               <div key={point.key} className="flex items-start gap-3">
@@ -245,7 +248,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
             onClick={() => onStartTalking(character.id)}
             className="h-btn flex flex-1 items-center justify-center gap-2 rounded-full py-4 text-[1.1rem] font-semibold active:scale-[0.98]"
           >
-            {hasChat ? "Continue chatting" : "Start chatting"}
+            {hasChat ? t("character.continueChat") : t("character.startChat")}
             <ChevronRightIcon className="h-5 w-5" />
           </button>
           <button
@@ -255,7 +258,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
             className="h-card flex shrink-0 items-center gap-2 rounded-full px-5 py-4 text-[1.05rem] font-semibold active:scale-[0.98]"
           >
             <BookmarkIcon className="h-text h-5 w-5" filled={saved} />
-            <span className="h-text">{saved ? "Saved" : "Save"}</span>
+            <span className="h-text">{saved ? t("character.saved") : t("character.save")}</span>
           </button>
         </div>
       </div>

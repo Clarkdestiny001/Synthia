@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { UserAvatar } from "../components/UserAvatar";
@@ -7,6 +8,7 @@ import { readUserProfile } from "../lib/userProfile";
 
 /** `overlay` is the Home look: a soft tinted bar with no hard edge, so it melts into the scene. */
 export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: () => void; overlay?: boolean }) {
+  const { t } = useT();
   const { user } = useAuth();
   const avatarUrl = readUserProfile(user).avatarUrl;
   return (
@@ -26,7 +28,7 @@ export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: (
           <ThemeToggle />
           <button
             type="button"
-            aria-label="Profile"
+            aria-label={t("nav.profile")}
             onClick={onOpenProfile}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent"
           >

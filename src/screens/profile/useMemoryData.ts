@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { tr } from "../../i18n";
 import { describeMemoryError, memoryRepository } from "../../memory/memory.repository";
 import type { ConversationNote, Memory, MemoryCharacter, MemoryShare } from "../../memory/memory.model";
 
@@ -41,7 +42,7 @@ export function useMemoryData(): MemoryData {
       setPaused(pz);
       setError("");
     } catch {
-      setError("Couldn't load your memories. Check your connection and try again.");
+      setError(tr("memory.error.load"));
     } finally {
       setLoading(false);
     }

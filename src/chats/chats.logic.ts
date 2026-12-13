@@ -1,3 +1,4 @@
+import { formatDate, formatRelative } from "../i18n";
 import type { SessionSummary } from "../conversation/conversation.model";
 
 /** One character the person has actually talked to: their newest chat, and how many chats there are in all. */
@@ -33,12 +34,8 @@ export function groupChats(summaries: SessionSummary[], hiddenIds: ReadonlySet <
 /** "2 hours ago", "Yesterday", "3 Dec". Used by Home and Chats so both say the same thing. */
 export function timeAgo(iso: string, now: number = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
   const days = Math.round(hours / 24);
-  if (days === 1) return "Yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (days >= 7) return formatDate(iso, { day: "numeric", month: "short" });
+  return formatRelative(iso, now);
 }

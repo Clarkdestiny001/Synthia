@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useT, formatNumber } from "../i18n";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, ChatIcon, ChevronRightIcon, CloseIcon, SearchIcon } from "../components/icons";
 import type { CharacterPreview } from "../data/characters";
@@ -61,6 +62,7 @@ function Message({ title, body, action }: { title: string; body?: string; action
  * "Featured" is a real character (see pickFeatured). Nothing here is sample data.
  */
 export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigate, onOpenCharacter, onStartChat }: DiscoverScreenProps) {
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [traitKey, setTraitKey] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -72,7 +74,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
   const results = useMemo(() => filterCharacters(browsable, query, traitKey), [browsable, query, traitKey]);
   const showFeatured = !!featured && !filtering && !showAll;
   const gridList = showFeatured ? browsable.filter((c) => c.id !== featured.id) : results;
-  const gridTitle = showAll ? "All characters" : filtering ? "Results" : "Explore characters";
+  const gridTitle = showAll ? t("discover.allCharacters") : filtering ? t("home.results") : t("home.explore.title");
   const canSeeAll = showFeatured && gridList.length > 4;
   const gridShown = showFeatured ? gridList.slice(0, 4) : gridList;
 
@@ -82,42 +84,42 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
       <div className="enter-rise mx-auto flex max-w-xl flex-col gap-5 px-4 pb-10 pt-4 sm:px-8">
         <div className="flex items-start gap-3">
           {showAll && (
-            <button type="button" onClick={() => setShowAll(false)} aria-label="Back to Discover" className="h-card mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl active:scale-95">
+            <button type="button" onClick={() => setShowAll(false)} aria-label={t("discover.backToDiscover")} className="h-card mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl active:scale-95">
               <BackIcon className="h-text h-5 w-5" />
             </button>
           )}
           <div>
-            <h1 className="h-text text-[2rem] font-bold leading-tight">{showAll ? "All characters" : "Discover characters"}</h1>
-            <p className="h-sub text-[1.05rem]">{showAll ? `${browsable.length} to talk to.` : "Find someone you'll love talking to."}</p>
+            <h1 className="h-text text-[2rem] font-bold leading-tight">{showAll ? t("discover.allCharacters") : t("home.discoverCharacters")}</h1>
+            <p className="h-sub text-[1.05rem]">{showAll ? t("discover.countToTalkTo", { count: formatNumber(browsable.length) }) : t("discover.subtitle")}</p>
           </div>
         </div>
 
-        <div className="h-card flex items-center gap-2 rounded-full py-1 pl-4 pr-2">
+        <div className="h-card flex items-center gap-2 rounded-full py-1 ps-4 pe-2">
           <SearchIcon className="h-sub h-[1.2rem] w-[1.2rem] shrink-0" />
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            aria-label="Search characters"
-            placeholder="Search characters..."
+            aria-label={t("home.search")}
+            placeholder={t("discover.searchPlaceholder")}
             className="h-text min-w-0 flex-1 bg-transparent py-3 text-[1rem] placeholder:text-[color:var(--h-sub)] focus:outline-none"
           />
           {query && (
-            <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="flex h-8 w-8 items-center justify-center rounded-full active:scale-90">
+            <button type="button" onClick={() => setQuery("")} aria-label={t("discover.clearSearch")} className="flex h-8 w-8 items-center justify-center rounded-full active:scale-90">
               <CloseIcon className="h-sub h-4 w-4" />
             </button>
           )}
         </div>
 
         {chips.length > 0 && (
-          <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8" role="group" aria-label="Filter by trait">
+          <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8" role="group" aria-label={t("discover.filterByTrait")}>
             <button
               type="button"
               aria-pressed={traitKey === null}
               onClick={() => setTraitKey(null)}
               className="h-chip shrink-0 rounded-full px-5 py-2.5 text-[0.95rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
             >
-              All
+              {t("discover.all")}
             </button>
             {chips.map((chip) => (
               <button
@@ -136,30 +138,30 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
         {loading && browsable.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-12">
             <span className="breathing-dot h-3 w-3 rounded-full bg-accent" aria-hidden="true" />
-            <p className="h-sub text-[0.95rem]">Loading characters...</p>
+            <p className="h-sub text-[0.95rem]">{t("discover.loading")}</p>
           </div>
         )}
 
         {!loading && failed && browsable.length === 0 && (
-          <Message title="Characters didn't load" body="Check your connection and try again." action={{ label: "Try again", run: onRetry }} />
+          <Message title={t("discover.loadFailed")} body={t("common.checkConnection")} action={{ label: t("common.retry"), run: onRetry }} />
         )}
 
         {!loading && !failed && browsable.length === 0 && (
-          <Message title="No characters here yet" body="Public characters show up here as soon as someone shares one." action={{ label: "Create a character", run: () => onNavigate("create") }} />
+          <Message title={t("discover.empty.title")} body={t("discover.empty.body")} action={{ label: t("home.createCharacter"), run: () => onNavigate("create") }} />
         )}
 
         {failed && browsable.length > 0 && (
           <div className="h-card flex items-center gap-3 rounded-2xl px-4 py-3">
-            <p className="h-sub flex-1 text-[0.9rem]">Some characters didn't load.</p>
+            <p className="h-sub flex-1 text-[0.9rem]">{t("discover.someFailed")}</p>
             <button type="button" onClick={onRetry} className="h-accent text-[0.9rem] font-semibold active:opacity-70">
-              Try again
+              {t("common.retry")}
             </button>
           </div>
         )}
 
         {showFeatured && featured && (
-          <section className="flex flex-col gap-3" aria-label="Featured">
-            <h2 className="h-text text-[1.25rem] font-bold leading-tight">Featured</h2>
+          <section className="flex flex-col gap-3" aria-label={t("discover.featured")}>
+            <h2 className="h-text text-[1.25rem] font-bold leading-tight">{t("discover.featured")}</h2>
             <div
               role="button"
               tabIndex={0}
@@ -194,7 +196,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
                   className="h-btn mt-auto flex items-center justify-center gap-2 self-stretch rounded-full px-4 py-2.5 text-[0.95rem] font-semibold active:scale-95"
                 >
                   <ChatIcon className="h-[1.1rem] w-[1.1rem]" />
-                  Start chatting
+                  {t("discover.startChatting")}
                 </button>
               </div>
             </div>
@@ -206,8 +208,8 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
             <div className="flex items-center">
               <h2 className="h-text flex-1 text-[1.25rem] font-bold leading-tight">{gridTitle}</h2>
               {canSeeAll && (
-                <button type="button" onClick={() => setShowAll(true)} className="h-accent flex items-center gap-0.5 py-1 pl-2 text-[1rem] font-semibold active:opacity-70">
-                  See all
+                <button type="button" onClick={() => setShowAll(true)} className="h-accent flex items-center gap-0.5 py-1 ps-2 text-[1rem] font-semibold active:opacity-70">
+                  {t("home.seeAll")}
                   <ChevronRightIcon className="h-4 w-4" />
                 </button>
               )}
@@ -222,10 +224,10 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
             ) : (
               filtering && (
                 <Message
-                  title="No one matches that"
-                  body="Try a different word or trait."
+                  title={t("discover.noMatch.title")}
+                  body={t("discover.noMatch.body")}
                   action={{
-                    label: "Clear filters",
+                    label: t("discover.clearFilters"),
                     run: () => {
                       setQuery("");
                       setTraitKey(null);

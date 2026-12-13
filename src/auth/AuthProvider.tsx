@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import type { Gender } from "../lib/userProfile";
+import { tr } from "../i18n/store";
 
 /** The details asked for on the page after the email is verified. */
 export interface ProfileDetails {
@@ -24,6 +25,8 @@ interface AuthContextValue {
   saveProfile: (details: ProfileDetails) => Promise<{ error: string | null }>;
   /** Saves the address of the profile picture on the account, or removes it with null. */
   savePicture: (url: string | null) => Promise<{ error: string | null }>;
+  /** Saves the interface language on the account, so it follows the person across devices. */
+  saveLanguage: (code: string) => Promise<{ error: string | null }>;
   /** Sends the confirmation email again. */
   resendConfirmation: (email: string) => Promise<{ error: string | null }>;
   /** Set when the person opened an email link that was expired or already used. */
@@ -51,11 +54,13 @@ function readLinkError(): string | null {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
   const code = params.get("error_code");
   if (!code && !params.get("error")) return null;
-  if (code === "otp_expired") return "That email link has expired or was already used. Sign in with your email and password, or ask for a new link.";
-  return "That email link didn't work. Try signing in with your email and password.";
+  if (code === "otp_expired") return tr("auth.err.linkExpired");
+  return tr("auth.err.linkFailed");
 }
 
-const NOT_CONFIGURED_ERROR = "Sign-in isn't available yet. Supabase hasn't been configured.";
+function notConfiguredError(): string {
+  return tr("auth.err.notConfigured");
+}
 
 /** Turns a raw Supabase Auth error message into something safe and
  *  friendly to show a user, never surface Supabase's own wording. */
@@ -63,27 +68,27 @@ function mapAuthError(message: string): string {
   const lower = message.toLowerCase();
 
   if (lower.includes("invalid login credentials")) {
-    return "That email or password isn't right.";
+    return tr("auth.err.badCredentials");
   }
   if (lower.includes("already registered") || lower.includes("already exists")) {
-    return "That email is already registered. Try signing in instead.";
+    return tr("auth.err.alreadyRegistered");
   }
   if (lower.includes("password") && (lower.includes("at least") || lower.includes("weak") || lower.includes("short"))) {
-    return "Choose a password with at least 6 characters.";
+    return tr("auth.err.weakPassword");
   }
   if (lower.includes("confirm")) {
-    return "Please confirm your email first. Check your inbox for a link.";
+    return tr("auth.err.confirmFirst");
   }
   if (lower.includes("invalid") && lower.includes("email")) {
-    return "That doesn't look like a valid email address.";
+    return tr("auth.err.invalidEmail");
   }
   if (lower.includes("rate limit") || lower.includes("too many")) {
-    return "Too many attempts. Please wait a moment and try again.";
+    return tr("auth.err.tooMany");
   }
   if (lower.includes("network") || lower.includes("fetch")) {
-    return "Couldn't reach the server. Check your connection and try again.";
+    return tr("auth.err.network");
   }
-  return "Something went wrong. Please try again.";
+  return tr("common.somethingWrong");
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -116,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function signInWithEmail(email: string): Promise<{ error: string | null }> {
-    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: { emailRedirectTo: siteUrl() },
@@ -125,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signInWithPassword(email: string, password: string): Promise<{ error: string | null }> {
-    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     return { error: error ? mapAuthError(error.message) : null };
   }
@@ -134,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     password: string
   ): Promise<{ error: string | null; needsConfirmation: boolean }> {
-    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR, needsConfirmation: false };
+    if (!isSupabaseConfigured) return { error: notConfiguredError(), needsConfirmation: false };
 
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -150,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function resendConfirmation(email: string): Promise<{ error: string | null }> {
-    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
     const { error } = await supabase.auth.resend({
       type: "signup",
       email,
@@ -160,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function saveProfile(details: ProfileDetails): Promise<{ error: string | null }> {
-    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
     // Saved on the account so every device and every character sees it.
     const payload = { data: { full_name: details.name, date_of_birth: details.dateOfBirth, gender: details.gender } };
     let result = await supabase.auth.updateUser(payload);
@@ -173,10 +178,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const reason = result.error.message.toLowerCase();
       if (reason.includes("session") || reason.includes("jwt") || reason.includes("token")) {
         return {
-          error: 'Your sign-in expired. Tap "Use a different account" below, then sign in again with your email and password.',
+          error: tr("auth.err.sessionExpired"),
         };
       }
-      return { error: "Couldn't save that. Please try again." };
+      return { error: tr("auth.err.saveFailed") };
     }
     const updated = result.data.user;
     if (updated) setSession((current) => (current ? { ...current, user: updated } : current));
@@ -184,7 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function savePicture(url: string | null): Promise<{ error: string | null }> {
-    if (!isSupabaseConfigured) return { error: NOT_CONFIGURED_ERROR };
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
     // Only the picture's address goes on the account. Other details are left as they are.
     const payload = { data: { avatar_url: url } };
     let result = await supabase.auth.updateUser(payload);
@@ -192,7 +197,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const refreshed = await supabase.auth.refreshSession();
       if (refreshed.data.session) result = await supabase.auth.updateUser(payload);
     }
-    if (result.error) return { error: "Couldn't save your picture. Please try again." };
+    if (result.error) return { error: tr("auth.err.pictureFailed") };
+    const updated = result.data.user;
+    if (updated) setSession((current) => (current ? { ...current, user: updated } : current));
+    return { error: null };
+  }
+
+  async function saveLanguage(code: string): Promise<{ error: string | null }> {
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
+    // Only the language goes on the account, so it follows the person to every device. Other details stay as they are.
+    const payload = { data: { language: code } };
+    let result = await supabase.auth.updateUser(payload);
+    if (result.error) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.data.session) result = await supabase.auth.updateUser(payload);
+    }
+    if (result.error) return { error: tr("auth.languageSaveFailed") };
     const updated = result.data.user;
     if (updated) setSession((current) => (current ? { ...current, user: updated } : current));
     return { error: null };
@@ -212,6 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signUpWithPassword,
     saveProfile,
     savePicture,
+    saveLanguage,
     resendConfirmation,
     linkError,
     clearLinkError: () => setLinkError(null),

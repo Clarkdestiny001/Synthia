@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useT } from "../i18n";
 import { SendIcon, CloseIcon } from "./icons";
 
 const SERVICE_PICTURE = "/synthia-service.webp";
@@ -21,17 +22,17 @@ interface ServiceCenterProps {
   onReportAvatar: () => void;
 }
 
-const STARTERS = [
-  { label: "Settle a dispute", text: "An avatar and I have a disagreement: " },
-  { label: "I need help", text: "I need help with: " },
-];
-
 /**
  * Synthia's floating service center. A round button that floats on every
  * page. Tapping it opens a small panel to report a problem, settle a dispute
  * or ask for help, then takes the person to a chat with Synthia.
  */
 export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
+  const { t } = useT();
+  const starters = [
+    { label: t("support.settle"), text: t("support.draftDispute") },
+    { label: t("support.help"), text: t("support.draftHelp") },
+  ];
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   
@@ -56,7 +57,7 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
       {open && (
         <button
           type="button"
-          aria-label="Close service center"
+          aria-label={t("support.close")}
           className="fixed inset-0 z-20 cursor-default bg-black/10"
           onClick={() => setOpen(false)}
         />
@@ -67,19 +68,19 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
           {open && (
             <div
               role="dialog"
-              aria-label="Synthia service center"
+              aria-label={t("support.dialog")}
               className="enter-rise flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-[1.5rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-4 shadow-[0_12px_40px_var(--shadow-color)]"
             >
               <div className="flex items-center gap-3">
                 <ServicePicture className="h-11 w-11 shrink-0 rounded-full object-cover" />
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-semibold text-text-primary">Synthia</p>
-                  <p className="text-[0.75rem] text-text-tertiary">Service center. Every avatar answers to me.</p>
+                  <p className="text-[0.75rem] text-text-tertiary">{t("support.tagline")}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  aria-label="Close"
+                  aria-label={t("common.close")}
                   className="flex h-8 w-8 items-center justify-center rounded-full text-text-tertiary active:scale-90"
                 >
                   <CloseIcon className="h-4 w-4" />
@@ -93,16 +94,16 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
                     setOpen(false);
                     onReportAvatar();
                   }}
-                  className="rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-left text-body text-text-primary transition duration-fast ease-out active:scale-[0.98]"
+                  className="rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-start text-body text-text-primary transition duration-fast ease-out active:scale-[0.98]"
                 >
-                  Report an avatar
+                  {t("profile.reportAvatar")}
                 </button>
-                {STARTERS.map((starter) => (
+                {starters.map((starter) => (
                   <button
                     key={starter.label}
                     type="button"
                     onClick={() => go(starter.text)}
-                    className="rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-left text-body text-text-primary transition duration-fast ease-out active:scale-[0.98]"
+                    className="rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg)] px-4 py-2.5 text-start text-body text-text-primary transition duration-fast ease-out active:scale-[0.98]"
                   >
                     {starter.label}
                   </button>
@@ -120,14 +121,14 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
                       go(draft.trim());
                     }
                   }}
-                  placeholder="What happened?"
+                  placeholder={t("support.placeholder")}
                   className="max-h-24 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-[1rem] leading-snug text-text-primary placeholder:text-text-tertiary focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => draft.trim() && go(draft.trim())}
                   disabled={!draft.trim()}
-                  aria-label="Send to Synthia"
+                  aria-label={t("support.send")}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-strong text-white transition duration-fast ease-out active:scale-95 disabled:opacity-35"
                 >
                   <SendIcon className="h-4 w-4" />
@@ -139,7 +140,7 @@ export function ServiceCenter({ onAsk, onReportAvatar }: ServiceCenterProps) {
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}
-            aria-label="Synthia service center"
+            aria-label={t("support.dialog")}
             aria-expanded={open}
             className="h-14 w-14 overflow-hidden rounded-full bg-accent-strong shadow-[0_8px_24px_var(--shadow-color-strong)] ring-4 ring-[color-mix(in_srgb,var(--accent)_28%,transparent)] transition duration-fast ease-out active:scale-90"
           >

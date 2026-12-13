@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import { PlayIcon, StopIcon } from "../../components/icons";
 import {
   VOICE_RATES,
@@ -18,6 +19,7 @@ import { InfoCard, OptionGrid, Section } from "./ui";
 
 /** Speed and voice for "read aloud" in chats. Both are applied by the speech layer and saved on this device. */
 export function VoicePage() {
+  const { t } = useT();
   const [rate, setRate] = useState<VoiceRate>(getVoiceRate);
   const [voices, setVoices] = useState<VoiceChoice[]>(listVoiceChoices);
   const [chosen, setChosen] = useState<string | null>(getPreferredVoiceUri);
@@ -36,8 +38,8 @@ export function VoicePage() {
 
   if (!isSpeechSupported) {
     return (
-      <InfoCard title="Voice isn't available here">
-        <p>This browser can't read text aloud, so there is nothing to set. Try Chrome or Safari on your phone.</p>
+      <InfoCard title={t("voice.page.unavailableTitle")}>
+        <p>{t("voice.page.unavailableBody")}</p>
       </InfoCard>
     );
   }
@@ -50,6 +52,7 @@ export function VoicePage() {
     }
     setProblem(false);
     setPlaying(true);
+    // The spoken sample stays in English: it is read by the device voice, not shown as interface text.
     speakText(
       "Hi, this is how I will sound when I read a message to you.",
       () => setPlaying(false),
@@ -61,9 +64,9 @@ export function VoicePage() {
 
   return (
     <>
-      <Section title="Speed" hint="How fast replies are read aloud. Saved on this device.">
+      <Section title={t("voice.page.speedTitle")} hint={t("voice.page.speedHint")}>
         <OptionGrid
-          label="Speech speed"
+          label={t("voice.page.speedAria")}
           value={rate}
           onChange={(next) => {
             setRate(next);
@@ -73,14 +76,14 @@ export function VoicePage() {
         />
       </Section>
 
-      <Section title="Voice" hint="Your default voice for every character. A voice chosen for a specific character overrides it. Voices come from your device, so the list is different on every phone.">
-        <div role="radiogroup" aria-label="Voice">
-          <VoiceRow label="Device default" detail="Picks a natural voice for you" active={selected === null} onPick={() => { setChosen(null); setPreferredVoiceUri(null); }} />
+      <Section title={t("create.voice.title")} hint={t("voice.page.voiceHint")}>
+        <div role="radiogroup" aria-label={t("create.voice.title")}>
+          <VoiceRow label={t("voice.page.deviceDefault")} detail={t("voice.page.deviceDefaultHint")} active={selected === null} onPick={() => { setChosen(null); setPreferredVoiceUri(null); }} />
           {voices.map((voice) => (
             <VoiceRow
               key={voice.uri}
               label={voice.name}
-              detail={`${voice.accent} · ${voice.quality === "premium" ? "Natural" : voice.quality === "enhanced" ? "Enhanced" : "Standard"}`}
+              detail={`${voice.accent} · ${t(`voice.quality.${voice.quality}` as const)}`}
               active={selected === voice.uri}
               onPick={() => {
                 setChosen(voice.uri);
@@ -97,16 +100,16 @@ export function VoicePage() {
         className="flex min-h-[3rem] items-center justify-center gap-2 rounded-full bg-accent-strong px-5 py-3 text-body font-semibold text-white transition duration-fast ease-out active:scale-[0.98]"
       >
         {playing ? <StopIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
-        {playing ? "Stop" : "Play a sample"}
+        {playing ? t("voice.page.stop") : t("voice.page.play")}
       </button>
-      <InfoCard title="Voices sounding flat?">
-        <p>Voices marked Natural or Enhanced sound the most human. Standard voices are the basic ones every device ships with.</p>
-        <p>On iPhone you can add better ones in Settings, Accessibility, Spoken Content, Voices. Download an Enhanced or Premium voice and it shows up here.</p>
-        <p>You can also give each character its own voice from their profile.</p>
+      <InfoCard title={t("voice.page.flatTitle")}>
+        <p>{t("voice.page.flat1")}</p>
+        <p>{t("voice.page.flat2")}</p>
+        <p>{t("voice.page.flat3")}</p>
       </InfoCard>
       {problem && (
         <p role="alert" className="px-1 text-caption text-coral">
-          Nothing played. Check that your phone isn't on silent and try again.
+          {t("voice.page.noSound")}
         </p>
       )}
     </>
@@ -120,7 +123,7 @@ function VoiceRow({ label, detail, active, onPick }: { label: string; detail: st
       role="radio"
       aria-checked={active}
       onClick={onPick}
-      className="flex min-h-[3.25rem] w-full items-center gap-3 border-b border-[var(--glass-1-border)] px-3.5 py-2 text-left last:border-b-0 active:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
+      className="flex min-h-[3.25rem] w-full items-center gap-3 border-b border-[var(--glass-1-border)] px-3.5 py-2 text-start last:border-b-0 active:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
     >
       <span
         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${

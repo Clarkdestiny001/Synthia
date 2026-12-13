@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { useT } from "../i18n";
+import type { TranslationKey } from "../i18n";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { ChevronRightIcon, CompassIcon, PlusIcon, SearchIcon } from "../components/icons";
 import type { CharacterPreview } from "../data/characters";
@@ -23,7 +25,7 @@ interface HomeScreenProps {
 
 interface Category {
   key: string;
-  label: string;
+  labelKey: TranslationKey;
   hint: string;
   emoji: string;
   /** Words looked for in a character's name, traits and story. */
@@ -33,12 +35,12 @@ interface Category {
 // Placeholder categories. They filter by matching words in each character's
 // traits and story, so no database change is needed to try them out.
 const CATEGORIES: Category[] = [
-  { key: "friends", label: "Friends", hint: "Easygoing company", emoji: "🫶", words: ["friend", "warm", "kind", "chill", "caring", "support"] },
-  { key: "funny", label: "Funny", hint: "Jokes and banter", emoji: "😂", words: ["funny", "witty", "playful", "humor", "sarcas", "goofy", "dry"] },
-  { key: "study", label: "Study buddy", hint: "Learn together", emoji: "📚", words: ["study", "smart", "curious", "teach", "nerd", "wise", "patient"] },
-  { key: "coach", label: "Coach", hint: "Goals and motivation", emoji: "💪", words: ["coach", "motivat", "driven", "disciplin", "encourag", "confident"] },
-  { key: "stories", label: "Storytellers", hint: "Tales and worlds", emoji: "🌙", words: ["story", "imagin", "dream", "creative", "adventur", "mysterious"] },
-  { key: "deep", label: "Deep talks", hint: "Calm and thoughtful", emoji: "🧠", words: ["thoughtful", "calm", "deep", "reflect", "philosoph", "gentle", "listen"] },
+  { key: "friends", labelKey: "home.cat.friends", hint: "Easygoing company", emoji: "🫶", words: ["friend", "warm", "kind", "chill", "caring", "support"] },
+  { key: "funny", labelKey: "home.cat.funny", hint: "Jokes and banter", emoji: "😂", words: ["funny", "witty", "playful", "humor", "sarcas", "goofy", "dry"] },
+  { key: "study", labelKey: "home.cat.study", hint: "Learn together", emoji: "📚", words: ["study", "smart", "curious", "teach", "nerd", "wise", "patient"] },
+  { key: "coach", labelKey: "home.cat.coach", hint: "Goals and motivation", emoji: "💪", words: ["coach", "motivat", "driven", "disciplin", "encourag", "confident"] },
+  { key: "stories", labelKey: "home.cat.stories", hint: "Tales and worlds", emoji: "🌙", words: ["story", "imagin", "dream", "creative", "adventur", "mysterious"] },
+  { key: "deep", labelKey: "home.cat.deep", hint: "Calm and thoughtful", emoji: "🧠", words: ["thoughtful", "calm", "deep", "reflect", "philosoph", "gentle", "listen"] },
 ];
 
 function matchesCategory(character: CharacterPreview, category: Category): boolean {
@@ -57,20 +59,21 @@ function matchesCategory(character: CharacterPreview, category: Category): boole
 }
 
 
-function greeting(): string {
+function greetingKey(): TranslationKey {
   const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
+  if (hour < 12) return "home.greeting.morning";
+  if (hour < 18) return "home.greeting.afternoon";
+  return "home.greeting.evening";
 }
 
 /** A big portrait card: the character's picture fills it, the name sits in a small pill. */
 function CharacterTile({ character, onOpen }: { character: CharacterPreview; onOpen: (id: string) => void }) {
+  const { t } = useT();
   return (
     <button
       type="button"
       onClick={() => onOpen(character.id)}
-      className="h-card relative aspect-[1/1.06] overflow-hidden rounded-[1.5rem] text-left transition duration-fast ease-out active:scale-[0.985]"
+      className="h-card relative aspect-[1/1.06] overflow-hidden rounded-[1.5rem] text-start transition duration-fast ease-out active:scale-[0.985]"
     >
       <CharacterPortrait
         id={character.id}
@@ -80,9 +83,9 @@ function CharacterTile({ character, onOpen }: { character: CharacterPreview; onO
         imageUrl={character.avatarUrl}
         size="fill"
       />
-      <span className="h-pill absolute bottom-2.5 left-2.5 flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full py-1.5 pl-3 pr-2.5">
+      <span className="h-pill absolute bottom-2.5 start-2.5 flex max-w-[calc(100%-1.25rem)] items-center gap-1.5 rounded-full py-1.5 ps-3 pe-2.5">
         <span className="h-text truncate text-[0.95rem] font-semibold">{character.name}</span>
-        <span aria-label="Available" className="h-2 w-2 shrink-0 rounded-full bg-[#2ee59d] shadow-[0_0_8px_#2ee59d]" />
+        <span aria-label={t("home.available")} className="h-2 w-2 shrink-0 rounded-full bg-[#2ee59d] shadow-[0_0_8px_#2ee59d]" />
       </span>
     </button>
   );
@@ -94,7 +97,7 @@ function CharacterSmall({ character, badge, onOpen }: { character: CharacterPrev
     <button
       type="button"
       onClick={() => onOpen(character.id)}
-      className="h-card relative aspect-[4/5] w-32 shrink-0 snap-start overflow-hidden rounded-[1.25rem] text-left transition duration-fast ease-out active:scale-[0.985]"
+      className="h-card relative aspect-[4/5] w-32 shrink-0 snap-start overflow-hidden rounded-[1.25rem] text-start transition duration-fast ease-out active:scale-[0.985]"
     >
       <CharacterPortrait
         id={character.id}
@@ -127,7 +130,7 @@ function SectionTitle({ icon, title, hint, action }: { icon?: ReactNode; title: 
 
 function LinkButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="h-accent flex shrink-0 items-center gap-0.5 py-1 pl-2 text-[0.95rem] font-medium active:opacity-70">
+    <button type="button" onClick={onClick} className="h-accent flex shrink-0 items-center gap-0.5 py-1 ps-2 text-[0.95rem] font-medium active:opacity-70">
       {label}
       <ChevronRightIcon className="h-4 w-4" />
     </button>
@@ -177,6 +180,7 @@ function Row({ children }: { children: ReactNode }) {
 }
 
 export function HomeScreen({ characters, ownCharacters, userName, userId, onNavigate, onOpenCharacter, onOpenConversation }: HomeScreenProps) {
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [showAllOwn, setShowAllOwn] = useState(false);
@@ -212,15 +216,14 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
             alt=""
             draggable={false}
             onError={(event) => (event.currentTarget.style.display = "none")}
-            className="home-hero-art pointer-events-none absolute -right-1 top-0 w-[52%] max-w-[17rem] select-none"
+            className="home-hero-art pointer-events-none absolute -end-1 top-0 w-[52%] max-w-[17rem] select-none"
           />
           <div className="relative flex max-w-[50%] flex-col gap-1.5 pt-6">
             <p className="h-accent text-[0.76rem] font-semibold uppercase tracking-[0.03em]">
-              {greeting()}
-              {userName ? `, ${userName}` : ""}
+              {userName ? t("home.greetingName", { greeting: t(greetingKey()), name: userName }) : t(greetingKey())}
             </p>
-            <h1 className="h-text whitespace-nowrap text-[1.5rem] font-semibold leading-[1.12] tracking-tight">Welcome back <span aria-hidden="true">👋</span></h1>
-            <p className="h-sub max-w-[14rem] text-[0.95rem] leading-snug">What would you like to talk about today?</p>
+            <h1 className="h-text whitespace-nowrap text-[1.5rem] font-semibold leading-[1.12] tracking-tight">{t("home.welcomeBack")} <span aria-hidden="true">👋</span></h1>
+            <p className="h-sub max-w-[14rem] text-[0.95rem] leading-snug">{t("home.prompt")}</p>
           </div>
         </section>
 
@@ -229,12 +232,12 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
           <button
             type="button"
             onClick={() => onOpenConversation(latest.character.id, latest.latest.session.id)}
-            className="h-card-strong relative flex items-center gap-4 rounded-[1.5rem] px-4 py-3.5 text-left transition duration-fast ease-out active:scale-[0.99]"
+            className="h-card-strong relative flex items-center gap-4 rounded-[1.5rem] px-4 py-3.5 text-start transition duration-fast ease-out active:scale-[0.99]"
           >
             <ChatBubble className="h-12 w-12 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="h-text block text-[1.15rem] font-semibold leading-tight">Continue chatting</span>
-              <span className="h-sub block text-[0.9rem] leading-snug">Pick up where you left off with {latest.character.name}</span>
+              <span className="h-text block text-[1.15rem] font-semibold leading-tight">{t("home.continueChatting")}</span>
+              <span className="h-sub block text-[0.9rem] leading-snug">{t("home.pickUp", { name: latest.character.name })}</span>
             </span>
             <ChevronRightIcon className="h-text h-6 w-6 shrink-0" />
           </button>
@@ -245,10 +248,10 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
           <section className="flex flex-col gap-3">
             <SectionTitle
               icon={<PeopleIcon className="h-text h-6 w-6 shrink-0" />}
-              title="Your characters"
+              title={t("home.yourCharacters")}
               action={
                 ownCharacters.length > 4 ? (
-                  <LinkButton label={showAllOwn ? "Show less" : "See all"} onClick={() => setShowAllOwn((value) => !value)} />
+                  <LinkButton label={showAllOwn ? t("home.showLess") : t("home.seeAll")} onClick={() => setShowAllOwn((value) => !value)} />
                 ) : undefined
               }
             />
@@ -263,7 +266,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
         {/* Recent activity: one card, the latest conversation */}
         {latest && (
           <section className="h-card flex flex-col gap-3 rounded-[1.5rem] p-4">
-            <SectionTitle icon={<ClockIcon className="h-text h-6 w-6 shrink-0" />} title="Recent activity" />
+            <SectionTitle icon={<ClockIcon className="h-text h-6 w-6 shrink-0" />} title={t("home.recentActivity")} />
             <div className="flex items-center gap-3">
               <div className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl">
                 <CharacterPortrait id={latest.character.id} name={latest.character.name} hue={latest.character.hue} motif={latest.character.motif} imageUrl={latest.character.avatarUrl} size="fill" />
@@ -277,7 +280,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
                 onClick={() => onOpenConversation(latest.character.id, latest.latest.session.id)}
                 className="h-btn shrink-0 rounded-full px-5 py-2.5 text-[0.95rem] font-semibold transition duration-fast ease-out active:scale-95"
               >
-                Continue
+                {t("common.continue")}
               </button>
             </div>
             <button
@@ -285,7 +288,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
               onClick={() => onNavigate("conversations")}
               className="h-accent flex items-center justify-center gap-1 rounded-full border border-[var(--h-line)] py-2.5 text-[0.95rem] font-semibold active:opacity-70"
             >
-              See all chats
+              {t("home.seeAllChats")}
               <ChevronRightIcon className="h-4 w-4" />
             </button>
           </section>
@@ -299,31 +302,31 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
                 <CompassIcon className="h-6 w-6" />
               </span>
             }
-            title="Explore characters"
-            hint="Find someone new to talk to."
+            title={t("home.explore.title")}
+            hint={t("home.explore.hint")}
           />
 
-          <div className="h-card flex items-center gap-2 rounded-full p-1.5 pl-4">
+          <div className="h-card flex items-center gap-2 rounded-full p-1.5 ps-4">
             <SearchIcon className="h-sub h-[1.1rem] w-[1.1rem] shrink-0" />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              aria-label="Search characters"
-              placeholder="Search characters"
+              aria-label={t("home.search")}
+              placeholder={t("home.search")}
               className="h-text min-w-0 flex-1 bg-transparent py-2 text-[1rem] placeholder:text-[color:var(--h-sub)] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => onNavigate("create")}
-              aria-label="Create a character"
+              aria-label={t("home.createCharacter")}
               className="h-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-90"
             >
               <PlusIcon className="h-5 w-5" />
             </button>
           </div>
 
-          <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1" role="group" aria-label="Kinds of company">
+          <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1" role="group" aria-label={t("home.kinds")}>
             {CATEGORIES.map((category) => {
               const selected = category.key === activeKey;
               return (
@@ -332,10 +335,10 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setActiveKey(selected ? null : category.key)}
-                  className="h-chip flex shrink-0 items-center gap-2 rounded-full py-2.5 pl-3 pr-4 transition duration-fast ease-out active:scale-95"
+                  className="h-chip flex shrink-0 items-center gap-2 rounded-full py-2.5 ps-3 pe-4 transition duration-fast ease-out active:scale-95"
                 >
                   <span className="text-[1.15rem] leading-none">{category.emoji}</span>
-                  <span className="h-text text-[0.95rem] font-medium">{category.label}</span>
+                  <span className="h-text text-[0.95rem] font-medium">{t(category.labelKey)}</span>
                 </button>
               );
             })}
@@ -343,7 +346,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
 
           {searching ? (
             <div className="flex flex-col gap-3 pt-1">
-              <p className="h-text text-[1rem] font-semibold">{needle ? "Results" : activeCategory?.label}</p>
+              <p className="h-text text-[1rem] font-semibold">{needle ? t("home.results") : activeCategory ? t(activeCategory.labelKey) : ""}</p>
               {results.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3">
                   {results.map((character) => (
@@ -353,8 +356,8 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
               ) : (
                 <p className="h-sub text-body">
                   {needle
-                    ? "No one matches that. Try another name."
-                    : `Nobody here yet. Create the first ${activeCategory?.label.toLowerCase()} character and they will show up.`}
+                    ? t("home.noMatch")
+                    : t("home.emptyCategory", { category: activeCategory ? t(activeCategory.labelKey).toLowerCase() : "" })}
                 </p>
               )}
             </div>
@@ -362,8 +365,8 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
             discoverCharacters.length > 0 && (
               <div className="flex flex-col gap-2.5 pt-1">
                 <div className="flex items-center justify-between">
-                  <p className="h-text text-[1rem] font-semibold">Discover characters</p>
-                  <LinkButton label="See all" onClick={() => onNavigate("discover")} />
+                  <p className="h-text text-[1rem] font-semibold">{t("home.discoverCharacters")}</p>
+                  <LinkButton label={t("home.seeAll")} onClick={() => onNavigate("discover")} />
                 </div>
                 <Row>
                   {discoverCharacters.map((character) => (
@@ -375,7 +378,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
           )}
 
           {ownCharacters.length === 0 && discoverCharacters.length === 0 && (
-            <p className="h-sub text-body">No characters yet. Tap + to create the first one and start talking to them.</p>
+            <p className="h-sub text-body">{t("home.noCharacters")}</p>
           )}
         </section>
       </div>

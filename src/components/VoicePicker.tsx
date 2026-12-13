@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useT } from "../i18n";
 import {
   isSpeechSupported,
   isVoiceAvailable,
@@ -39,7 +40,6 @@ const CLASSES: Record<Tone, { text: string; sub: string; row: string; rowOn: str
   },
 };
 
-const QUALITY_TEXT = { premium: "Natural", enhanced: "Enhanced", standard: "Standard" } as const;
 type Feel = "all" | "masculine" | "feminine";
 
 interface VoicePickerProps {
@@ -59,6 +59,7 @@ interface VoicePickerProps {
  * the device. Nothing here is mandatory.
  */
 export function VoicePicker({ tone, value, onChange, characterName, delivery }: VoicePickerProps) {
+  const { t } = useT();
   const c = CLASSES[tone];
   const [voices, setVoices] = useState<VoiceChoice[]>(listVoiceChoices);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -88,7 +89,7 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
   const shown = showAll || accent !== "all" || feel !== "all" ? filtered : filtered.slice(0, LIMIT);
 
   if (!isSpeechSupported) {
-    return <p className={`${c.sub} text-[0.9rem]`}>This browser can't play voices, so there is nothing to choose here. You can still create the character.</p>;
+    return <p className={`${c.sub} text-[0.9rem]`}>{t("voice.picker.unsupported")}</p>;
   }
 
   function preview(choice: VoiceChoice) {
@@ -99,11 +100,12 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
     }
     setProblem(null);
     setPlaying(choice.uri);
+    // The spoken sample stays in English: it is read by the device voice, not shown as interface text.
     const who = characterName?.trim() ? `Hi, I'm ${characterName.trim()}.` : "Hi there.";
     speakText(
       `${who} This is how I sound when I talk to you. Does it feel right?`,
       () => setPlaying((current) => (current === choice.uri ? null : current)),
-      () => setProblem("Nothing played. Check that your phone isn't on silent and the volume is up."),
+      () => setProblem(t("voice.picker.noSound")),
       { voice: toCharacterVoice(choice), exact: true, delivery }
     );
   }
@@ -112,36 +114,36 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
 
   return (
     <div className="flex flex-col gap-3">
-      <div role="radiogroup" aria-label="Voice" className="flex flex-col gap-2">
+      <div role="radiogroup" aria-label={t("create.voice.title")} className="flex flex-col gap-2">
         <button
           type="button"
           role="radio"
           aria-checked={value === null}
           onClick={() => onChange(null)}
-          className={`flex min-h-[3.5rem] w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left active:scale-[0.99] ${value === null ? c.rowOn : c.row}`}
+          className={`flex min-h-[3.5rem] w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start active:scale-[0.99] ${value === null ? c.rowOn : c.row}`}
         >
           <Radio on={value === null} tone={tone} />
           <span className="min-w-0 flex-1">
-            <span className={`block text-[0.98rem] font-semibold ${c.text}`}>Default</span>
-            <span className={`block text-[0.8rem] leading-snug ${c.sub}`}>Your voice from Profile, or the best one on this device</span>
+            <span className={`block text-[0.98rem] font-semibold ${c.text}`}>{t("common.default")}</span>
+            <span className={`block text-[0.8rem] leading-snug ${c.sub}`}>{t("voice.picker.defaultHint")}</span>
           </span>
         </button>
 
         {savedMissing && value && (
           <div className={`rounded-2xl px-3.5 py-2.5 ${c.rowOn}`}>
             <p className={`text-[0.95rem] font-semibold ${c.text}`}>{value.name}</p>
-            <p className={`text-[0.8rem] leading-snug ${c.sub}`}>Chosen for this character, but this device doesn't have it. The Default voice is used here instead.</p>
+            <p className={`text-[0.8rem] leading-snug ${c.sub}`}>{t("voice.picker.missing")}</p>
           </div>
         )}
       </div>
 
       {voices.length === 0 ? (
-        <p className={`text-[0.85rem] leading-snug ${c.sub}`}>This device hasn't listed any voices yet. If this stays empty, check your device's speech settings. Default still works.</p>
+        <p className={`text-[0.85rem] leading-snug ${c.sub}`}>{t("voice.picker.empty")}</p>
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor={`voice-accent-${tone}`}>
-              Accent or language
+              {t("voice.picker.accentLabel")}
             </label>
             <select
               id={`voice-accent-${tone}`}
@@ -152,7 +154,7 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
               }}
               className={`min-h-[2.5rem] max-w-full rounded-full px-3 text-[0.85rem] font-semibold ${c.field}`}
             >
-              <option value="all">All accents and languages</option>
+              <option value="all">{t("voice.picker.allAccents")}</option>
               {accents.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -168,32 +170,32 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
                   onClick={() => setFeel(item)}
                   className={`min-h-[2.5rem] rounded-full px-3.5 text-[0.85rem] font-semibold ${feel === item ? c.chipOn : c.chip}`}
                 >
-                  {item === "all" ? "Any" : item === "masculine" ? "Masculine" : "Feminine"}
+                  {item === "all" ? t("voice.feel.any") : item === "masculine" ? t("voice.feel.masculine") : t("voice.feel.feminine")}
                 </button>
               ))}
           </div>
-          {anyFeel && <p className={`text-[0.75rem] leading-snug ${c.sub}`}>Masculine and feminine are only shown for well known named voices. Your device doesn't report a voice's gender, so some voices have no label. You decide which suits the character.</p>}
+          {anyFeel && <p className={`text-[0.75rem] leading-snug ${c.sub}`}>{t("voice.picker.feelNote")}</p>}
 
-          <ul className="flex flex-col gap-2" aria-label="Available voices">
+          <ul className="flex flex-col gap-2" aria-label={t("voice.picker.available")}>
             {shown.map((voice) => {
               const on = value !== null && (sameVoice(value, toCharacterVoice(voice)) || value.uri === voice.uri);
               const isPlaying = playing === voice.uri;
               return (
-                <li key={voice.uri} className={`flex items-center gap-2 rounded-2xl pr-2 ${on ? c.rowOn : c.row}`}>
-                  <button type="button" role="radio" aria-checked={on} onClick={() => onChange(toCharacterVoice(voice))} className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left active:scale-[0.99]">
+                <li key={voice.uri} className={`flex items-center gap-2 rounded-2xl pe-2 ${on ? c.rowOn : c.row}`}>
+                  <button type="button" role="radio" aria-checked={on} onClick={() => onChange(toCharacterVoice(voice))} className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-start active:scale-[0.99]">
                     <Radio on={on} tone={tone} />
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate text-[0.98rem] font-semibold ${c.text}`}>{voice.name}</span>
                       <span className={`block truncate text-[0.8rem] ${c.sub}`}>
-                        {voice.accent} · {QUALITY_TEXT[voice.quality]}
-                        {voice.feel ? ` · ${voice.feel === "masculine" ? "Masculine" : "Feminine"}` : ""}
+                        {voice.accent} · {t(`voice.quality.${voice.quality}` as const)}
+                        {voice.feel ? ` · ${voice.feel === "masculine" ? t("voice.feel.masculine") : t("voice.feel.feminine")}` : ""}
                       </span>
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => preview(voice)}
-                    aria-label={isPlaying ? `Stop ${voice.name}` : `Preview ${voice.name}`}
+                    aria-label={isPlaying ? t("voice.picker.stop", { name: voice.name }) : t("voice.picker.preview", { name: voice.name })}
                     className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:scale-95 ${c.play}`}
                   >
                     {isPlaying ? <StopIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
@@ -203,14 +205,14 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
             })}
           </ul>
 
-          {filtered.length === 0 && <p className={`text-[0.85rem] ${c.sub}`}>No voices match that. Try Any.</p>}
+          {filtered.length === 0 && <p className={`text-[0.85rem] ${c.sub}`}>{t("voice.picker.noMatch")}</p>}
           {!showAll && accent === "all" && feel === "all" && filtered.length > LIMIT && (
             <button type="button" onClick={() => setShowAll(true)} className={`min-h-[2.75rem] rounded-full text-[0.9rem] font-semibold ${c.chip}`}>
-              Show all {filtered.length} voices
+              {t("voice.picker.showAll", { count: filtered.length })}
             </button>
           )}
           <p className={`text-[0.75rem] leading-snug ${c.sub}`}>
-            "Natural" and "Enhanced" are the best sounding ones, judged from the voice's name. On iPhone, more of them can be added in Settings, Accessibility, Spoken Content, Voices.
+            {t("voice.picker.qualityNote")}
           </p>
         </>
       )}

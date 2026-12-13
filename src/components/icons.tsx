@@ -102,17 +102,18 @@ export function SendIcon({ filled: _filled, ...props }: IconProps) {
   );
 }
 
-export function BackIcon({ filled: _filled, ...props }: IconProps) {
+export function BackIcon({ filled: _filled, className, ...props }: IconProps) {
   return (
-    <Svg {...props}>
+    // Arrows that point "back" or "forward" mirror in right to left languages.
+    <Svg {...props} className={`${className ?? ""} rtl:-scale-x-100`}>
       <path d="m15 18-6-6 6-6" />
     </Svg>
   );
 }
 
-export function ChevronRightIcon({ filled: _filled, ...props }: IconProps) {
+export function ChevronRightIcon({ filled: _filled, className, ...props }: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} className={`${className ?? ""} rtl:-scale-x-100`}>
       <path d="m9 18 6-6-6-6" />
     </Svg>
   );

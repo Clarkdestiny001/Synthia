@@ -1,3 +1,6 @@
+import { tr } from "../i18n/store";
+import type { TranslationKey } from "../i18n/dictionaries/types";
+
 /**
  * Synthia's avatar library: the pictures a character owner can pick from. The files live in /public/avatars,
  * so choosing one stores only its web address. Nothing is uploaded and nothing is generated here.
@@ -8,23 +11,30 @@ export interface LibraryAvatar {
   url: string;
 }
 
-const NAMES = [
-  "Pastel waves",
-  "Neon dreamer",
-  "Soft violet scarf",
-  "Sunny curls",
-  "Coral glow",
-  "Braided bun",
-  "Bubble sky",
-  "Cosmic curls",
-  "Golden afro",
-  "Lilac hijab",
-  "Long hair sparkle",
-  "Electric blue",
-  "Night braids",
+const LABEL_KEYS: TranslationKey[] = [
+  "create.avatarName.1",
+  "create.avatarName.2",
+  "create.avatarName.3",
+  "create.avatarName.4",
+  "create.avatarName.5",
+  "create.avatarName.6",
+  "create.avatarName.7",
+  "create.avatarName.8",
+  "create.avatarName.9",
+  "create.avatarName.10",
+  "create.avatarName.11",
+  "create.avatarName.12",
+  "create.avatarName.13",
 ];
 
-export const AVATAR_LIBRARY: LibraryAvatar[] = NAMES.map((label, index) => {
+export const AVATAR_LIBRARY: LibraryAvatar[] = LABEL_KEYS.map((labelKey, index) => {
   const n = String(index + 1).padStart(2, "0");
-  return { id: `avatar-${n}`, label, url: `/avatars/avatar-${n}.webp` };
+  // The label is looked up each time it is read, so it follows the current language.
+  return {
+    id: "avatar-" + n,
+    get label(): string {
+      return tr(labelKey);
+    },
+    url: "/avatars/avatar-" + n + ".webp",
+  };
 });

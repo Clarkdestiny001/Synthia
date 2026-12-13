@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import { ChevronRightIcon } from "../../components/icons";
+import { useT } from "../../i18n";
 
 export type IconComponent = ComponentType<{ className?: string }>;
 
@@ -30,18 +31,19 @@ export function Row({
   soon?: boolean;
   onClick?: () => void;
 }) {
+  const { t } = useT();
   const content = (
     <>
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent">
         <Icon className="h-[1.1rem] w-[1.1rem]" />
       </span>
-      <span className="min-w-0 flex-1 text-left">
+      <span className="min-w-0 flex-1 text-start">
         <span className="block text-body font-medium text-text-primary">{label}</span>
         {value && <span className="block truncate text-[0.8rem] text-text-tertiary">{value}</span>}
       </span>
       {soon && (
         <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-2 py-0.5 text-[0.7rem] font-semibold text-accent">
-          Soon
+          {t("profile.soon")}
         </span>
       )}
       {onClick && <ChevronRightIcon className="h-4 w-4 shrink-0 text-text-tertiary" />}
@@ -115,10 +117,11 @@ export function InfoCard({ title, children }: { title?: string; children: ReactN
 
 /** A page for something that is planned but not built. It says so plainly and explains what it needs. */
 export function ComingSoon({ title, children }: { title: string; children: ReactNode }) {
+  const { t } = useT();
   return (
     <InfoCard>
       <span className="w-fit rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-2.5 py-0.5 text-[0.7rem] font-semibold uppercase tracking-wide text-accent">
-        Coming soon
+        {t("profile.comingSoon")}
       </span>
       <p className="text-body font-semibold text-text-primary">{title}</p>
       {children}

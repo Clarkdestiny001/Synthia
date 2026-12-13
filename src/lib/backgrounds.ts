@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { tr } from "../i18n";
+import type { TranslationKey } from "../i18n";
 
 /**
  * Backgrounds for the whole app and for each chat.
@@ -41,6 +43,32 @@ export const BUILTIN_BACKGROUNDS: BuiltinBackground[] = [
 export interface UploadedBackground {
   id: string;
   dataUrl: string;
+}
+
+/** The name shown for a built in picture, in the interface language. The id (stored) stays as is. */
+const BACKGROUND_LABEL_KEYS: Record < string, TranslationKey > = {
+  space: "appearance.bg.space",
+  reef: "appearance.bg.reef",
+  bunny: "appearance.bg.bunny",
+  skater: "appearance.bg.skater",
+  headphones: "appearance.bg.headphones",
+  panda: "appearance.bg.panda",
+  soccer: "appearance.bg.soccer",
+  basketball: "appearance.bg.basketball",
+  "golden-field": "appearance.bg.goldenField",
+  kitten: "appearance.bg.kitten",
+  puppy: "appearance.bg.puppy",
+  lake: "appearance.bg.lake",
+  "misty-pines": "appearance.bg.mistyPines",
+  "green-hills": "appearance.bg.greenHills",
+  lavender: "appearance.bg.lavender",
+  beach: "appearance.bg.beach",
+  "cherry-blossom": "appearance.bg.cherryBlossom",
+};
+
+export function backgroundLabel(item: BuiltinBackground): string {
+  const key = BACKGROUND_LABEL_KEYS[item.id];
+  return key ? tr(key) : item.label;
 }
 
 export const MAX_UPLOADS = 6;
@@ -141,22 +169,22 @@ export function effectiveChatBackground(characterId: string): string | null {
 
 /** Shrinks a photo and saves it. Returns the new choice, or an error message. */
 export async function addUpload(file: File): Promise < { choice: string } | { error: string } > {
-  if (!file.type.startsWith("image/")) return { error: "Please choose a photo." };
+  if (!file.type.startsWith("image/")) return { error: tr("appearance.bg.notPhoto") };
   const existing = getUploads();
   if (existing.length >= MAX_UPLOADS) {
-    return { error: `You can keep ${MAX_UPLOADS} photos. Remove one first.` };
+    return { error: tr("appearance.bg.limit", { max: MAX_UPLOADS }) };
   }
   
   let dataUrl: string;
   try {
     dataUrl = await shrink(file);
   } catch {
-    return { error: "That photo couldn't be read. Try a different one." };
+    return { error: tr("appearance.bg.unreadable") };
   }
   
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const saved = write(UPLOADS_KEY, JSON.stringify([...existing, { id, dataUrl }]));
-  if (!saved) return { error: "Your phone has no room to keep that. Remove a photo and try again." };
+  if (!saved) return { error: tr("appearance.bg.noRoom") };
   return { choice: `upload:${id}` };
 }
 

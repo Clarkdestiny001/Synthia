@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { tr } from "../i18n/store";
 import type {
   ConversationNote,
   ImportCandidate,
@@ -47,9 +48,9 @@ function toMemory(row: MemoryRow): Memory {
 /** The message shown when the database refuses to add a memory for a known reason. */
 export function describeMemoryError(error: unknown): string {
   const text = error instanceof Error ? error.message : typeof error === "object" && error !== null && "message" in error ? String((error as { message: unknown }).message) : "";
-  if (text.includes("memory_paused")) return "Memory is paused. Turn it back on to save new memories.";
-  if (text.includes("memory_full")) return "This character has reached its memory limit. Delete a few memories first.";
-  return "That didn't work. Please try again.";
+  if (text.includes("memory_paused")) return tr("memory.error.paused");
+  if (text.includes("memory_full")) return tr("memory.error.full");
+  return tr("memory.error.generic");
 }
 
 /**

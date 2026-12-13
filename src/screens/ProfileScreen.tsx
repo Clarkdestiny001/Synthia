@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppBackground } from "../components/BackgroundPicker";
+import { LanguageSheet } from "../components/LanguageSheet";
+import { languageInfo, useT } from "../i18n";
 import { EditProfilePictureSheet } from "../components/EditProfilePictureSheet";
 import { UserAvatar } from "../components/UserAvatar";
 import { MyReportsPage } from "../components/MyReportsPage";
@@ -8,7 +10,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { readUserProfile } from "../lib/userProfile";
 import { goBack, parseProfileView, pushScreen } from "../navigation/appHistory";
 import { BackIcon, BellIcon, CameraIcon, ChatIcon, FileIcon, FlagIcon, LogOutIcon, RetryIcon, SendIcon, UserIcon } from "../components/icons";
-import { DatabaseIcon, DownloadIcon, InfoIcon, LockIcon, PaletteIcon, ShieldIcon, VolumeIcon } from "../components/settingsIcons";
+import { DatabaseIcon, DownloadIcon, GlobeIcon, InfoIcon, LockIcon, PaletteIcon, ShieldIcon, VolumeIcon } from "../components/settingsIcons";
 import { AccountDetailsPage, SecurityPage } from "./profile/AccountPages";
 import { AboutPage, LegalPage, UpdatesPage } from "./profile/AboutPages";
 import { AppearancePage } from "./profile/AppearancePage";
@@ -27,19 +29,19 @@ interface ProfileScreenProps {
 
 /** Each page has its own address, /profile/<slug>, so the browser's back button steps out of it. */
 const PAGE_TITLES = {
-  account: "Account details",
-  security: "Security & logins",
-  notifications: "Notifications",
-  appearance: "Appearance",
-  voice: "Voice",
-  memory: "Memory",
-  "import-memory": "Import memory",
-  privacy: "Data & privacy",
-  reports: "My reports",
-  feedback: "Send feedback",
-  about: "About Synthia",
-  updates: "Check for updates",
-  legal: "Legal & safety",
+  account: "profile.page.account",
+  security: "profile.page.security",
+  notifications: "profile.page.notifications",
+  appearance: "profile.page.appearance",
+  voice: "profile.page.voice",
+  memory: "profile.page.memory",
+  "import-memory": "profile.page.importMemory",
+  privacy: "profile.page.privacy",
+  reports: "profile.page.reports",
+  feedback: "profile.page.feedback",
+  about: "profile.page.about",
+  updates: "profile.page.updates",
+  legal: "profile.page.legal",
 } as const;
 
 type View = keyof typeof PAGE_TITLES;
@@ -55,6 +57,8 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
   const [view, setView] = useState<View | null>(viewFromPath);
   const profile = readUserProfile(user);
   const [pictureOpen, setPictureOpen] = useState(false);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const { t, language } = useT();
 
   // The address is the truth: browser back, the phone's back action and the swipe all change it, and this follows.
   useEffect(() => {
@@ -78,10 +82,10 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
       <AppBackground />
       <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2.5">
         <div className="mx-auto flex max-w-xl items-center gap-2">
-          <button type="button" onClick={back} aria-label="Back" className="flex h-10 w-10 items-center justify-center rounded-full text-text-primary active:scale-90">
+          <button type="button" onClick={back} aria-label={t("common.back")} className="flex h-10 w-10 items-center justify-center rounded-full text-text-primary active:scale-90">
             <BackIcon className="h-5 w-5" />
           </button>
-          <h1 className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">{view ? PAGE_TITLES[view] : "Profile"}</h1>
+          <h1 className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">{view ? t(PAGE_TITLES[view]) : t("profile.title")}</h1>
         </div>
       </header>
 
@@ -89,44 +93,45 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
         {view === null && (
           <>
             <div className="flex flex-col items-center gap-1 text-center">
-              <button type="button" onClick={() => setPictureOpen(true)} aria-label="Change profile picture" className="relative mb-1 rounded-full active:scale-95">
+              <button type="button" onClick={() => setPictureOpen(true)} aria-label={t("profile.changePicture")} className="relative mb-1 rounded-full active:scale-95">
                 <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? "?"} className="h-20 w-20 text-[2rem]" />
-                <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--bg-elevated)] bg-[var(--bg-elevated)] text-accent shadow-sm">
+                <span aria-hidden="true" className="absolute -bottom-0.5 -end-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--bg-elevated)] bg-[var(--bg-elevated)] text-accent shadow-sm">
                   <CameraIcon className="h-4 w-4" />
                 </span>
               </button>
-              <p className="text-[1.25rem] font-semibold text-text-primary">{profile.name ?? "Your profile"}</p>
+              <p className="text-[1.25rem] font-semibold text-text-primary">{profile.name ?? t("profile.yourProfile")}</p>
               <p className="max-w-full truncate text-[0.9rem] text-text-secondary">{user?.email ?? ""}</p>
             </div>
 
-            <Section title="Account">
-              <Row icon={UserIcon} label="Account details" onClick={() => open("account")} />
-              <Row icon={LockIcon} label="Security & logins" onClick={() => open("security")} />
+            <Section title={t("profile.section.account")}>
+              <Row icon={UserIcon} label={t("profile.page.account")} onClick={() => open("account")} />
+              <Row icon={LockIcon} label={t("profile.page.security")} onClick={() => open("security")} />
             </Section>
 
-            <Section title="Preferences">
-              <Row icon={BellIcon} label="Notifications" onClick={() => open("notifications")} />
-              <Row icon={PaletteIcon} label="Appearance" onClick={() => open("appearance")} />
-              <Row icon={VolumeIcon} label="Voice" onClick={() => open("voice")} />
+            <Section title={t("profile.section.preferences")}>
+              <Row icon={BellIcon} label={t("profile.page.notifications")} onClick={() => open("notifications")} />
+              <Row icon={PaletteIcon} label={t("profile.page.appearance")} onClick={() => open("appearance")} />
+              <Row icon={GlobeIcon} label={t("profile.language")} value={languageInfo(language).name} onClick={() => setLanguageOpen(true)} />
+              <Row icon={VolumeIcon} label={t("profile.page.voice")} onClick={() => open("voice")} />
             </Section>
 
-            <Section title="Memory & privacy">
-              <Row icon={DatabaseIcon} label="Memory" onClick={() => open("memory")} />
-              <Row icon={DownloadIcon} label="Import memory" onClick={() => open("import-memory")} />
-              <Row icon={ShieldIcon} label="Data & privacy" onClick={() => open("privacy")} />
+            <Section title={t("profile.section.memoryPrivacy")}>
+              <Row icon={DatabaseIcon} label={t("profile.page.memory")} onClick={() => open("memory")} />
+              <Row icon={DownloadIcon} label={t("profile.page.importMemory")} onClick={() => open("import-memory")} />
+              <Row icon={ShieldIcon} label={t("profile.page.privacy")} onClick={() => open("privacy")} />
             </Section>
 
-            <Section title="Support">
-              <Row icon={FlagIcon} label="Report an avatar" onClick={onReportAvatar} />
-              <Row icon={FileIcon} label="My reports" onClick={() => open("reports")} />
-              <Row icon={ChatIcon} label="Report a problem" onClick={onReportProblem} />
-              <Row icon={SendIcon} label="Send feedback" onClick={() => open("feedback")} />
+            <Section title={t("profile.section.support")}>
+              <Row icon={FlagIcon} label={t("profile.reportAvatar")} onClick={onReportAvatar} />
+              <Row icon={FileIcon} label={t("profile.page.reports")} onClick={() => open("reports")} />
+              <Row icon={ChatIcon} label={t("profile.reportProblem")} onClick={onReportProblem} />
+              <Row icon={SendIcon} label={t("profile.page.feedback")} onClick={() => open("feedback")} />
             </Section>
 
-            <Section title="About & legal">
-              <Row icon={InfoIcon} label="About Synthia" onClick={() => open("about")} />
-              <Row icon={RetryIcon} label="Check for updates" onClick={() => open("updates")} />
-              <Row icon={ShieldIcon} label="Legal & safety" onClick={() => open("legal")} />
+            <Section title={t("profile.section.aboutLegal")}>
+              <Row icon={InfoIcon} label={t("profile.page.about")} onClick={() => open("about")} />
+              <Row icon={RetryIcon} label={t("profile.page.updates")} onClick={() => open("updates")} />
+              <Row icon={ShieldIcon} label={t("profile.page.legal")} onClick={() => open("legal")} />
             </Section>
 
             <button
@@ -135,11 +140,12 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
               className="mt-2 flex min-h-[3.25rem] items-center justify-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-5 py-3.5 text-body font-semibold text-coral active:scale-[0.98]"
             >
               <LogOutIcon className="h-[1.1rem] w-[1.1rem]" />
-              Sign out
+              {t("profile.signOut")}
             </button>
           </>
         )}
 
+        {languageOpen && <LanguageSheet onClose={() => setLanguageOpen(false)} />}
         {pictureOpen && view === null && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
         {view === "account" && <AccountDetailsPage />}
         {view === "security" && <SecurityPage />}
