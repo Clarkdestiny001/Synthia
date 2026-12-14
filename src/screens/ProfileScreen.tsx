@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { AppBackground } from "../components/BackgroundPicker";
-import { LanguageSheet } from "../components/LanguageSheet";
 import { languageInfo, useT } from "../i18n";
 import { EditProfilePictureSheet } from "../components/EditProfilePictureSheet";
 import { UserAvatar } from "../components/UserAvatar";
@@ -14,6 +13,7 @@ import { DatabaseIcon, DownloadIcon, GlobeIcon, InfoIcon, LockIcon, PaletteIcon,
 import { AccountDetailsPage, SecurityPage } from "./profile/AccountPages";
 import { AboutPage, LegalPage, UpdatesPage } from "./profile/AboutPages";
 import { AppearancePage } from "./profile/AppearancePage";
+import { LanguagePage } from "./profile/LanguagePage";
 import { FeedbackPage } from "./profile/FeedbackPage";
 import { DataPrivacyPage, ImportMemoryPage, MemoryPage } from "./profile/MemoryPages";
 import { Row, Section } from "./profile/ui";
@@ -33,6 +33,7 @@ const PAGE_TITLES = {
   security: "profile.page.security",
   notifications: "profile.page.notifications",
   appearance: "profile.page.appearance",
+  language: "language.title",
   voice: "profile.page.voice",
   memory: "profile.page.memory",
   "import-memory": "profile.page.importMemory",
@@ -57,7 +58,6 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
   const [view, setView] = useState<View | null>(viewFromPath);
   const profile = readUserProfile(user);
   const [pictureOpen, setPictureOpen] = useState(false);
-  const [languageOpen, setLanguageOpen] = useState(false);
   const { t, language } = useT();
 
   // The address is the truth: browser back, the phone's back action and the swipe all change it, and this follows.
@@ -111,7 +111,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
             <Section title={t("profile.section.preferences")}>
               <Row icon={BellIcon} label={t("profile.page.notifications")} onClick={() => open("notifications")} />
               <Row icon={PaletteIcon} label={t("profile.page.appearance")} onClick={() => open("appearance")} />
-              <Row icon={GlobeIcon} label={t("profile.language")} value={languageInfo(language).name} onClick={() => setLanguageOpen(true)} />
+              <Row icon={GlobeIcon} label={t("profile.language")} value={languageInfo(language).name} onClick={() => open("language")} />
               <Row icon={VolumeIcon} label={t("profile.page.voice")} onClick={() => open("voice")} />
             </Section>
 
@@ -145,12 +145,12 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
           </>
         )}
 
-        {languageOpen && <LanguageSheet onClose={() => setLanguageOpen(false)} />}
         {pictureOpen && view === null && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
         {view === "account" && <AccountDetailsPage />}
         {view === "security" && <SecurityPage />}
         {view === "notifications" && <ProactiveSettingsPage />}
         {view === "appearance" && <AppearancePage />}
+        {view === "language" && <LanguagePage />}
         {view === "voice" && <VoicePage />}
         {view === "memory" && <MemoryPage />}
         {view === "import-memory" && <ImportMemoryPage />}

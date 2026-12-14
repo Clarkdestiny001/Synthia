@@ -110,13 +110,24 @@ const CASUAL_GREETING =
 const LOW_EFFORT = /^(ok|okay|k|kk|idk|yeah|yea|yep|yup|nah|nope|hm+|mhm|sure|cool|nice|fine|same|true|nothing|not much)\W*$/i;
 const GREETING = /^\W*(hey|hi|hello|yo|hiya|heya|hey there)\b/i;
 
+// Scripts written without spaces between words (Japanese, Chinese, Korean, Thai). Counting spaces would call a whole
+// paragraph "one word", so every two of these characters count as one word instead.
+const UNSPACED = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/g;
+
+/** Rough word count that also works for languages that do not put spaces between words. */
+export function countWords(text: string): number {
+  const unspaced = (text.match(UNSPACED) ?? []).length;
+  const spaced = text.replace(UNSPACED, " ").split(/\s+/).filter(Boolean).length;
+  return spaced + Math.ceil(unspaced / 2);
+}
+
 function clean(text: string): string {
   return text.replace(/\[Attached:[^\]]*\]/gi, " ").replace(/\s+/g, " ").trim();
 }
 
 function readMessage(raw: string): Read {
   const text = clean(raw);
-  const words = text ? text.split(" ").length : 0;
+  const words = countWords(text);
   const laugh = LAUGH.test(text);
   const crisis = CRISIS.test(text);
   const heavy = crisis || HEAVY.test(text);
@@ -138,7 +149,7 @@ function readMessage(raw: string): Read {
     darkJoke: laugh && DARK_TOPIC.test(text) && !heavy,
     frustrated: !heavy && FRUSTRATED.test(text),
     lowEffort: LOW_EFFORT.test(text) && !laugh,
-    greeting: text.split(" ").length <= 6 && CASUAL_GREETING.test(text),
+    greeting: countWords(text) <= 6 && CASUAL_GREETING.test(text),
   };
 }
 

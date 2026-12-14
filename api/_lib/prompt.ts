@@ -1,5 +1,5 @@
 import type { Tier } from "./models";
-import { buildAdaptiveGuidance, type ConversationSignals } from "./adaptive";
+import { buildAdaptiveGuidance, countWords, type ConversationSignals } from "./adaptive";
 import { isCodeRequest } from "./longform";
 import { describeWrittenVoice } from "./writtenVoice";
 
@@ -124,6 +124,18 @@ const CASUAL_LANGUAGE = [
   "4. Characters greet differently. Pick the reply your own personality and mood would give, and keep it as short as their message. Do not use one template.",
   "5. A request in casual wording, like 'abeg help me with something', is still a request. Respond to it, say you are up for it, and ask what it is, in your voice.",
   "6. If you honestly cannot tell what an expression means and the chat does not settle it, say so plainly and ask in a natural way about that one part. Never pretend to understand, and never guess confidently at something unclear. This is only for real ambiguity, not for things a normal person would understand.",
+];
+
+// Which language the character answers in. It follows what the person actually wrote, never the app or phone language.
+// There is no list of supported languages here on purpose: the model is asked to use whatever language the person used.
+const LANGUAGE_RULES = [
+  "Language:",
+  "1. Reply in the language of the person's newest message, whatever language that is. Read it from what they actually wrote, not from the app, the phone, their name or where they might live. Everything in these instructions is written in English, but that says nothing about the language you should use.",
+  "2. If they switch language in the middle of the chat, switch with them straight away in that reply, and keep following them. Do not go back to an earlier language by yourself.",
+  "3. If a message mixes languages (for example Hindi and English together, or Arabic written in Latin letters), answer in the main language of the message and let your words mix the same natural way they do. Keep the script they used: Hindi in Devanagari if they wrote Devanagari, romanised if they wrote romanised. If the message is only a name, a number, an emoji or a single word that shows no language, keep the language the chat has been in.",
+  "4. Write the way a native speaker would text, with natural phrasing, idioms and politeness for that language, never a word for word translation from English. Your personality, speaking style, temperament and rules stay exactly the same in every language, so you should be just as recognisable.",
+  "5. Never translate names (yours, theirs, other characters'), or things they wrote such as quotes, titles, code or file names, unless they ask you to. If they ask you to speak a certain language or to translate something, do that.",
+  "6. If you are not sure you can write a language well, still answer in it as best you can, and say so briefly in that language. Do not fall back to English unless they ask for it. All the other rules here, including never using em dashes or en dashes, apply in every language.",
 ];
 
 function describeCharacter(character: PromptCharacter): string[] {
@@ -355,6 +367,13 @@ export function buildSystemPrompt(input: PromptInput): string {
 
   if (!input.proactive) sections.push(describeMemory(input).join("\n"));
 
+  sections.push(LANGUAGE_RULES.join("\n"));
+  if (input.proactive) {
+    sections.push(
+      "Write this message in the language the person has mostly used in their own recent messages in this chat. If the chat gives no clue, use English. Do not use the app or phone language."
+    );
+  }
+
   sections.push(describeNow(input.now, input.timeZone));
   sections.push(`How you talk:\n${HOW_YOU_TALK.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
 
@@ -406,15 +425,35 @@ const EMOTION_WORDS =
  */
 export function classifyTier(message: string): Tier {
   const text = message.trim();
-  const words = text.split(/\s+/).filter(Boolean).length;
+  const words = countWords(text);
   // Code and whole file requests get the long output budget (see models.ts). Everything else is as before.
   if (isCodeRequest(text)) return "code";
   const deepSignal = DEEP_WORDS.test(text);
   const emotional = EMOTION_WORDS.test(text);
 
+  const tier = pickTier(words, deepSignal, emotional);
+  // Hindi, Arabic and similar scripts need several times more tokens for the same sentence than English does, so
+  // the same reply would be cut off in the small budgets. Give them one step more room. This only raises the
+  // ceiling; the length rules in the prompt still decide how long the reply actually is.
+  return usesNonLatinScript(text) ? biggerTier(tier) : tier;
+}
+
+function pickTier(words: number, deepSignal: boolean, emotional: boolean): Tier {
   if (words >= 90) return "deep";
   if (deepSignal && words >= 5) return "deep";
   if (emotional && words >= 8) return "standard";
   if (words <= 8 && !deepSignal && !emotional) return "light";
   return "standard";
+}
+
+function biggerTier(tier: Tier): Tier {
+  return tier === "light" ? "standard" : tier === "standard" ? "deep" : tier;
+}
+
+/** More than a third of the letters are outside the Latin alphabet. */
+function usesNonLatinScript(text: string): boolean {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return false;
+  const latin = letters.filter((ch) => /\p{Script=Latin}/u.test(ch)).length;
+  return (letters.length - latin) / letters.length > 0.33;
 }
