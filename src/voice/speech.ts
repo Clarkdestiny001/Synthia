@@ -15,6 +15,9 @@
 
 import { getLanguage, tr } from "../i18n";
 import { sameVoice, type CharacterVoice } from "./voiceTypes";
+import { CARTESIA_LANGUAGES, CARTESIA_VOICES, cartesiaIdFromUri, cartesiaUri, findCartesiaVoice, isCartesiaUri } from "./cartesiaVoices";
+import { cartesiaConfigured, cartesiaPaused, loadCartesiaConfig, onCartesiaConfig, playSegments, primeAudio, stopCartesia } from "./cartesia";
+import { detectSpeechLanguage } from "./detectLanguage";
 
 export { sameVoice };
 export type { CharacterVoice };
@@ -175,8 +178,16 @@ const QUALITY_ORDER: Record<VoiceQuality, number> = { premium: 0, enhanced: 1, s
 /** The voices on this device worth offering: no novelty voices, English first, best quality first, then by name. */
 export function listVoiceChoices(): VoiceChoice[] {
   if (!isSpeechSupported) return [];
+  void loadCartesiaConfig();
+  const hosted: VoiceChoice[] =
+    cartesiaConfigured() === true
+      ? CARTESIA_VOICES.map((voice) => {
+          const { accent, language } = describeLang(voice.lang);
+          return { uri: cartesiaUri(voice.id), name: voice.name, lang: voice.lang, accent, language, quality: "premium", feel: voice.feel };
+        })
+      : [];
   try {
-    return window.speechSynthesis
+    return hosted.concat(window.speechSynthesis
       .getVoices()
       .filter((voice) => !NOVELTY.test(voice.name))
       .map(toChoice)
@@ -184,9 +195,9 @@ export function listVoiceChoices(): VoiceChoice[] {
         const ae = a.lang.toLowerCase().startsWith("en") ? 0 : 1;
         const be = b.lang.toLowerCase().startsWith("en") ? 0 : 1;
         return ae - be || QUALITY_ORDER[a.quality] - QUALITY_ORDER[b.quality] || a.name.localeCompare(b.name);
-      });
+      }));
   } catch {
-    return [];
+    return hosted;
   }
 }
 
@@ -194,11 +205,15 @@ export function listVoiceChoices(): VoiceChoice[] {
 export function onVoicesChanged(callback: () => void): () => void {
   if (!isSpeechSupported) return () => {};
   const synth = window.speechSynthesis;
+  const stopHosted = onCartesiaConfig(callback);
   try {
     synth.addEventListener("voiceschanged", callback);
-    return () => synth.removeEventListener("voiceschanged", callback);
+    return () => {
+      stopHosted();
+      synth.removeEventListener("voiceschanged", callback);
+    };
   } catch {
-    return () => {};
+    return stopHosted;
   }
 }
 
@@ -223,6 +238,7 @@ export function findDeviceVoice(saved: CharacterVoice): SpeechSynthesisVoice | n
 
 /** Whether a saved voice can be played on this device right now. */
 export function isVoiceAvailable(saved: CharacterVoice): boolean {
+  if (isCartesiaUri(saved.uri)) return findCartesiaVoice(saved.uri) !== null;
   return findDeviceVoice(saved) !== null;
 }
 
@@ -281,7 +297,7 @@ const SPOKEN_FORMS: [RegExp, string][] = [
 ];
 
 /** Removes things that sound wrong read aloud: *actions*, code, markdown, links, emoji. Keeps paragraph breaks as newlines. */
-function cleanKeepingBreaks(text: string): string {
+function cleanKeepingBreaks(text: string, lang = "en"): string {
   let out = text
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/`[^`\n]*`/g, " ")
@@ -293,7 +309,8 @@ function cleanKeepingBreaks(text: string): string {
     .replace(/[_`#>~|]/g, "")
     .replace(/\p{Extended_Pictographic}/gu, "")
     .replace(/[‍️]/g, "");
-  for (const [pattern, spoken] of SPOKEN_FORMS) out = out.replace(pattern, spoken);
+  // These English spoken forms ("&" to "and", "idk" to "I don't know") must not be put into other languages.
+  if (lang === "en") for (const [pattern, spoken] of SPOKEN_FORMS) out = out.replace(pattern, spoken);
   return out
     .replace(/([!?.])\1{2,}/g, "$1")
     .replace(/[ \t]+/g, " ")
@@ -347,9 +364,9 @@ function splitLong(sentence: string): string[] {
  * lets the voice carry its own rhythm and intonation across them, which is much less choppy. Each paragraph
  * starts a new piece, and no piece is long enough to be cut off by browsers that limit one utterance.
  */
-export function speechChunks(text: string): string[] {
+export function speechChunks(text: string, lang = "en"): string[] {
   const chunks: string[] = [];
-  for (const paragraph of cleanKeepingBreaks(text).split("\n")) {
+  for (const paragraph of cleanKeepingBreaks(text, lang).split("\n")) {
     const trimmed = paragraph.trim();
     if (!trimmed) continue;
     const sentences = (trimmed.match(/[^.!?…]+[.!?…]*/g) ?? [trimmed]).map((s) => s.trim()).filter(Boolean);
@@ -369,7 +386,14 @@ export function speechChunks(text: string): string[] {
 
 // ---- Choosing and playing a voice ------------------------------------------
 
-function autoVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+function autoVoice(voices: SpeechSynthesisVoice[], lang = "en"): SpeechSynthesisVoice | null {
+  // Text in another language is best read by a device voice for that language, if the device has one.
+  if (lang !== "en") {
+    const match = voices
+      .filter((voice) => voice.lang.toLowerCase().replace("_", "-").split("-")[0] === lang && !NOVELTY.test(voice.name))
+      .sort((a, b) => QUALITY_ORDER[qualityOf(a)] - QUALITY_ORDER[qualityOf(b)]);
+    if (match.length > 0) return match[0];
+  }
   const english = voices.filter((voice) => voice.lang.toLowerCase().startsWith("en") && !NOVELTY.test(voice.name));
   const pool = english.length > 0 ? english : voices.filter((voice) => !NOVELTY.test(voice.name));
   if (pool.length === 0) return null;
@@ -382,7 +406,7 @@ function autoVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null 
 export type VoiceSource = "character" | "global" | "auto";
 
 /** The voice that will be used, and why: the character's own, the person's global one, or the device's best. */
-export function resolveVoice(characterVoice?: CharacterVoice | null): { voice: SpeechSynthesisVoice | null; source: VoiceSource } {
+export function resolveVoice(characterVoice?: CharacterVoice | null, lang = "en"): { voice: SpeechSynthesisVoice | null; source: VoiceSource } {
   if (!isSpeechSupported) return { voice: null, source: "auto" };
   const voices = window.speechSynthesis.getVoices();
   if (voices.length === 0) return { voice: null, source: "auto" };
@@ -396,7 +420,7 @@ export function resolveVoice(characterVoice?: CharacterVoice | null): { voice: S
     const saved = voices.find((voice) => voice.voiceURI === chosen);
     if (saved) return { voice: saved, source: "global" };
   }
-  return { voice: autoVoice(voices), source: "auto" };
+  return { voice: autoVoice(voices, lang), source: "auto" };
 }
 
 /**
@@ -415,8 +439,9 @@ export function unlockSpeech(): void {
 }
 
 export function stopSpeaking(): void {
-  if (!isSpeechSupported) return;
   generation += 1;
+  stopCartesia();
+  if (!isSpeechSupported) return;
   queued = [];
   window.speechSynthesis.cancel();
 }
@@ -428,6 +453,8 @@ export interface SpeakOptions {
   delivery?: number;
   /** Play exactly this voice and nothing else (used by previews). Reports a problem instead of switching voice. */
   exact?: boolean;
+  /** Set by speakText from the text itself. Not for callers. */
+  lang?: string;
 }
 
 /**
@@ -435,12 +462,23 @@ export interface SpeakOptions {
  * `onProblem` runs first if nothing was heard, so the screen can explain.
  */
 export function speakText(text: string, onEnd?: () => void, onProblem?: () => void, options: SpeakOptions = {}): void {
+  // The language comes from the words being spoken, never from the app or phone language.
+  const lang = detectSpeechLanguage(text);
+  const hosted = pickHostedVoice(options, lang);
+  options = { ...options, lang };
+
+  if (hosted) {
+    speakHosted(text, hosted, lang, onEnd, onProblem, options);
+    return;
+  }
+  stopCartesia();
+
   if (!isSpeechSupported) {
     onEnd?.();
     return;
   }
 
-  const chunks = speechChunks(text);
+  const chunks = speechChunks(text, lang);
   if (chunks.length === 0) {
     onEnd?.();
     return;
@@ -459,6 +497,86 @@ export function speakText(text: string, onEnd?: () => void, onProblem?: () => vo
   };
   if (busy) window.setTimeout(begin, 120);
   else begin();
+}
+
+/**
+ * Whether this request should be spoken by a hosted voice. Same order as always: the character's own voice, then the
+ * person's global voice, then the device. A hosted voice is skipped when the text is in a language it cannot speak
+ * or the service is paused after a failure; the device voice reads it instead.
+ */
+function pickHostedVoice(options: SpeakOptions, lang: string): string | null {
+  if (!CARTESIA_LANGUAGES.has(lang) || cartesiaPaused()) return null;
+  const own = options.voice;
+  if (own && isCartesiaUri(own.uri)) return findCartesiaVoice(own.uri) ? cartesiaIdFromUri(own.uri) : null;
+  if (options.exact) return null;
+  if (own && findDeviceVoice(own)) return null;
+  const global = getPreferredVoiceUri();
+  if (global && isCartesiaUri(global) && findCartesiaVoice(global)) return cartesiaIdFromUri(global);
+  return null;
+}
+
+// A reading is cut into a few big pieces, not many small ones: fewer requests and a more natural flow.
+const SEGMENT_TARGET = 600;
+const SEGMENT_LIMIT_TOTAL = 4000;
+
+function groupSegments(chunks: string[]): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let total = 0;
+  for (const chunk of chunks) {
+    if (total + chunk.length > SEGMENT_LIMIT_TOTAL) break;
+    total += chunk.length;
+    if (current && current.length + 1 + chunk.length > SEGMENT_TARGET) {
+      segments.push(current);
+      current = chunk;
+    } else current = current ? `${current} ${chunk}` : chunk;
+  }
+  if (current) segments.push(current);
+  return segments;
+}
+
+function speakHosted(text: string, voiceId: string, lang: string, onEnd: (() => void) | undefined, onProblem: (() => void) | undefined, options: SpeakOptions): void {
+  const chunks = speechChunks(text, lang);
+  if (chunks.length === 0) {
+    onEnd?.();
+    return;
+  }
+  // Inside the tap: lets iPhones play the audio that arrives a moment later.
+  primeAudio();
+  generation += 1;
+  const request = generation;
+  if (isSpeechSupported) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+
+  const segments = groupSegments(chunks);
+  const baseRate = VOICE_RATES.find((item) => item.value === getVoiceRate())?.rate ?? 1;
+  const speed = Math.round(Math.min(1.5, Math.max(0.6, baseRate * (options.delivery ?? 1))) * 100) / 100;
+
+  void playSegments({ segments, voiceId, language: lang, speed, isCurrent: () => request === generation }).then((result) => {
+    if (request !== generation) return;
+    if (!result.failed) {
+      onEnd?.();
+      return;
+    }
+    // The hosted voice failed. A preview must not quietly play a different voice, so it reports the problem.
+    if (options.exact || !isSpeechSupported) {
+      onProblem?.();
+      onEnd?.();
+      return;
+    }
+    const rest = speechChunks(segments.slice(result.played).join("\n"), lang);
+    if (rest.length === 0) {
+      onEnd?.();
+      return;
+    }
+    const own = options.voice && !isCartesiaUri(options.voice.uri) ? options.voice : null;
+    read(rest, true, { ...options, voice: own }, onEnd, onProblem);
+  });
 }
 
 function read(chunks: string[], useVoice: boolean, options: SpeakOptions, onEnd?: () => void, onProblem?: () => void): void {
@@ -482,7 +600,7 @@ function read(chunks: string[], useVoice: boolean, options: SpeakOptions, onEnd?
         return;
       }
     } else {
-      voice = resolveVoice(options.voice).voice;
+      voice = resolveVoice(options.voice, options.lang).voice;
     }
   }
   const baseRate = VOICE_RATES.find((item) => item.value === getVoiceRate())?.rate ?? 1;
@@ -516,6 +634,8 @@ function read(chunks: string[], useVoice: boolean, options: SpeakOptions, onEnd?
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;
+    } else if (options.lang) {
+      utterance.lang = options.lang;
     }
     utterance.rate = rate;
     utterance.pitch = 1; // never bent: pitch changes do not make a different person, they make a worse recording
