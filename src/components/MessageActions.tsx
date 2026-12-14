@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, CopyIcon, PlayIcon, RetryIcon, ShareIcon, StopIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import type { Message, MessageFeedback } from "../conversation/conversation.model";
 import { copyToClipboard, shareText } from "../lib/share";
+import { useT } from "../i18n";
 
 /* ---------------------------------------------------------------------------
  * The action row under every character reply: Copy, Read aloud, Like, Dislike,
@@ -67,6 +68,7 @@ export function MessageActions({
   onFeedback,
   onRetry,
 }: MessageActionsProps) {
+  const { t } = useT();
   // Briefly swaps the icon for a check mark after Copy or Share-by-copying.
   const [justCopied, setJustCopied] = useState(false);
   const resetTimer = useRef<number | null>(null);
@@ -89,7 +91,7 @@ export function MessageActions({
   }
 
   async function handleShare() {
-    const outcome = await shareText(`${message.content}\n\n${characterName} on Synthia`, characterName);
+    const outcome = await shareText(`${message.content}\n\n${t("chat.action.shareSuffix", { name: characterName })}`, characterName);
     if (outcome === "copied") flashCopied();
   }
 
@@ -98,35 +100,35 @@ export function MessageActions({
   const hasText = message.content.trim().length > 0;
 
   return (
-    <div className="mt-0.5 flex flex-wrap items-center" role="group" aria-label="Reply actions">
+    <div className="mt-0.5 flex flex-wrap items-center" role="group" aria-label={t("chat.action.group")}>
       {hasText && (
-        <ActionButton label={justCopied ? "Copied" : "Copy"} onClick={handleCopy} active={justCopied}>
+        <ActionButton label={justCopied ? t("common.copied") : t("common.copy")} onClick={handleCopy} active={justCopied}>
           {justCopied ? <CheckIcon className={ICON} /> : <CopyIcon className={ICON} />}
         </ActionButton>
       )}
 
       {canSpeak && hasText && (
-        <ActionButton label={isSpeaking ? "Stop" : "Read aloud"} onClick={onSpeak} active={isSpeaking}>
+        <ActionButton label={isSpeaking ? t("chat.action.stop") : t("chat.action.readAloud")} onClick={onSpeak} active={isSpeaking}>
           {isSpeaking ? <StopIcon className={ICON} /> : <PlayIcon className={ICON} />}
         </ActionButton>
       )}
 
-      <ActionButton label={liked ? "Remove like" : "Like"} onClick={() => onFeedback(liked ? null : "like")} active={liked}>
+      <ActionButton label={liked ? t("chat.action.removeLike") : t("chat.action.like")} onClick={() => onFeedback(liked ? null : "like")} active={liked}>
         <ThumbUpIcon className={ICON} filled={liked} />
       </ActionButton>
 
-      <ActionButton label={disliked ? "Remove dislike" : "Dislike"} onClick={() => onFeedback(disliked ? null : "dislike")} active={disliked}>
+      <ActionButton label={disliked ? t("chat.action.removeDislike") : t("chat.action.dislike")} onClick={() => onFeedback(disliked ? null : "dislike")} active={disliked}>
         <ThumbDownIcon className={ICON} filled={disliked} />
       </ActionButton>
 
       {hasText && (
-        <ActionButton label="Share" onClick={handleShare}>
+        <ActionButton label={t("common.share")} onClick={handleShare}>
           <ShareIcon className={ICON} />
         </ActionButton>
       )}
 
       {canRetry && (
-        <ActionButton label="Try again" onClick={onRetry}>
+        <ActionButton label={t("common.retry")} onClick={onRetry}>
           <RetryIcon className={ICON} />
         </ActionButton>
       )}

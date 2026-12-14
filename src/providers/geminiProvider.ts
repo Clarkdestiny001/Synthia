@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import type { LLMProvider } from "./llm-provider.interface";
+import { tr } from "../i18n/store";
 
 const ENDPOINT = "/api/conversation-reply";
 
@@ -8,11 +9,11 @@ export class ProviderError extends Error {}
 
 /** Turns a failed status and server error code into a message that is safe to show. */
 function errorFor(status: number, code: string): ProviderError {
-  if (status === 401) return new ProviderError("Your session expired. Sign out and sign back in.");
-  if (code === "ai_unavailable") return new ProviderError("The AI service is unavailable right now (API key or billing issue).");
-  if (code === "ai_busy") return new ProviderError("The AI is busy right now. Wait a minute and try again.");
-  if (status === 404) return new ProviderError("Couldn't find that conversation. Go back and open it again.");
-  return new ProviderError("The character couldn't respond right now.");
+  if (status === 401) return new ProviderError(tr("chat.err.sessionExpired"));
+  if (code === "ai_unavailable") return new ProviderError(tr("chat.err.aiUnavailable"));
+  if (code === "ai_busy") return new ProviderError(tr("chat.err.aiBusy"));
+  if (status === 404) return new ProviderError(tr("chat.err.convNotFound"));
+  return new ProviderError(tr("chat.err.noReply"));
 }
 
 /**
@@ -58,7 +59,7 @@ export const geminiProvider: LLMProvider = {
         body: JSON.stringify({ sessionId, userMessageId, timeZone }),
       });
     } catch {
-      throw new ProviderError("Couldn't reach the server. Check your connection and try again.");
+      throw new ProviderError(tr("auth.err.network"));
     }
     
     // Long code replies are kept alive while they are written, so their errors arrive inside a 200 response
@@ -74,7 +75,7 @@ export const geminiProvider: LLMProvider = {
       throw errorFor(data.failedStatus, data.error);
     }
     if (!data || typeof data.text !== "string" || data.text.trim().length === 0) {
-      throw new ProviderError("The character didn't say anything back.");
+      throw new ProviderError(tr("chat.err.emptyReply"));
     }
     
     return { text: data.text };

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { CloseIcon } from "./icons";
+import { useT } from "../i18n";
 
 interface ImageViewerProps {
   url: string;
@@ -9,6 +10,7 @@ interface ImageViewerProps {
 
 /** Full screen view of a picture from the chat. Tap the dark area, the X, or press Escape to close. */
 export function ImageViewer({ url, name, onClose }: ImageViewerProps) {
+  const { t } = useT();
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
@@ -27,9 +29,9 @@ export function ImageViewer({ url, name, onClose }: ImageViewerProps) {
     >
       <button
         type="button"
-        aria-label="Close picture"
+        aria-label={t("chat.viewer.close")}
         onClick={onClose}
-        className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white active:scale-95"
+        className="absolute end-3 top-[max(0.75rem,env(safe-area-inset-top))] flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white active:scale-95"
       >
         <CloseIcon className="h-5 w-5" />
       </button>
@@ -46,7 +48,7 @@ export function ImageViewer({ url, name, onClose }: ImageViewerProps) {
         onClick={(event) => event.stopPropagation()}
         className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] rounded-full bg-white/15 px-4 py-2 text-caption font-semibold text-white active:scale-95"
       >
-        Open original
+        {t("chat.viewer.openOriginal")}
       </a>
     </div>
   );

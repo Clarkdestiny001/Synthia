@@ -1,6 +1,7 @@
 import { supabase } from "../lib/supabase";
 import { base64ToFile, isAllowedGeneratedMime } from "../chat/chat.logic";
 import { ProviderError } from "./geminiProvider";
+import { tr } from "../i18n/store";
 
 const ENDPOINT = "/api/generate-image";
 
@@ -30,28 +31,28 @@ export async function generateImageFile(prompt: string): Promise < File > {
       body: JSON.stringify({ prompt }),
     });
   } catch {
-    throw new ProviderError("Couldn't reach the server. Check your connection and try again.");
+    throw new ProviderError(tr("auth.err.network"));
   }
   
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error ? : unknown } | null;
     const code = typeof body?.error === "string" ? body.error : "";
-    if (response.status === 401) throw new ProviderError("Your session expired. Sign out and sign back in.");
-    if (code === "not_configured") throw new ProviderError("Image generation isn't set up yet.");
-    if (code === "ai_busy") throw new ProviderError("The image maker is busy right now. Wait a minute and try again.");
-    if (code === "ai_unavailable") throw new ProviderError("Image generation is unavailable right now (model, key or plan issue).");
-    if (code === "image_blocked") throw new ProviderError("That one couldn't be made. Try describing it differently.");
-    throw new ProviderError("Couldn't make that image. Try again.");
+    if (response.status === 401) throw new ProviderError(tr("chat.err.sessionExpired"));
+    if (code === "not_configured") throw new ProviderError(tr("chat.err.imageNotSetUp"));
+    if (code === "ai_busy") throw new ProviderError(tr("chat.err.imageBusy"));
+    if (code === "ai_unavailable") throw new ProviderError(tr("chat.err.imageUnavailable"));
+    if (code === "image_blocked") throw new ProviderError(tr("chat.err.imageBlocked"));
+    throw new ProviderError(tr("chat.err.image"));
   }
   
   const data = (await response.json().catch(() => null)) as { mime ? : unknown;
     data ? : unknown } | null;
   if (!data || typeof data.mime !== "string" || typeof data.data !== "string" || !isAllowedGeneratedMime(data.mime)) {
-    throw new ProviderError("The image maker didn't send a picture back.");
+    throw new ProviderError(tr("chat.err.imageNoPicture"));
   }
   try {
     return base64ToFile(data.data, data.mime);
   } catch {
-    throw new ProviderError("The picture came back damaged. Try again.");
+    throw new ProviderError(tr("chat.err.imageDamaged"));
   }
 }

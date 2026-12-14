@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { formatDate, tr } from "../i18n";
 
 export type ScheduleKind = "reminder" | "follow_up";
 export type ScheduleStatus = "awaiting_confirmation" | "pending" | "processing" | "sent" | "cancelled" | "declined" | "expired" | "failed";
@@ -62,7 +63,7 @@ function toSchedule(row: Row): Schedule {
   return {
     id: row.id,
     characterId: row.character_id,
-    characterName: character?.name ?? "Your character",
+    characterName: character?.name ?? tr("proactive.fallbackName"),
     sessionId: row.session_id,
     kind: row.kind,
     status: row.status,
@@ -87,7 +88,7 @@ export function browserTimeZone(): string {
 
 /** Plain words for a time, in the person's own clock. */
 export function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return formatDate(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
 /** Turns a refusal from the database into something a person can use. */
@@ -95,21 +96,21 @@ export function formatWhen(iso: string): string {
 export function noteText(note: string | null): string | null {
   switch (note) {
     case "moved_quiet_hours":
-      return "Moved to when your quiet hours end.";
+      return tr("proactive.note.movedQuiet");
     case "moved_daily_limit":
-      return "Moved to tomorrow because of your daily message limit.";
+      return tr("proactive.note.movedLimit");
     case "event_passed":
-      return "Not sent: the event had already happened.";
+      return tr("proactive.note.eventPassed");
     case "too_late":
-      return "Not sent: it was too late by the time it could go out.";
+      return tr("proactive.note.tooLate");
     case "quiet_hours":
-      return "Not sent: it fell inside your quiet hours and would have arrived after the event.";
+      return tr("proactive.note.quietHours");
     case "daily_limit":
-      return "Not sent: your daily message limit was reached and the event would have passed.";
+      return tr("proactive.note.dailyLimit");
     case "worker_lost":
-      return "Not sent: something went wrong on our side.";
+      return tr("proactive.note.failed");
     default:
-      return note && !note.startsWith("moved") ? "Not sent: something went wrong on our side." : null;
+      return note && !note.startsWith("moved") ? tr("proactive.note.failed") : null;
   }
 }
 
@@ -123,21 +124,21 @@ export function toLocalInput(iso: string): string {
 export function proactiveError(code: string | undefined): string {
   switch (code) {
     case "draft_old":
-      return "This offer has expired. Ask again in the chat if you still want it.";
+      return tr("proactive.err.draftOld");
     case "time_passed":
-      return "That time has already passed.";
+      return tr("proactive.err.timePassed");
     case "disabled":
-      return "Proactive messages are switched off. You can turn them on in Profile, Notifications.";
+      return tr("proactive.err.disabled");
     case "quiet_conflict":
-      return "That time is inside your quiet hours. Pick the end of quiet hours or another time.";
+      return tr("proactive.err.quietConflict");
     case "too_close_to_event":
-      return "That is too close to the event. Pick an earlier time.";
+      return tr("proactive.err.tooClose");
     case "before_event":
-      return "A check-in has to be after the event. Pick a later time.";
+      return tr("proactive.err.beforeEvent");
     case "bad_time":
-      return "That time wasn't understood. Pick it again.";
+      return tr("proactive.err.badTime");
     default:
-      return "That didn't work. Nothing was changed. Please try again.";
+      return tr("proactive.err.generic");
   }
 }
 
@@ -251,7 +252,7 @@ export const proactiveRepository = {
       if (seen.has(row.character_id)) continue;
       seen.add(row.character_id);
       const character = Array.isArray(row.characters) ? row.characters[0] : row.characters;
-      list.push({ characterId: row.character_id, characterName: character?.name ?? "Character", enabled: off.get(row.character_id) ?? true });
+      list.push({ characterId: row.character_id, characterName: character?.name ?? tr("proactive.fallbackNameShort"), enabled: off.get(row.character_id) ?? true });
     }
     return list;
   },

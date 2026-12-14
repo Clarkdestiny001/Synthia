@@ -6,6 +6,7 @@ import { pdfFileName, saveCodeFile, saveCodePdf } from "../lib/codeFiles";
 import { buildPreview, formatSize, previewKindOf, typeLabel, type ChatFile } from "../lib/fileDelivery";
 import { highlight, tokensToLines, canHighlight } from "../lib/highlight";
 import { BackIcon, CheckIcon, CopyIcon, DownloadIcon, FileIcon, ListNumbersIcon, MoreIcon, WrapIcon } from "./icons";
+import { useT } from "../i18n";
 
 /**
  * The file viewer: a full screen layer over the chat with Preview and Code modes. It is drawn on the page
@@ -21,6 +22,7 @@ interface FileViewerProps {
 type Mode = "code" | "preview";
 
 export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
+  const { t, tn } = useT();
   const [index, setIndex] = useState(Math.min(Math.max(startIndex, 0), files.length - 1));
   const [mode, setMode] = useState<Mode>("code");
   const [numbers, setNumbers] = useState(false);
@@ -74,7 +76,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
 
   async function copy() {
     if (await copyToClipboard(file.code)) flash(() => setCopied(true), () => setCopied(false));
-    else setError("Could not copy. Select the text and copy it by hand.");
+    else setError(t("file.viewer.copyFailed"));
   }
 
   function save() {
@@ -82,7 +84,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
       saveCodeFile(file.code, file.saveName);
       flash(() => setSaved("file"), () => setSaved(null));
     } catch {
-      setError("The browser refused the download. Copy the file instead.");
+      setError(t("file.viewer.saveFailed"));
     }
   }
 
@@ -92,7 +94,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
       saveCodePdf(file.label, file.code, pdfFileName(file.saveName), numbers);
       flash(() => setSaved("pdf"), () => setSaved(null));
     } catch {
-      setError("The browser refused the download. Copy the file instead.");
+      setError(t("file.viewer.saveFailed"));
     }
   }
 
@@ -101,32 +103,32 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
   return createPortal(
     <div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={file.label} className="fv-root">
       <header className="fv-head">
-        <button type="button" className="fv-icon" onClick={() => closeOverlayEntry()} aria-label="Back to conversation">
+        <button type="button" className="fv-icon" onClick={() => closeOverlayEntry()} aria-label={t("file.viewer.back")}>
           <BackIcon />
         </button>
         <div className="fv-title">
           <span className="fv-name" title={file.label}>
-            {file.label}
+            <bdi>{file.label}</bdi>
           </span>
           <span className="fv-sub">
-            {typeLabel(file.extension)} · {file.lines} {file.lines === 1 ? "line" : "lines"} · {formatSize(file.bytes)}
+            {typeLabel(file.extension)} · {tn("file.lines", file.lines)} · <bdi dir="ltr">{formatSize(file.bytes)}</bdi>
           </span>
         </div>
         <div className="fv-actions">
-          <button type="button" className="fv-icon" onClick={() => void copy()} aria-label={`Copy ${file.label}`} title="Copy this file">
+          <button type="button" className="fv-icon" onClick={() => void copy()} aria-label={t("file.copyNamed", { name: file.label })} title={t("file.viewer.copyThis")}>
             {copied ? <CheckIcon /> : <CopyIcon />}
           </button>
-          <button type="button" className="fv-icon" onClick={save} aria-label={`Save ${file.saveName}`} title={`Save as ${file.saveName}`}>
+          <button type="button" className="fv-icon" onClick={save} aria-label={t("file.saveNamed", { name: file.saveName })} title={t("file.saveAs", { name: file.saveName })}>
             {saved === "file" ? <CheckIcon /> : <DownloadIcon />}
           </button>
           <button
             type="button"
             className="fv-icon"
             onClick={() => setMenu((value) => !value)}
-            aria-label="More file actions"
+            aria-label={t("file.viewer.moreFile")}
             aria-haspopup="menu"
             aria-expanded={menu}
-            title="More"
+            title={t("file.more")}
           >
             {saved === "pdf" ? <CheckIcon /> : <MoreIcon />}
           </button>
@@ -137,7 +139,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
             <div className="fv-menu" role="menu">
               <button type="button" role="menuitem" className="fv-menu-item" onClick={savePdf}>
                 <FileIcon />
-                <span>Save as PDF</span>
+                <span>{t("file.savePdf")}</span>
               </button>
               <button
                 type="button"
@@ -150,7 +152,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
                 }}
               >
                 <ListNumbersIcon />
-                <span>Line numbers</span>
+                <span>{t("file.lineNumbers")}</span>
                 {numbers && <CheckIcon className="fv-menu-check" />}
               </button>
               <button
@@ -164,7 +166,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
                 }}
               >
                 <WrapIcon />
-                <span>Wrap lines</span>
+                <span>{t("file.wrapLines")}</span>
                 {wrap && <CheckIcon className="fv-menu-check" />}
               </button>
             </div>
@@ -175,17 +177,17 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
       {(files.length > 1 || preview) && (
         <div className="fv-bar">
           {preview && (
-            <div className="fv-seg" role="tablist" aria-label="View mode">
+            <div className="fv-seg" role="tablist" aria-label={t("file.viewer.mode")}>
               <button type="button" role="tab" aria-selected={mode === "preview"} className={mode === "preview" ? "is-on" : ""} onClick={() => setMode("preview")}>
-                Preview
+                {t("file.viewer.preview")}
               </button>
               <button type="button" role="tab" aria-selected={mode === "code"} className={mode === "code" ? "is-on" : ""} onClick={() => setMode("code")}>
-                Code
+                {t("file.viewer.code")}
               </button>
             </div>
           )}
           {files.length > 1 && (
-            <div className="fv-files" role="tablist" aria-label="Files in this reply">
+            <div className="fv-files" role="tablist" aria-label={t("file.viewer.filesInReply")}>
               {files.map((item, i) => (
                 <button
                   key={item.id}
@@ -196,7 +198,7 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
                   onClick={() => setIndex(i)}
                   title={item.label}
                 >
-                  {item.label.slice(item.label.lastIndexOf("/") + 1)}
+                  <bdi>{item.label.slice(item.label.lastIndexOf("/") + 1)}</bdi>
                 </button>
               ))}
             </div>
@@ -209,17 +211,17 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
           {error}
         </p>
       )}
-      {file.incomplete && <p className="fv-note">This file was cut off before it finished. Ask for "continue" in the chat to get the whole file.</p>}
+      {file.incomplete && <p className="fv-note">{t("file.viewer.cutOff")}</p>}
       {showPreview && preview.missing.length > 0 && (
         <p className="fv-note">
-          Not in this reply, so not shown: {preview.missing.join(", ")}.
+          {t("file.viewer.missing", { files: preview.missing.join(", ") })}
         </p>
       )}
 
       {showPreview ? (
         <iframe
           key={`${file.id}-preview`}
-          title={`Preview of ${file.label}`}
+          title={t("file.viewer.previewOf", { name: file.label })}
           className="fv-frame"
           sandbox="allow-scripts allow-forms allow-modals allow-popups"
           srcDoc={preview.html}
@@ -233,11 +235,12 @@ export function FileViewer({ files, startIndex, onClose }: FileViewerProps) {
 }
 
 function CodeView({ file, numbers, wrap }: { file: ChatFile; numbers: boolean; wrap: boolean }) {
+  const { t } = useT();
   const lines = useMemo(() => tokensToLines(highlight(file.code, file.extension || file.language)), [file]);
   const colored = useMemo(() => canHighlight(file.code), [file.code]);
   return (
-    <div className="fv-code chat-code" data-colored={colored ? "yes" : "no"} data-wrap={wrap ? "yes" : "no"}>
-      <div className="fv-lines" role="document" aria-label={`Source of ${file.label}`}>
+    <div dir="ltr" className="fv-code chat-code" data-colored={colored ? "yes" : "no"} data-wrap={wrap ? "yes" : "no"}>
+      <div className="fv-lines" role="document" aria-label={t("file.viewer.sourceOf", { name: file.label })}>
         {lines.map((line, i) => (
           <div className="fv-line" key={i}>
             {numbers && (

@@ -1,3 +1,4 @@
+import { tr } from "../i18n/store";
 /**
  * Mock conversation layer for the demo experience.
  *
@@ -105,5 +106,5 @@ export function generateMockReply(characterId: string, turnIndex: number): strin
 
 /** Brief, character-named responding state, not a generic spinner. */
 export function getTypingLabel(characterName: string): string {
-  return `${characterName} is thinking…`;
+  return tr("chat.typing", { name: characterName });
 }

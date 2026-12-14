@@ -2,13 +2,13 @@
  * Small pure helpers for the chat screen. No React, no network, so they are easy to test.
  */
 
+import { formatDate, formatTime as formatClock, tr } from "../i18n";
+
 export const MAX_IMAGE_PROMPT = 600;
 
-/** "08:24 AM" style time in the person's own locale and time zone. Empty for a bad date. */
-export function formatTime(iso: string, locale?: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+/** A short time in the interface language and the person's own time zone. Empty for a bad date. */
+export function formatTime(iso: string): string {
+  return formatClock(iso);
 }
 
 function startOfDay(date: Date): number {
@@ -26,17 +26,18 @@ export function isNewDay(previousIso: string | null, iso: string): boolean {
 }
 
 /** "Today", "Yesterday", or a short date. */
-export function dayLabel(iso: string, now: Date = new Date(), locale?: string): string {
+export function dayLabel(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Yesterday";
+  if (diffDays === 0) return tr("chat.day.today");
+  if (diffDays === 1) return tr("chat.day.yesterday");
   const sameYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleDateString(locale, {
+  return formatDate(date, {
     day: "numeric",
     month: "short",
-    ...(sameYear ? {} : { year: "numeric" }),
+    ...(sameYear ? {} : { year: "numeric"
+      as const }),
   });
 }
 
@@ -59,7 +60,7 @@ export function isImageMime(mime: string): boolean {
   return mime.toLowerCase().startsWith("image/");
 }
 
-const IMAGE_EXT: Record<string, string> = {
+const IMAGE_EXT: Record < string, string > = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
@@ -97,7 +98,7 @@ export function isGeneratedAttachment(attachment: { name: string }): boolean {
  * about how to draw, or the word "picture" in passing never trigger anything.
  * ------------------------------------------------------------------------- */
 
-export type ImageIntent = { kind: "none" } | { kind: "generate"; prompt: string } | { kind: "clarify" };
+export type ImageIntent = { kind: "none" } | { kind: "generate";prompt: string } | { kind: "clarify" };
 
 /** The short question a character asks when a request for a picture does not say what to draw. */
 export const IMAGE_CLARIFY_QUESTION = "What should the picture show? Tell me the subject and the style you want, and I'll make it.";
@@ -105,17 +106,17 @@ export const IMAGE_CLARIFY_QUESTION = "What should the picture show? Tell me the
 const MEDIA = "(?:pictures?|images?|photos?|photographs?|drawings?|illustrations?|paintings?|portraits?|artworks?|sketch(?:es)?|wallpapers?|posters?|logos?|selfies?)";
 const LEAD = new RegExp(
   "^(?:(?:hey|hi|hello|ok|okay|so|now|then|alright|yo)[,!.]?\\s+)*" +
-    "(?:(?:please|pls|plz)[,]?\\s+)?" +
-    "(?:(?<q>(?:can|could|would|will)\\s+you\\s+(?:please\\s+|pls\\s+)?)" +
-    "|(?:i\\s+want|i\\s+need|i'd\\s+like|i\\s+would\\s+like)\\s+you\\s+to\\s+" +
-    "|would\\s+you\\s+mind\\s+|go\\s+ahead\\s+and\\s+)?" +
-    "(?:(?:please|pls|plz)[,]?\\s+)?"
+  "(?:(?:please|pls|plz)[,]?\\s+)?" +
+  "(?:(?<q>(?:can|could|would|will)\\s+you\\s+(?:please\\s+|pls\\s+)?)" +
+  "|(?:i\\s+want|i\\s+need|i'd\\s+like|i\\s+would\\s+like)\\s+you\\s+to\\s+" +
+  "|would\\s+you\\s+mind\\s+|go\\s+ahead\\s+and\\s+)?" +
+  "(?:(?:please|pls|plz)[,]?\\s+)?"
 );
 const ART_VERB = /^(?:draw|paint|sketch|illustrate|doodle)\b\s*(.*)$/;
 const MAKE_PICTURE = new RegExp(
   "^(?:generate|create|make|produce|render|design)\\b(?:\\s+(?:me|us|for\\s+me))?\\s+(?:an?|the|some|another|one\\s+more)\\s+((?:[\\w'-]+\\s+){0,3}?)" +
-    MEDIA +
-    "\\b\\s*(.*)$"
+  MEDIA +
+  "\\b\\s*(.*)$"
 );
 const IDIOM = /^(?:an? |the |some )?(?:conclusions?|attention|breath|breaths|blood|curtains?|town|inspiration|comparisons?|parallels?|lots|straws?|cards?|lessons?|salary|from|on|upon|back|near|closer|out|up|away|in|lines?)\b/;
 const VAGUE_SUBJECT = /^(?:me|us|for me|for us|something|anything|me something|me anything|something for me|something cool|something nice|a picture|an image|please|pls)?[\s.!?]*$/;
@@ -126,12 +127,12 @@ export function detectImageIntent(raw: string): ImageIntent {
   const text = raw.replace(/\s+/g, " ").trim();
   if (!text || text.length > 400) return { kind: "none" };
   const lower = text.toLowerCase();
-
+  
   const lead = LEAD.exec(lower);
   const rest = lower.slice(lead ? lead[0].length : 0);
   const isQuestion = Boolean(lead?.groups?.q);
   const generate: ImageIntent = { kind: "generate", prompt: cleanImagePrompt(text) };
-
+  
   const art = ART_VERB.exec(rest);
   if (art) {
     const subject = art[1].replace(/[\s.!?]+$/, "").trim();
@@ -140,7 +141,7 @@ export function detectImageIntent(raw: string): ImageIntent {
     if (IDIOM.test(subject)) return { kind: "none" };
     return generate;
   }
-
+  
   const make = MAKE_PICTURE.exec(rest);
   if (make) {
     const chain = make[1].trim().split(/\s+/).filter((word) => word && !VAGUE_WORDS.has(word));
@@ -149,6 +150,6 @@ export function detectImageIntent(raw: string): ImageIntent {
     if (tail === "" || /^[.!?]*$/.test(tail)) return chain.length > 0 ? generate : { kind: "clarify" };
     return { kind: "none" };
   }
-
+  
   return { kind: "none" };
 }

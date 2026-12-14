@@ -7,6 +7,7 @@
  * and no file is dropped. Plain text handling only, so it can be tested without a browser.
  */
 import { describeCodeBlock, filenameFromHint, parseFenceInfo, sanitizeFileName, sniffExtension, extensionForLanguage } from "./codeFiles";
+import { formatNumber, tr } from "../i18n";
 
 /** A code block this long or longer is delivered as a file even when nobody named it. */
 export const FILE_MIN_LINES = 40;
@@ -353,8 +354,11 @@ export function buildPreview(file: ChatFile, group: ChatFile[]): ResolvedPage | 
 /** A short size label: "412 B", "3.2 KB". */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) {
+    const digits = bytes < 10 * 1024 ? 1 : 0;
+    return `${formatNumber(bytes / 1024, { minimumFractionDigits: digits, maximumFractionDigits: digits })} KB`;
+  }
+  return `${formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 }
 
 /** A readable file type for the card: "HTML", "CSS", "JavaScript", "Python". */
@@ -388,10 +392,10 @@ export function typeLabel(extension: string): string {
     rs: "Rust",
     php: "PHP",
     rb: "Ruby",
-    txt: "Text",
+    txt: tr("file.typeText"),
     csv: "CSV",
   };
-  return names[key] ?? (key ? key.toUpperCase() : "File");
+  return names[key] ?? (key ? key.toUpperCase() : tr("file.typeFile"));
 }
 
 const hasFilesCache = new Map<string, boolean>();

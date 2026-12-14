@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { CameraIcon, CloseIcon, FileIcon, ImageIcon, PlusIcon, SendIcon } from "./icons";
 import { useDismiss } from "../lib/useDismiss";
+import { useT } from "../i18n";
 
 export interface PendingAttachment {
   id: string;
@@ -43,6 +44,7 @@ export function ChatComposer({
   error,
   keyboardOpen = false,
 }: ChatComposerProps) {
+  const { t } = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -74,9 +76,9 @@ export function ChatComposer({
   const attachOff = disabled;
 
   const menuItems = [
-    { label: "Camera", Icon: CameraIcon, ref: cameraRef },
-    { label: "Photos", Icon: ImageIcon, ref: photosRef },
-    { label: "Files", Icon: FileIcon, ref: filesRef },
+    { id: "camera", label: t("chat.composer.camera"), Icon: CameraIcon, ref: cameraRef },
+    { id: "photos", label: t("chat.composer.photos"), Icon: ImageIcon, ref: photosRef },
+    { id: "files", label: t("chat.composer.files"), Icon: FileIcon, ref: filesRef },
   ];
 
   return (
@@ -108,8 +110,8 @@ export function ChatComposer({
                   <button
                     type="button"
                     onClick={() => onRemoveAttachment(item.id)}
-                    aria-label={`Remove ${item.file.name}`}
-                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-text-primary text-[var(--bg-elevated)] shadow"
+                    aria-label={t("chat.composer.remove", { name: item.file.name })}
+                    className="absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-text-primary text-[var(--bg-elevated)] shadow"
                   >
                     <CloseIcon className="h-2.5 w-2.5" />
                   </button>
@@ -123,15 +125,15 @@ export function ChatComposer({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute bottom-full left-0 mb-3 w-48 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)] backdrop-blur-xl"
+                  className="absolute bottom-full start-0 mb-3 w-48 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)] backdrop-blur-xl"
                 >
-                  {menuItems.map(({ label, Icon, ref }) => (
+                  {menuItems.map(({ id, label, Icon, ref }) => (
                     <button
-                      key={label}
+                      key={id}
                       type="button"
                       role="menuitem"
                       onClick={() => ref.current?.click()}
-                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-body text-text-primary transition duration-fast ease-out active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]"
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-body text-text-primary transition duration-fast ease-out active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]"
                     >
                       <Icon className="h-5 w-5 text-accent" />
                       {label}
@@ -143,7 +145,7 @@ export function ChatComposer({
                 type="button"
                 onClick={() => setMenuOpen((open) => !open)}
                 disabled={attachOff}
-                aria-label="Add a photo or file"
+                aria-label={t("chat.composer.add")}
                 aria-expanded={menuOpen}
                 className={`flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out active:scale-95 disabled:opacity-40 ${
                   menuOpen ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent" : ""
@@ -158,6 +160,7 @@ export function ChatComposer({
 
             <textarea
               ref={textareaRef}
+              dir="auto"
               rows={1}
               value={draft}
               onChange={(event) => onDraftChange(event.target.value)}
@@ -176,7 +179,7 @@ export function ChatComposer({
               type="button"
               onClick={submit}
               disabled={!canSend}
-              aria-label="Send"
+              aria-label={t("common.send")}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-strong text-white transition duration-fast ease-out active:scale-95 disabled:opacity-35"
             >
               {busy ? (

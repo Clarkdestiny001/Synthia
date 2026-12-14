@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { proactiveRepository, proactiveError, formatWhen, toLocalInput, type Schedule } from "../proactive/proactive.repository";
+import { useT } from "../i18n";
 
 interface ScheduleCardsProps {
   drafts: Schedule[];
@@ -14,6 +15,7 @@ interface ScheduleCardsProps {
  * If the time falls inside quiet hours, the card says so and asks for a choice. Quiet hours are never overridden.
  */
 function Card({ draft, characterName, onChanged }: { draft: Schedule; characterName: string; onChanged: () => void }) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -35,22 +37,28 @@ function Card({ draft, characterName, onChanged }: { draft: Schedule; characterN
     draft.quietEndAt &&
     (!isReminder || !draft.eventAt || Date.parse(draft.eventAt) >= Date.parse(draft.quietEndAt) + 5 * 60e3);
 
+  // The title is set in bold, wherever the language puts it in the sentence.
+  const sentence = t(isReminder ? "proactive.card.reminderLine" : "proactive.card.checkinLine", {
+    name: characterName,
+    when: formatWhen(draft.dueAt),
+    title: "\u0001",
+  }).split("\u0001");
+
   const primary = "flex-1 rounded-full bg-accent-strong px-4 py-2 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-50";
   const secondary = "flex-1 rounded-full border border-[var(--glass-1-border)] px-4 py-2 text-caption font-semibold text-text-secondary active:scale-[0.98] disabled:opacity-50";
 
   return (
-    <div role="group" aria-label="Confirm a message from your character" className="flex flex-col gap-2 rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3">
-      <p className="text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{isReminder ? "Reminder" : "Check-in afterwards"}</p>
+    <div role="group" aria-label={t("proactive.card.aria")} className="flex flex-col gap-2 rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3">
+      <p className="text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{isReminder ? t("proactive.card.reminder") : t("proactive.card.checkin")}</p>
       <p className="text-body text-text-primary">
-        {characterName} will message you {formatWhen(draft.dueAt)}
-        {isReminder ? " about " : " to ask how "}
-        <span className="font-semibold">{draft.title}</span>
-        {isReminder ? "." : " went."}
+        {sentence[0]}
+        <bdi className="font-semibold">{draft.title}</bdi>
+        {sentence[1]}
       </p>
 
       {draft.quietConflict && (
         <p className="rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3 py-2 text-caption text-text-primary">
-          {formatWhen(draft.dueAt)} is inside your quiet hours, so nothing can be sent then. Choose when it should go out.
+          {t("proactive.card.quietConflict", { when: formatWhen(draft.dueAt) })}
         </p>
       )}
 
@@ -64,32 +72,30 @@ function Card({ draft, characterName, onChanged }: { draft: Schedule; characterN
       )}
 
       <p className="text-[0.75rem] text-text-tertiary">
-        {isReminder
-          ? `Only if you confirm. ${characterName} will also check in afterwards to hear how it went. You can cancel either any time in Profile, Notifications.`
-          : "Only if you confirm. You can cancel it any time in Profile, Notifications."}
+        {isReminder ? t("proactive.card.noteReminder", { name: characterName }) : t("proactive.card.noteCheckin")}
       </p>
 
       <div className="flex flex-wrap gap-2">
         {picking ? (
           <button type="button" disabled={busy || !custom} onClick={() => void run(() => proactiveRepository.confirm(draft.id, "custom", custom))} className={primary}>
-            Confirm this time
+            {t("proactive.card.confirmTime")}
           </button>
         ) : draft.quietConflict ? (
           quietEndWorks && (
             <button type="button" disabled={busy} onClick={() => void run(() => proactiveRepository.confirm(draft.id, "quiet_end"))} className={primary}>
-              Send at {formatWhen(draft.quietEndAt as string)}
+              {t("proactive.card.sendAt", { when: formatWhen(draft.quietEndAt as string) })}
             </button>
           )
         ) : (
           <button type="button" disabled={busy} onClick={() => void run(() => proactiveRepository.confirm(draft.id, "keep"))} className={primary}>
-            Confirm
+            {t("proactive.card.confirm")}
           </button>
         )}
         <button type="button" disabled={busy} onClick={() => setPicking((value) => !value)} className={secondary}>
-          {picking ? "Back" : draft.quietConflict ? "Pick another time" : "Change time"}
+          {picking ? t("common.back") : draft.quietConflict ? t("proactive.card.otherTime") : t("proactive.card.changeTime")}
         </button>
         <button type="button" disabled={busy} onClick={() => void run(() => proactiveRepository.decline(draft.id))} className={secondary}>
-          No thanks
+          {t("proactive.card.decline")}
         </button>
       </div>
       {error && <p className="text-caption text-coral">{error}</p>}

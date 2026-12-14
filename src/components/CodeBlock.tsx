@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyToClipboard } from "../lib/share";
+import { useT } from "../i18n";
 import { describeCodeBlock, pdfFileName, saveCodeFile, saveCodePdf } from "../lib/codeFiles";
 import { CheckIcon, CopyIcon, DownloadIcon, FileIcon, ListNumbersIcon, MoreIcon } from "./icons";
 
@@ -18,6 +19,7 @@ interface CodeBlockProps {
 }
 
 export function CodeBlock({ info, code, hint }: CodeBlockProps) {
+  const { t } = useT();
   const file = useMemo(() => describeCodeBlock(info, code, hint), [info, code, hint]);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState<"file" | "pdf" | null>(null);
@@ -101,15 +103,15 @@ export function CodeBlock({ info, code, hint }: CodeBlockProps) {
   return (
     <div className="chat-code overflow-hidden rounded-2xl">
       <div className="code-bar">
-        <span className="code-bar-name" title={name}>
+        <span className="code-bar-name" dir="ltr" title={name}>
           {name}
         </span>
         <div className="code-bar-actions">
-          <button type="button" className="code-btn" onClick={() => void copy()} aria-label={copied ? "Copied" : `Copy ${name}`} title="Copy code">
+          <button type="button" className="code-btn" onClick={() => void copy()} aria-label={copied ? t("common.copied") : t("file.copyNamed", { name })} title={t("file.copyCode")}>
             {copied ? <CheckIcon /> : <CopyIcon />}
-            {copied && <span>Copied</span>}
+            {copied && <span>{t("common.copied")}</span>}
           </button>
-          <button type="button" className="code-btn" onClick={saveFile} aria-label={`Save ${file.saveName}`} title={`Save as ${file.saveName}`}>
+          <button type="button" className="code-btn" onClick={saveFile} aria-label={t("file.saveNamed", { name: file.saveName })} title={t("file.saveAs", { name: file.saveName })}>
             {saved === "file" ? <CheckIcon /> : <DownloadIcon />}
           </button>
           <button
@@ -117,24 +119,24 @@ export function CodeBlock({ info, code, hint }: CodeBlockProps) {
             type="button"
             className="code-btn"
             onClick={toggleMenu}
-            aria-label="More code actions"
+            aria-label={t("file.moreCode")}
             aria-haspopup="menu"
             aria-expanded={menu ? true : false}
-            title="More"
+            title={t("file.more")}
           >
             {saved === "pdf" ? <CheckIcon /> : <MoreIcon />}
           </button>
         </div>
       </div>
       {numbers ? (
-        <pre className="chat-code-numbered overflow-x-auto pb-4 pt-2 font-mono text-[0.8rem] leading-relaxed">
+        <pre dir="ltr" className="chat-code-numbered overflow-x-auto pb-4 pt-2 font-mono text-[0.8rem] leading-relaxed">
           <span className="chat-code-gutter" aria-hidden="true">
             {gutter}
           </span>
           <code>{code}</code>
         </pre>
       ) : (
-        <pre className="overflow-x-auto px-4 pb-4 pt-2 font-mono text-[0.8rem] leading-relaxed">
+        <pre dir="ltr" className="overflow-x-auto px-4 pb-4 pt-2 font-mono text-[0.8rem] leading-relaxed">
           <code>{code}</code>
         </pre>
       )}
@@ -143,7 +145,7 @@ export function CodeBlock({ info, code, hint }: CodeBlockProps) {
           <div ref={menuRef} className="code-menu" role="menu" style={{ top: menu.top, right: menu.right }}>
             <button type="button" role="menuitem" className="code-menu-item" onClick={savePdf}>
               <FileIcon />
-              <span>Save as PDF</span>
+              <span>{t("file.savePdf")}</span>
             </button>
             <button
               type="button"
@@ -156,7 +158,7 @@ export function CodeBlock({ info, code, hint }: CodeBlockProps) {
               }}
             >
               <ListNumbersIcon />
-              <span>Line numbers</span>
+              <span>{t("file.lineNumbers")}</span>
               {numbers && <CheckIcon className="code-menu-check" />}
             </button>
           </div>,

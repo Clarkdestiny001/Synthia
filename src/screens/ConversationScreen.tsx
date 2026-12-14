@@ -6,6 +6,7 @@ import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { ChatBackground, ChatBackgroundSheet } from "../components/BackgroundPicker";
 import { useBackgroundVersion } from "../lib/backgrounds";
+import { useT } from "../i18n";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
 import { ImageViewer } from "../components/ImageViewer";
@@ -100,6 +101,7 @@ export function ConversationScreen({
   onDraftUsed,
 }: ConversationScreenProps) {
   const { user } = useAuth();
+  const { t, tn } = useT();
   // The person's own picture, shown beside their messages. Without one the chat looks exactly as before.
   const myProfile = readUserProfile(user);
   const myPictureUrl = myProfile.avatarUrl;
@@ -224,8 +226,8 @@ export function ConversationScreen({
       });
     }
     setPending((prev) => [...prev, ...accepted]);
-    if (tooBig) setSendError("That file is over 10 MB, so it was skipped.");
-    else if (files.length > room) setSendError(`You can send up to ${MAX_ATTACHMENTS} files at a time.`);
+    if (tooBig) setSendError(t("chat.err.tooBig"));
+    else if (files.length > room) setSendError(tn("chat.err.tooMany", MAX_ATTACHMENTS));
     else setSendError(null);
   }
 
@@ -242,7 +244,7 @@ export function ConversationScreen({
     speakText(
       content,
       () => setSpeakingId((current) => (current === messageId ? null : current)),
-      () => setSendError("Couldn't play the sound. Check that your phone isn't on silent and the volume is up, then try again."),
+      () => setSendError(t("chat.err.speak")),
       {
         // This character's own voice first, then the person's global voice, then the device's best.
         voice: characterVoiceFor(character.id, character.voice),
@@ -282,7 +284,7 @@ export function ConversationScreen({
       })
       .catch(() => {
         // With a cached copy on screen a failed refresh is silent, the chat is still usable.
-        if (!cancelled && !hadCache) setLoadError("This conversation couldn't be loaded. Check your connection and try again.");
+        if (!cancelled && !hadCache) setLoadError(t("chat.loadFailed"));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -398,7 +400,7 @@ export function ConversationScreen({
       didInitialScroll.current = false;
       restoreTop.current = null;
     } catch {
-      setSendError("Couldn't switch chats. Check your connection and try again.");
+      setSendError(t("chat.err.switch"));
     } finally {
       switchLock.current = false;
       setSwitching(false);
@@ -448,7 +450,7 @@ export function ConversationScreen({
     } catch {
       setSession(previous.session);
       setMessages(previous.messages);
-      setSendError("Couldn't start a new chat. Check your connection and try again. Your chat is still here.");
+      setSendError(t("chat.err.newChat"));
     } finally {
       switchLock.current = false;
       setSwitching(false);
@@ -465,7 +467,7 @@ export function ConversationScreen({
         setSession(result.session);
         setMessages(result.messages);
       })
-      .catch(() => setLoadError("This conversation couldn't be loaded. Check your connection and try again."))
+      .catch(() => setLoadError(t("chat.loadFailed")))
       .finally(() => setLoading(false));
   }
 
@@ -480,7 +482,7 @@ export function ConversationScreen({
       const intent = detectImageIntent(text);
       if (intent.kind !== "none") {
         if (!imageAvailable) {
-          setSendError("Picture making isn't switched on yet, so that request wasn't sent. Nothing was made.");
+          setSendError(t("chat.err.imageOff"));
           return;
         }
         if (intent.kind === "generate") void handleImageRequest(text, intent.prompt);
@@ -541,7 +543,7 @@ export function ConversationScreen({
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
       setPending(sending);
-      setSendError(error instanceof ProviderError ? error.message : "Couldn't send that message. Try again.");
+      setSendError(error instanceof ProviderError ? error.message : t("chat.err.send"));
     } finally {
       setIsTyping(false);
     }
@@ -576,7 +578,7 @@ export function ConversationScreen({
     } catch (error) {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
-      setSendError(error instanceof ProviderError ? error.message : "Couldn't make that image. Try again.");
+      setSendError(error instanceof ProviderError ? error.message : t("chat.err.image"));
     } finally {
       setIsTyping(false);
       setGenerating(false);
@@ -604,7 +606,7 @@ export function ConversationScreen({
     } catch {
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
-      setSendError("Couldn't send that message. Try again.");
+      setSendError(t("chat.err.send"));
     } finally {
       setIsTyping(false);
     }
@@ -648,14 +650,14 @@ export function ConversationScreen({
       setMessages([...snapshot.slice(0, -1), fresh]);
     } catch (error) {
       setMessages(snapshot);
-      setSendError(error instanceof ProviderError ? error.message : "Couldn't try that again. Try once more.");
+      setSendError(error instanceof ProviderError ? error.message : t("chat.err.retry"));
     } finally {
       setIsTyping(false);
     }
   }
 
   const accent = `hsl(${character.hue}, 50%, 55%)`;
-  const typingText = generating ? "Creating your image..." : getTypingLabel(character.name);
+  const typingText = generating ? t("chat.creatingImage") : getTypingLabel(character.name);
   const openImage = (url: string, name: string) => setViewer({ url, name });
 
   function shouldShowAvatar(index: number): boolean {
@@ -679,7 +681,7 @@ export function ConversationScreen({
   useDismiss(menuOpen, menuRef, closeMenu);
 
   const menuItem =
-    "flex w-full items-center rounded-xl px-3 py-2.5 text-left text-body text-text-primary active:scale-[0.98] disabled:opacity-40";
+    "flex w-full items-center rounded-xl px-3 py-2.5 text-start text-body text-text-primary active:scale-[0.98] disabled:opacity-40";
 
   return (
     <div
@@ -693,7 +695,7 @@ export function ConversationScreen({
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back"
+          aria-label={t("common.back")}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95"
         >
           <BackIcon className="h-5 w-5" />
@@ -703,8 +705,8 @@ export function ConversationScreen({
           type="button"
           onClick={onOpenProfile}
           disabled={!onOpenProfile}
-          aria-label={`Open ${character.name}'s profile`}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left transition duration-fast ease-out active:opacity-75 disabled:active:opacity-100"
+          aria-label={t("chat.openProfile", { name: character.name })}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-start transition duration-fast ease-out active:opacity-75 disabled:active:opacity-100"
         >
           <span className="relative shrink-0">
             <span
@@ -725,8 +727,8 @@ export function ConversationScreen({
         {user && (
           <button
             type="button"
-            aria-label="New chat"
-            title="New chat"
+            aria-label={t("chat.newChat")}
+            title={t("chat.newChat")}
             disabled={isTyping || switching || loading}
             onClick={() => void startNewChat()}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95 disabled:opacity-40"
@@ -738,7 +740,7 @@ export function ConversationScreen({
         <div ref={menuRef} className="relative shrink-0">
           <button
             type="button"
-            aria-label="Chat actions"
+            aria-label={t("chat.actions")}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
             className="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out hover:text-text-primary active:scale-95"
@@ -749,7 +751,7 @@ export function ConversationScreen({
             <>
               <div
                 role="menu"
-                className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
+                className="absolute end-0 top-full z-30 mt-2 w-64 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)]"
               >
                 {user && (
                   <>
@@ -763,7 +765,7 @@ export function ConversationScreen({
                       }}
                       className={menuItem}
                     >
-                      New chat
+                      {t("chat.newChat")}
                     </button>
                     <button
                       type="button"
@@ -774,7 +776,7 @@ export function ConversationScreen({
                       }}
                       className={menuItem}
                     >
-                      Previous chats
+                      {t("chat.previousChats")}
                     </button>
                   </>
                 )}
@@ -787,7 +789,7 @@ export function ConversationScreen({
                   }}
                   className={menuItem}
                 >
-                  Chat background
+                  {t("chat.background")}
                 </button>
                 {!character.isSystem && session && (
                   <button
@@ -802,8 +804,8 @@ export function ConversationScreen({
                     }}
                     className={`${menuItem} justify-between gap-2`}
                   >
-                    <span className="whitespace-nowrap">Reminders and check-ins</span>
-                    <span className="text-caption font-semibold text-text-tertiary">{proactiveOn ? "On" : "Off"}</span>
+                    <span className="whitespace-nowrap">{t("chat.reminders")}</span>
+                    <span className="text-caption font-semibold text-text-tertiary">{proactiveOn ? t("chat.on") : t("chat.off")}</span>
                   </button>
                 )}
                 {!character.isSystem && onReport && session && (
@@ -816,7 +818,7 @@ export function ConversationScreen({
                     }}
                     className={`${menuItem} !text-coral`}
                   >
-                    Report this avatar
+                    {t("chat.reportThis")}
                   </button>
                 )}
                 {character.isSystem && onPickReport && (
@@ -829,7 +831,7 @@ export function ConversationScreen({
                     }}
                     className={`${menuItem} !text-coral`}
                   >
-                    Report an avatar
+                    {t("profile.reportAvatar")}
                   </button>
                 )}
               </div>
@@ -841,15 +843,15 @@ export function ConversationScreen({
       {/* Conversation */}
       <div ref={scrollRef} onScroll={rememberScroll} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 sm:px-8">
         <div className="mx-auto flex max-w-2xl flex-col">
-          {!user && <p className="mt-8 text-center text-body text-text-secondary">Sign in to talk with {character.name}.</p>}
+          {!user && <p className="mt-8 text-center text-body text-text-secondary">{t("chat.signInToTalk", { name: character.name })}</p>}
 
-          {user && loading && <p className="mt-8 text-center text-body text-text-secondary">Loading conversation...</p>}
+          {user && loading && <p className="mt-8 text-center text-body text-text-secondary">{t("chat.loadingConversation")}</p>}
 
           {user && !loading && loadError && (
             <div className="mt-8 flex flex-col items-center gap-3 text-center">
               <p className="text-body text-text-secondary">{loadError}</p>
               <button type="button" onClick={retryLoad} className="text-caption font-medium text-accent">
-                Try again
+                {t("common.retry")}
               </button>
             </div>
           )}
@@ -890,7 +892,7 @@ export function ConversationScreen({
                           {attachmentList}
                           {hasText && <MessageContent text={message.content} />}
                         </div>
-                        <div className="mt-0.5 flex w-full items-center justify-between gap-2 pl-1">
+                        <div className="mt-0.5 flex w-full items-center justify-between gap-2 ps-1">
                           <MessageActions
                             message={message}
                             characterName={character.name}
@@ -906,18 +908,18 @@ export function ConversationScreen({
                             onFeedback={(value) => handleFeedback(message, value)}
                             onRetry={handleRetry}
                           />
-                          {time && <span className="shrink-0 pr-1 text-[0.68rem] text-text-tertiary">{time}</span>}
+                          {time && <span className="shrink-0 pe-1 text-[0.68rem] text-text-tertiary">{time}</span>}
                         </div>
                       </div>
                     ) : (
                       <div className="flex min-w-0 max-w-[90%] flex-col items-end gap-1.5">
                         {attachmentList}
                         {hasText && (
-                          <p className="chat-bubble-user max-w-full whitespace-pre-wrap break-words px-3.5 py-2.5 text-body leading-relaxed">
+                          <p dir="auto" className="chat-bubble-user max-w-full whitespace-pre-wrap break-words px-3.5 py-2.5 text-body leading-relaxed">
                             {message.content}
                           </p>
                         )}
-                        {time && <span className="pr-1 text-[0.68rem] text-text-tertiary">{time}</span>}
+                        {time && <span className="pe-1 text-[0.68rem] text-text-tertiary">{time}</span>}
                       </div>
                     )}
                     {!isCharacter && myPictureUrl && (
@@ -936,7 +938,7 @@ export function ConversationScreen({
 
           {switching && (
             <p role="status" aria-live="polite" className="mt-4 text-center text-[0.75rem] text-text-tertiary">
-              Getting your chat ready...
+              {t("chat.gettingReady")}
             </p>
           )}
 
@@ -953,7 +955,7 @@ export function ConversationScreen({
       </div>
 
       <ChatComposer
-        placeholder={`Message ${character.name}...`}
+        placeholder={t("chat.composer.placeholder", { name: character.name })}
         draft={draft}
         onDraftChange={setDraft}
         attachments={pending}

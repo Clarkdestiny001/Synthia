@@ -5,6 +5,7 @@ import { BackIcon, ChatIcon, ChevronRightIcon, CloseIcon, SearchIcon } from "../
 import type { CharacterPreview } from "../data/characters";
 import { describe, filterCharacters, listBrowsable, pickFeatured, traitChips } from "../discover/discover.logic";
 import type { RouteKey } from "../navigation/BottomNav";
+import { traitLabel } from "../create/labels";
 import "../styles/home.css";
 
 interface DiscoverScreenProps {
@@ -129,7 +130,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
                 onClick={() => setTraitKey(traitKey === chip.key ? null : chip.key)}
                 className="h-chip shrink-0 rounded-full px-4 py-2.5 text-[0.95rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
               >
-                {chip.label}
+                {traitLabel(chip.label)}
               </button>
             ))}
           </div>
@@ -182,7 +183,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
                   <div className="flex flex-wrap gap-1.5">
                     {(featured.traits ?? []).slice(0, 3).map((trait) => (
                       <span key={trait} className="h-chip rounded-full px-2.5 py-1 text-[0.75rem] font-semibold text-[color:var(--h-text)]">
-                        {trait}
+                        {traitLabel(trait)}
                       </span>
                     ))}
                   </div>

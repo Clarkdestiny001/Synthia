@@ -40,7 +40,7 @@ function renderProse(text: string, keyPrefix: string): ReactNode[] {
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
     nodes.push(
-      <p key={`${keyPrefix}-p${nodes.length}`} className="whitespace-pre-line">
+      <p key={`${keyPrefix}-p${nodes.length}`} dir="auto" className="whitespace-pre-line">
         {renderInline(paragraph.join("\n"))}
       </p>
     );
@@ -52,7 +52,8 @@ function renderProse(text: string, keyPrefix: string): ReactNode[] {
     nodes.push(
       <Tag
         key={`${keyPrefix}-l${nodes.length}`}
-        className={`flex flex-col gap-1 pl-5 ${list.ordered ? "list-decimal" : "list-disc"}`}
+        dir="auto"
+        className={`flex flex-col gap-1 ps-5 ${list.ordered ? "list-decimal" : "list-disc"}`}
       >
         {list.items.map((item, index) => (
           <li key={index}>{renderInline(item)}</li>
@@ -76,7 +77,7 @@ function renderProse(text: string, keyPrefix: string): ReactNode[] {
       flushParagraph();
       flushList();
       nodes.push(
-        <p key={`${keyPrefix}-h${nodes.length}`} className="font-semibold">
+        <p key={`${keyPrefix}-h${nodes.length}`} dir="auto" className="font-semibold">
           {renderInline(heading[1])}
         </p>
       );

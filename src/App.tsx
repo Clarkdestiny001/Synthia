@@ -318,9 +318,9 @@ function AppShell() {
               <>
                 {loadFailed && !charactersLoading && (
                   <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3 text-caption text-text-secondary">
-                    <p className="flex-1">Some characters didn't load.</p>
+                    <p className="flex-1">{t("discover.someFailed")}</p>
                     <button type="button" onClick={loadCharacters} className="shrink-0 font-semibold text-accent active:scale-95">
-                      Try again
+                      {t("common.retry")}
                     </button>
                   </div>
                 )}
