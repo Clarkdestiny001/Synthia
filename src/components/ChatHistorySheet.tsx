@@ -20,18 +20,19 @@ interface ChatHistorySheetProps {
 function when(iso: string): string {
   const date = new Date(iso);
   const today = new Date();
-  if (date.toDateString() === today.toDateString()) return formatTime(date);
-  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-  if (date.getFullYear() !== today.getFullYear()) options.year = "numeric";
-  return formatDate(date, options);
+  const sameDay = date.toDateString() === today.toDateString();
+  return sameDay ?
+    formatTime(date) :
+    formatDate(date, { day: "numeric", month: "short", ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric"
+        as const }) });
 }
 
 /** Every conversation with this character. Opening one never changes or deletes any of them. */
 export function ChatHistorySheet({ userId, character, currentId, locked, onOpen, onNew, onClose }: ChatHistorySheetProps) {
   const { t } = useT();
-  const [items, setItems] = useState<SessionSummary[] | null>(null);
+  const [items, setItems] = useState < SessionSummary[] | null > (null);
   const [failed, setFailed] = useState(false);
-
+  
   useEffect(() => {
     let cancelled = false;
     listConversations(userId, character)
@@ -41,7 +42,7 @@ export function ChatHistorySheet({ userId, character, currentId, locked, onOpen,
       cancelled = true;
     };
   }, [userId, character]);
-
+  
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center">
       <button type="button" aria-label={t("common.close")} onClick={onClose} className="absolute inset-0 cursor-default bg-black/25" />
