@@ -198,7 +198,6 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
                 onChange={(event) => applyCrop({ ...crop, zoom: Number(event.target.value) })}
                 className="w-full accent-[var(--accent-strong)]"
               />
-              <p className="text-center text-[0.75rem] text-text-tertiary">{t("profile.picture.dragHint")}</p>
             </div>
           ) : (
             <p className="text-[0.75rem] text-text-tertiary">{profile.avatarUrl ? t("profile.picture.current") : t("profile.picture.none")}</p>

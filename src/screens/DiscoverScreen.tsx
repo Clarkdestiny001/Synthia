@@ -91,7 +91,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
           )}
           <div>
             <h1 className="h-text text-[2rem] font-bold leading-tight">{showAll ? t("discover.allCharacters") : t("home.discoverCharacters")}</h1>
-            <p className="h-sub text-[1.05rem]">{showAll ? t("discover.countToTalkTo", { count: formatNumber(browsable.length) }) : t("discover.subtitle")}</p>
+            {showAll && <p className="h-sub text-[1.05rem]">{t("discover.countToTalkTo", { count: formatNumber(browsable.length) })}</p>}
           </div>
         </div>
 

@@ -260,9 +260,6 @@ export function ShareMemorySheet({
   return (
     <Sheet title={t("memory.share.title")} onClose={onClose}>
       <p className="rounded-2xl bg-[var(--bg-elevated)] p-3.5 text-[0.95rem] leading-relaxed text-text-primary">{memory.content}</p>
-      <p className="text-[0.85rem] leading-relaxed text-text-secondary">
-        {t("memory.share.intro", { name: nameOf(characters, memory.characterId) })}
-      </p>
       {options.length === 0 ? (
         <p className="text-[0.9rem] text-text-tertiary">{t("memory.share.none")}</p>
       ) : (

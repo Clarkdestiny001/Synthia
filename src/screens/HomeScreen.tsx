@@ -303,7 +303,6 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
               </span>
             }
             title={t("home.explore.title")}
-            hint={t("home.explore.hint")}
           />
 
           <div className="h-card flex items-center gap-2 rounded-full p-1.5 ps-4">

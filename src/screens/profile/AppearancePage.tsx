@@ -31,7 +31,7 @@ const STYLE_KEYS = {
 /** Theme, Background, Font size and Font style. Every control here changes something real and is saved. */
 export function AppearancePage() {
   const { t } = useT();
-  const { preference, setPreference, theme } = useTheme();
+  const { preference, setPreference } = useTheme();
   const [size, setSize] = useState<FontSize>(getFontSize);
   const [style, setStyle] = useState<FontStyle>(getFontStyle);
 
@@ -39,11 +39,6 @@ export function AppearancePage() {
     <>
       <Section
         title={t("appearance.theme")}
-        hint={
-          preference === "system"
-            ? t("appearance.themeSystemNow", { theme: theme === "dark" ? t("appearance.dark") : t("appearance.light") })
-            : t("appearance.themeHint")
-        }
       >
         <OptionGrid
           label={t("appearance.theme")}
@@ -63,7 +58,7 @@ export function AppearancePage() {
         </div>
       </Section>
 
-      <Section title={t("appearance.fontSize")} hint={t("appearance.fontSizeHint")}>
+      <Section title={t("appearance.fontSize")}>
         <OptionGrid
           label={t("appearance.fontSize")}
           value={size}
@@ -79,7 +74,7 @@ export function AppearancePage() {
         </p>
       </Section>
 
-      <Section title={t("appearance.fontStyle")} hint={t("appearance.fontStyleHint")}>
+      <Section title={t("appearance.fontStyle")}>
         <OptionGrid
           label={t("appearance.fontStyle")}
           value={style}

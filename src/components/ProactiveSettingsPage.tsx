@@ -126,9 +126,6 @@ export function ProactiveSettingsPage() {
   
   return (
     <div className="flex flex-col gap-5">
-      <p className="px-1 text-caption text-text-secondary">
-        {t("profile.notif.intro")}
-      </p>
 
       <Card title={t("profile.notif.messagesTitle")}>
         <div className="flex items-center gap-3">
@@ -172,7 +169,6 @@ export function ProactiveSettingsPage() {
       {settings.enabled && (
         <>
           <Card title={t("profile.notif.quietTitle")}>
-            <p className="text-caption text-text-secondary">{t("profile.notif.quietBody")}</p>
             <div className="flex items-center gap-3">
               <label className="flex flex-col gap-1 text-[0.75rem] text-text-tertiary">
                 {t("profile.notif.from")}

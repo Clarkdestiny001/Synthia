@@ -73,11 +73,10 @@ export function MemoryPage() {
         </p>
       )}
 
-      <Section hint={data.paused ? t("memory.collect.pausedHint") : t("memory.collect.onHint")}>
+      <Section>
         <div className="flex min-h-[3.5rem] items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
             <p className="text-body font-medium text-text-primary">{t("memory.collect.title")}</p>
-            <p className="text-[0.8rem] text-text-tertiary">{t("memory.collect.sub")}</p>
           </div>
           <Toggle on={!data.paused} onChange={() => void togglePause()} label={t("memory.collect.title")} busy={busy} />
         </div>
@@ -89,10 +88,7 @@ export function MemoryPage() {
         </p>
       )}
 
-      {groups.length === 0 ? (
-        <InfoCard title={t("memory.empty.title")}>
-          <p>{t("memory.empty.body")}</p>
-        </InfoCard>
+      {groups.length === 0 ? (<p className="px-2 text-body text-text-secondary">{t("memory.empty.title")}</p>
       ) : (
         groups.map((group) => (
           <Section key={group.characterId} title={t("memory.remembers", { name: nameOf(data.characters, group.characterId) })}>
@@ -116,7 +112,7 @@ export function MemoryPage() {
         ))
       )}
 
-      <Section title={t("memory.notes.title")} hint={t("memory.notes.hint")}>
+      <Section title={t("memory.notes.title")}>
         <button type="button" onClick={() => setShowNotes((v) => !v)} className="flex min-h-[3.25rem] w-full items-center px-4 text-start text-body font-medium text-text-primary">
           {showNotes ? t("memory.notes.hide") : t("memory.notes.show", { count: data.notes.filter((n) => n.summary).length })}
         </button>
@@ -260,7 +256,7 @@ export function ImportMemoryPage() {
         <InfoCard title={t("memory.import.reviewTitle")}>
           <p>{t("memory.import.reviewBody")}</p>
         </InfoCard>
-        <Section title={t("memory.import.targetTitle")} hint={t("memory.import.targetHint")}>
+        <Section title={t("memory.import.targetTitle")}>
           <ul className="flex flex-col divide-y divide-[var(--glass-1-border)]" role="radiogroup" aria-label={t("memory.import.character")}>
             {data.characters.map((c) => (
               <li key={c.id}>

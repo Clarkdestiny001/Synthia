@@ -204,7 +204,6 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
                 onChange={(event) => applyCrop({ ...crop, zoom: Number(event.target.value) })}
                 className="w-full accent-[var(--accent-strong)]"
               />
-              <p className="text-center text-[0.75rem] text-text-tertiary">{t("character.avatar.dragHint")}</p>
             </div>
           ) : (
             <p className="text-[0.75rem] text-text-tertiary">{picked ? t("character.avatar.looksLike") : t("character.avatar.current")}</p>

@@ -64,7 +64,7 @@ export function VoicePage() {
 
   return (
     <>
-      <Section title={t("voice.page.speedTitle")} hint={t("voice.page.speedHint")}>
+      <Section title={t("voice.page.speedTitle")}>
         <OptionGrid
           label={t("voice.page.speedAria")}
           value={rate}
@@ -76,9 +76,9 @@ export function VoicePage() {
         />
       </Section>
 
-      <Section title={t("create.voice.title")} hint={t("voice.page.voiceHint")}>
+      <Section title={t("create.voice.title")}>
         <div role="radiogroup" aria-label={t("create.voice.title")}>
-          <VoiceRow label={t("voice.page.deviceDefault")} detail={t("voice.page.deviceDefaultHint")} active={selected === null} onPick={() => { setChosen(null); setPreferredVoiceUri(null); }} />
+          <VoiceRow label={t("voice.page.deviceDefault")} active={selected === null} onPick={() => { setChosen(null); setPreferredVoiceUri(null); }} />
           {voices.map((voice) => (
             <VoiceRow
               key={voice.uri}
@@ -116,7 +116,7 @@ export function VoicePage() {
   );
 }
 
-function VoiceRow({ label, detail, active, onPick }: { label: string; detail: string; active: boolean; onPick: () => void }) {
+function VoiceRow({ label, detail, active, onPick }: { label: string; detail?: string; active: boolean; onPick: () => void }) {
   return (
     <button
       type="button"
@@ -135,7 +135,7 @@ function VoiceRow({ label, detail, active, onPick }: { label: string; detail: st
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body font-medium text-text-primary">{label}</span>
-        <span className="block truncate text-[0.8rem] text-text-tertiary">{detail}</span>
+        {detail && <span className="block truncate text-[0.8rem] text-text-tertiary">{detail}</span>}
       </span>
     </button>
   );

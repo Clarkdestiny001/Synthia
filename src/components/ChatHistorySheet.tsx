@@ -53,7 +53,6 @@ export function ChatHistorySheet({ userId, character, currentId, locked, onOpen,
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-body font-semibold text-text-primary">{t("chat.history.title", { name: character.name })}</p>
-            <p className="text-[0.75rem] text-text-tertiary">{t("chat.history.hint")}</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95">
             {t("common.close")}

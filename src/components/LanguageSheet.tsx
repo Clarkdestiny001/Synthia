@@ -33,7 +33,6 @@ export function LanguageSheet({ onClose }: { onClose: () => void }) {
             <CloseIcon className="h-5 w-5" />
           </button>
         </div>
-        <p className="text-[0.85rem] leading-snug text-text-tertiary">{t("language.hint")}</p>
         <ul role="radiogroup" aria-label={t("language.title")} className="flex flex-col gap-2">
           {LANGUAGES.map((item) => {
             const selected = item.code === language;
@@ -49,8 +48,8 @@ export function LanguageSheet({ onClose }: { onClose: () => void }) {
                   }`}
                 >
                   {/* The language's own name, in its own script and direction, so people can always find theirs. */}
-                  <span lang={item.code} dir={item.dir} className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">
-                    {item.name}
+                  <span lang={item.code} className="min-w-0 flex-1 truncate text-start text-body font-medium text-text-primary">
+                    <bdi dir={item.dir}>{item.name}</bdi>
                   </span>
                   {busy === item.code ? (
                     <span className="text-[0.8rem] text-text-tertiary">{t("common.loading")}</span>

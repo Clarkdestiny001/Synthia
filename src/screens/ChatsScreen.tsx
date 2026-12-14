@@ -34,7 +34,6 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onS
       <div className="enter-rise mx-auto flex max-w-xl flex-col gap-4 px-4 pb-6 pt-4 sm:px-8">
         <div>
           <h1 className="h-text text-[1.7rem] font-semibold leading-tight">{t("nav.chats")}</h1>
-          <p className="h-sub text-[0.95rem]">{t("chats.subtitle")}</p>
         </div>
 
         {!userId && (

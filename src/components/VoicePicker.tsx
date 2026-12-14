@@ -125,7 +125,6 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
           <Radio on={value === null} tone={tone} />
           <span className="min-w-0 flex-1">
             <span className={`block text-[0.98rem] font-semibold ${c.text}`}>{t("common.default")}</span>
-            <span className={`block text-[0.8rem] leading-snug ${c.sub}`}>{t("voice.picker.defaultHint")}</span>
           </span>
         </button>
 
@@ -174,7 +173,6 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
                 </button>
               ))}
           </div>
-          {anyFeel && <p className={`text-[0.75rem] leading-snug ${c.sub}`}>{t("voice.picker.feelNote")}</p>}
 
           <ul className="flex flex-col gap-2" aria-label={t("voice.picker.available")}>
             {shown.map((voice) => {
@@ -211,9 +209,6 @@ export function VoicePicker({ tone, value, onChange, characterName, delivery }: 
               {t("voice.picker.showAll", { count: filtered.length })}
             </button>
           )}
-          <p className={`text-[0.75rem] leading-snug ${c.sub}`}>
-            {t("voice.picker.qualityNote")}
-          </p>
         </>
       )}
 

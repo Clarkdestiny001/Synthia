@@ -431,7 +431,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
               </div>
             </SectionCard>
             <SectionCard icon={<SparkleIcon className="h-5 w-5" />} title={t("create.section.temperament")}>
-              <Field id="wiz-temper" label={t("create.temper.label")} error={errors.temperament} hint={t("create.temper.hint")}>
+              <Field id="wiz-temper" label={t("create.temper.label")} error={errors.temperament}>
                 <input id="wiz-temper" value={data.temperament} onChange={(event) => update({ temperament: event.target.value })} placeholder={t("create.temper.placeholder")} className={inputClass} />
               </Field>
             </SectionCard>
@@ -473,11 +473,9 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 </div>
               </div>
             ))}
-            <p className="h-sub text-[0.8rem]">{t("create.style.note")}</p>
 
             <div className="flex flex-col gap-2 border-t border-[var(--h-line)] pt-4">
               <p className="h-text text-[1rem] font-semibold">{t("create.voice.title")}</p>
-              <p className="h-sub text-[0.85rem] leading-snug">{t("create.voice.intro", { name: data.name.trim() || t("create.stand.name") })}</p>
               <VoicePicker
                 tone="wizard"
                 value={data.voice}
@@ -512,12 +510,12 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
         {/* STEP 5: BEHAVIOUR */}
         {step === 4 && (
           <SectionCard icon={<ShieldIcon className="h-5 w-5" />} title={t("create.section.behaviour")}>
-            <Field id="wiz-rule" label={t("create.rules.label")} error={errors.rules} hint={t("create.rules.hint")}>
+            <Field id="wiz-rule" label={t("create.rules.label")} error={errors.rules}>
               <TagInput id="wiz-rule" values={customRules} onChange={(next) => update({ rules: [...data.rules.filter((r) => r === STAY_RULE || r === KIND_RULE), ...next] })} placeholder={t("create.rules.placeholder")} max={LIMITS.rules - 2} maxEach={LIMITS.rule} />
             </Field>
             <div className="flex flex-col gap-3">
-              <Toggle label={t("create.rules.stayTitle")} hint={t("create.rules.stayHint")} on={data.rules.includes(STAY_RULE)} onChange={(on) => setRule(STAY_RULE, on)} />
-              <Toggle label={t("create.rules.kindTitle")} hint={t("create.rules.kindHint")} on={data.rules.includes(KIND_RULE)} onChange={(on) => setRule(KIND_RULE, on)} />
+              <Toggle label={t("create.rules.stayTitle")} on={data.rules.includes(STAY_RULE)} onChange={(on) => setRule(STAY_RULE, on)} />
+              <Toggle label={t("create.rules.kindTitle")} on={data.rules.includes(KIND_RULE)} onChange={(on) => setRule(KIND_RULE, on)} />
             </div>
           </SectionCard>
         )}
@@ -567,8 +565,8 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
               <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label={t("create.vis.aria")}>
                 {(
                   [
-                    { value: "private", title: t("create.vis.private"), hint: t("create.vis.privateHint") },
-                    { value: "public", title: t("create.vis.public"), hint: t("create.vis.publicHint") },
+                    { value: "private", title: t("create.vis.private") },
+                    { value: "public", title: t("create.vis.public") },
                   ] as const
                 ).map((option) => {
                   const on = data.visibility === option.value;
@@ -584,7 +582,6 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                       }`}
                     >
                       <span className="text-[1.25rem] font-bold">{option.title}</span>
-                      <span className={`text-[0.85rem] ${on ? "text-white/85" : "h-sub"}`}>{option.hint}</span>
                     </button>
                   );
                 })}
