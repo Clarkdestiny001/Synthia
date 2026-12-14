@@ -4,6 +4,7 @@ import type { Session, SessionSummary, Message, MessageFeedback } from "./conver
 import type { LLMProvider } from "../providers/llm-provider.interface";
 import type { CharacterPreview } from "../data/characters";
 import { stripDashes } from "../lib/text";
+import { tr } from "../i18n/store";
 import { noteExchange } from "../memory/memory.service";
 
 export interface OpenConversationResult {
@@ -46,9 +47,7 @@ function buildSeed(character: CharacterPreview): { role: "character" | "user"; c
     ? [
         {
           role: "character" as const,
-          content:
-            "I'm Synthia. I keep every avatar on this platform in line. " +
-            "Got a problem, a complaint, or just need someone fair to talk to? Go ahead.",
+          content: tr("greeting.synthia"),
         },
       ]
     : getInitialMessages(character.id, character.name);

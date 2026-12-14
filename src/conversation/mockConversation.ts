@@ -22,36 +22,40 @@ export interface ConversationMessage {
  * intro line, covering both the "empty" and "active" states naturally
  * instead of a dev toggle.
  */
-const SEED_CONVERSATIONS: Record<string, ConversationMessage[]> = {
-  aria: [
-    { id: "aria-seed-1", role: "character", content: "You disappeared on me." },
-    { id: "aria-seed-2", role: "user", content: "Had a lot going on." },
-    { id: "aria-seed-3", role: "character", content: "I figured. But you know I'm curious, tell me everything." },
-  ],
-  kestrel: [
-    { id: "kestrel-seed-1", role: "character", content: "Let me guess. You forgot I existed." },
-    { id: "kestrel-seed-2", role: "user", content: "Not exactly." },
-    { id: "kestrel-seed-3", role: "character", content: "Mm. Convincing." },
-  ],
-  sable: [
-    { id: "sable-seed-1", role: "character", content: "You're back." },
-    { id: "sable-seed-2", role: "user", content: "Yeah. Sorry it's been a while." },
-    { id: "sable-seed-3", role: "character", content: "You don't have to apologize. I noticed, that's all." },
-  ],
+const SEED_ROLES: Record<string, ConversationMessage["role"][]> = {
+  aria: ["character", "user", "character"],
+  kestrel: ["character", "user", "character"],
+  sable: ["character", "user", "character"],
 };
 
-const INTRO_LINES: Record<string, string> = {
-  nova: "Okay, you're here. Perfect timing. I have an idea.",
-  wren: "Hi. I'm glad you came by. What's on your mind?",
-};
+/**
+ * The opening lines are written in the app language the person has selected at the moment the chat is created.
+ * They come from the translation dictionaries, so no language is special-cased here, and a chat that already
+ * exists keeps the lines it was created with. Once the person writes, the server answers in the language of
+ * their message.
+ */
+const SEED_KEYS = {
+  aria: ["greeting.aria.1", "greeting.aria.2", "greeting.aria.3"],
+  kestrel: ["greeting.kestrel.1", "greeting.kestrel.2", "greeting.kestrel.3"],
+  sable: ["greeting.sable.1", "greeting.sable.2", "greeting.sable.3"],
+} as const;
+
+/** Characters with a hand-written opening line. Everyone else gets the default line with their name in it. */
+const INTRO_KEYS = {
+  nova: "greeting.nova",
+  wren: "greeting.wren",
+} as const;
 
 /** Returns the conversation a character opens with: existing history if
  *  there is one, otherwise a single intro line (the "empty" state). */
 export function getInitialMessages(characterId: string, characterName: string): ConversationMessage[] {
-  const seed = SEED_CONVERSATIONS[characterId];
-  if (seed) return seed;
+  if (characterId === "aria" || characterId === "kestrel" || characterId === "sable") {
+    const roles = SEED_ROLES[characterId];
+    return SEED_KEYS[characterId].map((key, index) => ({ id: `${characterId}-seed-${index + 1}`, role: roles[index], content: tr(key) }));
+  }
 
-  const intro = INTRO_LINES[characterId] ?? `Hey, I'm ${characterName}. Good to see you.`;
+  const intro =
+    characterId === "nova" || characterId === "wren" ? tr(INTRO_KEYS[characterId]) : tr("greeting.default", { name: characterName });
   return [{ id: `${characterId}-intro`, role: "character", content: intro }];
 }
 
