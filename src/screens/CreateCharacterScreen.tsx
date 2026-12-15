@@ -391,20 +391,6 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 ))}
               </div>
             </div>
-            <Field id="wiz-url" label={t("create.url.label")} error={errors.avatarUrl}>
-              <input
-                id="wiz-url"
-                value={data.avatarUrl}
-                onChange={(event) => update({ avatarUrl: event.target.value })}
-                placeholder="https://..."
-                inputMode="url"
-                autoCapitalize="none"
-                autoCorrect="off"
-                aria-invalid={!!errors.avatarUrl}
-                aria-describedby={errors.avatarUrl ? "wiz-url-error" : undefined}
-                className={inputClass}
-              />
-            </Field>
           </SectionCard>
         )}
 
@@ -525,7 +511,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
             <Field id="wiz-rule" label={t("create.rules.label")} error={errors.rules}>
               <TagInput id="wiz-rule" values={customRules} onChange={(next) => update({ rules: [...data.rules.filter((r) => r === STAY_RULE || r === KIND_RULE), ...next] })} placeholder={t("create.rules.placeholder")} max={LIMITS.rules - 2} maxEach={LIMITS.rule} />
             </Field>
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col border-t border-[var(--h-line)]">
               <Toggle label={t("create.rules.stayTitle")} on={data.rules.includes(STAY_RULE)} onChange={(on) => setRule(STAY_RULE, on)} />
               <Toggle label={t("create.rules.kindTitle")} on={data.rules.includes(KIND_RULE)} onChange={(on) => setRule(KIND_RULE, on)} />
             </div>

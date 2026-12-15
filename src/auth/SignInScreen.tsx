@@ -125,29 +125,35 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const showConfirmationMessage = magicLinkSent || confirmationRequired;
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden atmosphere text-text-primary">
+    <div className="relative flex min-h-dvh flex-col atmosphere text-text-primary md:grid md:grid-cols-2">
       <button
         type="button"
         onClick={view === "form" && !showConfirmationMessage ? () => setView("landing") : onBack}
         aria-label={t("common.back")}
-        className="absolute start-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_2px_10px_var(--shadow-color)] active:scale-95  "
+        className="absolute start-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] active:scale-95"
       >
         <BackIcon className="h-5 w-5" />
       </button>
 
-      {/* Picture: Synthia herself. It fades into the page so the card sits on top of it. */}
-      <img
-        src={HERO_SRC}
-        alt=""
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 top-0 w-full select-none object-cover transition-[height,object-position] duration-500 [mask-image:linear-gradient(to_bottom,black_62%,transparent)] dark:[filter:brightness(0.6)_saturate(1.05)] ${
-          view === "form" ? "h-[36dvh] object-[50%_34%]" : "h-[68dvh] object-[50%_14%]"
+      {/* Picture: Synthia herself. Across the top on a phone, down the left half on a wide screen. */}
+      <div
+        className={`relative shrink-0 overflow-hidden transition-[height] duration-500 md:h-auto md:min-h-dvh ${
+          view === "form" ? "h-[24dvh]" : "h-[48dvh]"
         }`}
-      />
-      <div className="flex-1" />
+      >
+        <img
+          src={HERO_SRC}
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 h-full w-full select-none object-cover transition-[object-position] duration-500 [mask-image:linear-gradient(to_bottom,black_62%,transparent)] md:[mask-image:none] dark:[filter:brightness(0.6)_saturate(1.05)] ${
+            view === "form" ? "object-[50%_30%]" : "object-[50%_14%]"
+          }`}
+        />
+      </div>
 
-      {/* Card */}
-      <div className="enter-rise mx-3 mb-3 flex flex-col gap-4 rounded-[2rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_30px_var(--shadow-color)]   ">
+      {/* The page itself: no card, the form sits directly on the screen. */}
+      <div className="flex flex-1 flex-col justify-start px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-2 md:justify-center md:px-12 md:py-12">
+      <div className="enter-rise mx-auto flex w-full max-w-sm flex-col gap-5">
         <SynthiaMark className="h-9 w-9" />
 
         {view === "landing" ? (
@@ -260,6 +266,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
             )}
           </>
         )}
+      </div>
       </div>
     </div>
   );

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { AppBackgroundSetting } from "../../components/BackgroundPicker";
 import { MoonIcon, SunIcon } from "../../components/icons";
 import { useT } from "../../i18n";
 import { PhoneIcon } from "../../components/settingsIcons";
@@ -14,7 +13,7 @@ import {
   type FontSize,
   type FontStyle,
 } from "../../theme/displayPrefs";
-import { OptionGrid, Section } from "./ui";
+import { Segmented } from "./ui";
 
 const SIZE_KEYS = {
   small: "appearance.sizeSmall",
@@ -28,19 +27,20 @@ const STYLE_KEYS = {
   serif: "appearance.styleSerif",
 } as const;
 
-/** Theme, Background, Font size and Font style. Every control here changes something real and is saved. */
+/** Theme, Font size and Font style. Every control here changes something real and is saved. */
 export function AppearancePage() {
   const { t } = useT();
   const { preference, setPreference } = useTheme();
   const [size, setSize] = useState<FontSize>(getFontSize);
   const [style, setStyle] = useState<FontStyle>(getFontStyle);
 
+  const heading = "px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary";
+
   return (
-    <>
-      <Section
-        title={t("appearance.theme")}
-      >
-        <OptionGrid
+    <div className="flex flex-col gap-7">
+      <section className="flex flex-col gap-2.5">
+        <h2 className={heading}>{t("appearance.theme")}</h2>
+        <Segmented
           label={t("appearance.theme")}
           value={preference}
           onChange={setPreference}
@@ -50,32 +50,25 @@ export function AppearancePage() {
             { value: "system", label: t("appearance.system"), icon: PhoneIcon },
           ]}
         />
-      </Section>
+      </section>
 
-      <Section title={t("appearance.background")}>
-        <div className="p-3">
-          <AppBackgroundSetting />
-        </div>
-      </Section>
-
-      <Section title={t("appearance.fontSize")}>
-        <OptionGrid
+      <section className="flex flex-col gap-2.5">
+        <h2 className={heading}>{t("appearance.fontSize")}</h2>
+        <Segmented
           label={t("appearance.fontSize")}
           value={size}
-          columns={4}
           onChange={(next) => {
             setSize(next);
             setFontSize(next);
           }}
           options={FONT_SIZES.map((item) => ({ value: item.value, label: t(SIZE_KEYS[item.value]) }))}
         />
-        <p className="border-t border-[var(--glass-1-border)] px-4 py-3 text-body text-text-secondary">
-          {t("appearance.sample")}
-        </p>
-      </Section>
+        <p className="px-1 pt-1 text-body text-text-secondary">{t("appearance.sample")}</p>
+      </section>
 
-      <Section title={t("appearance.fontStyle")}>
-        <OptionGrid
+      <section className="flex flex-col gap-2.5">
+        <h2 className={heading}>{t("appearance.fontStyle")}</h2>
+        <Segmented
           label={t("appearance.fontStyle")}
           value={style}
           onChange={(next) => {
@@ -84,7 +77,7 @@ export function AppearancePage() {
           }}
           options={FONT_STYLES.map((item) => ({ value: item.value, label: item.value === "default" ? item.label : t(STYLE_KEYS[item.value]), style: { fontFamily: item.family } }))}
         />
-      </Section>
-    </>
+      </section>
+    </div>
   );
 }

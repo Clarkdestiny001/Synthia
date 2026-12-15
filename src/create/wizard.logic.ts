@@ -103,16 +103,7 @@ export function togglePhrase(text: string, phrase: string, sameGroup: string[] =
   return next.length > max ? text : next;
 }
 
-export type StepErrors = Partial<Record<"name" | "avatarUrl" | "traits" | "temperament" | "speakingStyle" | "backstory" | "rules", string>>;
-
-export function isWebAddress(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
+export type StepErrors = Partial<Record<"name" | "traits" | "temperament" | "speakingStyle" | "backstory" | "rules", string>>;
 
 /** Friendly problems for one step. An empty object means the step is fine. */
 export function validateStep(step: number, data: WizardData): StepErrors {
@@ -121,8 +112,6 @@ export function validateStep(step: number, data: WizardData): StepErrors {
     const name = data.name.trim();
     if (!name) errors.name = tr("create.err.nameRequired");
     else if (name.length > LIMITS.name) errors.name = tr("create.err.nameTooLong", { max: LIMITS.name, count: name.length });
-    const url = data.avatarUrl.trim();
-    if (url && (url.length > LIMITS.url || !isWebAddress(url))) errors.avatarUrl = tr("create.err.avatarUrl");
   }
   if (step === 1) {
     if (data.traits.length > LIMITS.traits) errors.traits = tr("create.err.traitsMax", { max: LIMITS.traits });

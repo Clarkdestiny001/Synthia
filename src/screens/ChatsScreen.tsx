@@ -16,14 +16,13 @@ interface ChatsScreenProps {
   known?: CharacterPreview[];
   onNavigate: (route: RouteKey) => void;
   onOpenConversation: (characterId: string, sessionId: string) => void;
-  onSignIn: () => void;
 }
 
 /**
  * Every character this person has talked to, newest first, each with its latest chat. Tapping a row reopens
  * that chat. "Previous chats" lists all the chats with that character. Nothing here changes any conversation.
  */
-export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onSignIn }: ChatsScreenProps) {
+export function ChatsScreen({ userId, known, onNavigate, onOpenConversation }: ChatsScreenProps) {
   const { t } = useT();
   const { chats, loading, failed, reload } = useChats(userId, { known });
   const [history, setHistory] = useState<ChatEntry | null>(null);
@@ -35,15 +34,6 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation, onS
         <div>
           <h1 className="h-text text-[1.7rem] font-semibold leading-tight">{t("nav.chats")}</h1>
         </div>
-
-        {!userId && (
-          <div className="h-card flex flex-col items-center gap-3 rounded-[1.5rem] p-6 text-center">
-            <p className="h-text text-[1.05rem] font-semibold">{t("chats.signInPrompt")}</p>
-            <button type="button" onClick={onSignIn} className="h-btn rounded-full px-6 py-2.5 text-[0.95rem] font-semibold active:scale-95">
-              {t("auth.signIn")}
-            </button>
-          </div>
-        )}
 
         {userId && loading && <p className="h-sub py-8 text-center text-[0.95rem]">{t("chats.loading")}</p>}
 

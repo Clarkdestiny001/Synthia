@@ -17,7 +17,6 @@ import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
 import { ReportFlow } from "./components/ReportFlow";
 import { ProactiveBanner } from "./components/ProactiveBanner";
-import { AppBackground } from "./components/BackgroundPicker";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
@@ -279,7 +278,6 @@ function AppShell() {
 
       return (
         <div className="isolate">
-          <AppBackground />
           <CharacterProfileScreen
             character={activeCharacter}
             userId={user?.id}
@@ -297,9 +295,15 @@ function AppShell() {
       );
     }
 
+    // Chats and Create need an account. Once the saved sign-in has been read: no account means the full sign-in page,
+    // an account means the screen itself. While it is still being read, nothing about sign-in is shown.
+    if (route === "conversations" || route === "create") {
+      if (authLoading) return <CenteredMessage label={t("common.loading")} />;
+      if (!user) return <SignInScreen onBack={() => setRoute("home")} />;
+    }
+
     return (
       <div className="atmosphere isolate min-h-screen">
-        {user && <AppBackground />}
         {linkError && (
           <div role="alert" className="flex items-start gap-3 bg-[#fdecea] px-4 py-3 text-[0.9rem] text-[#7a271a] dark:bg-[#3a1d19] dark:text-[#ffb4a8]">
             <p className="flex-1">{linkError}</p>
@@ -308,7 +312,7 @@ function AppShell() {
             </button>
           </div>
         )}
-        <AppHeader onOpenProfile={openProfilePage}overlay={route === "home" || route === "conversations" || route === "discover" || (route === "create" && !!user)} />
+        <AppHeader onOpenProfile={openProfilePage}overlay={route === "home" || route === "conversations" || route === "discover" || route === "create"} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
           {route === "home" &&
@@ -352,21 +356,11 @@ function AppShell() {
               known={[...ownCharacters, ...characters]}
               onNavigate={setRoute}
               onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
-              onSignIn={openProfilePage}
             />
           )}
-          {route === "create" &&
-            (authLoading ? (
-              <CenteredMessage label={t("common.loading")} />
-            ) : user ? (
-              <CreateCharacterScreen onCreated={handleCharacterCreated} onCancel={() => setRoute("home")} />
-            ) : (
-              <SignInScreen onBack={() => setRoute("home")} />
-            ))}
+          {route === "create" && <CreateCharacterScreen onCreated={handleCharacterCreated} onCancel={() => setRoute("home")} />}
         </main>
-        {!(route === "create" && !user) && (
-          <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => (user ? setReportFlow({}) : openProfilePage())} />
-        )}
+        <ServiceCenter onAsk={(draft) => openConversation(SYNTHIA_ID, draft)} onReportAvatar={() => (user ? setReportFlow({}) : openProfilePage())} />
         <BottomNav active={route} onNavigate={setRoute} />
       </div>
     );

@@ -84,10 +84,10 @@ export function Stepper({ step, reached, done, onGo }: { step: number; reached: 
 
 export function SectionCard({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
-    <section className="h-card-strong flex flex-col gap-5 rounded-[1.75rem] p-5">
-      <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--h-btn)] text-white">{icon}</span>
-        <h2 className="h-text text-[1.15rem] font-bold uppercase tracking-wide">{title}</h2>
+    <section className="flex flex-col gap-5">
+      <div className="flex items-center gap-2.5 border-b border-[var(--h-line)] pb-3">
+        <span className="h-accent flex shrink-0 items-center">{icon}</span>
+        <h2 className="h-text text-[1.05rem] font-semibold">{title}</h2>
       </div>
       {children}
     </section>
@@ -139,7 +139,7 @@ export function Toggle({ label, hint, on, onChange }: { label: string; hint?: st
       role="switch"
       aria-checked={on}
       onClick={() => onChange(!on)}
-      className="h-card flex w-full items-center gap-3 rounded-[1.25rem] px-4 py-3.5 text-start active:scale-[0.99]"
+      className="flex w-full items-center gap-3 border-b border-[var(--h-line)] py-3.5 text-start active:opacity-80"
     >
       <span className="min-w-0 flex-1">
         <span className="h-text block text-[1rem] font-semibold">{label}</span>

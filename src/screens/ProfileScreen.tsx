@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { AppBackground } from "../components/BackgroundPicker";
 import { languageInfo, useT } from "../i18n";
 import { EditProfilePictureSheet } from "../components/EditProfilePictureSheet";
 import { UserAvatar } from "../components/UserAvatar";
@@ -77,7 +76,6 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
 
   return (
     <div className="atmosphere isolate min-h-screen">
-      <AppBackground />
       <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2.5">
         <div className="mx-auto flex max-w-xl items-center gap-2">
           <button type="button" onClick={back} aria-label={t("common.back")} className="flex h-10 w-10 items-center justify-center rounded-full text-text-primary active:scale-90">
@@ -134,7 +132,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
             <button
               type="button"
               onClick={() => void signOut().then(onBack)}
-              className="mt-2 flex min-h-[3.25rem] items-center justify-center gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-5 py-3.5 text-body font-semibold text-coral active:scale-[0.98]"
+              className="mt-1 flex min-h-[3.25rem] items-center justify-center gap-2 px-5 py-3.5 text-body font-semibold text-coral active:scale-[0.98]"
             >
               <LogOutIcon className="h-[1.1rem] w-[1.1rem]" />
               {t("profile.signOut")}

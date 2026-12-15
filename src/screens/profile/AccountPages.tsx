@@ -5,7 +5,7 @@ import { EditProfilePictureSheet } from "../../components/EditProfilePictureShee
 import { UserAvatar } from "../../components/UserAvatar";
 import { supabase } from "../../lib/supabase";
 import { cleanName, readUserProfile } from "../../lib/userProfile";
-import { Field, InfoCard, PrimaryButton, Section } from "./ui";
+import { Field, PrimaryButton } from "./ui";
 
 function formatBirthDate(value?: string): string {
   if (!value) return tr("profile.account.notSet");
@@ -46,13 +46,13 @@ export function AccountDetailsPage() {
   return (
     <>
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="flex items-center gap-4 rounded-[1.25rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3">
+      <div className="flex items-center gap-4 border-b border-[var(--glass-1-border)] pb-4">
         <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? ""} className="h-16 w-16 text-[1.6rem]" />
         <div className="min-w-0 flex-1">
           <p className="text-body font-semibold text-text-primary">{t("profile.account.pictureTitle")}</p>
           <p className="text-[0.8rem] leading-snug text-text-tertiary">{profile.avatarUrl ? t("profile.account.pictureHas") : t("profile.account.pictureNone")}</p>
         </div>
-        <button type="button" onClick={() => setPictureOpen(true)} className="rounded-full border border-[var(--glass-1-border)] px-3.5 py-2 text-caption font-semibold text-accent active:scale-95">
+        <button type="button" onClick={() => setPictureOpen(true)} className="rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3.5 py-2 text-caption font-semibold text-accent active:scale-95">
           {profile.avatarUrl ? t("profile.account.change") : t("profile.account.add")}
         </button>
       </div>
@@ -122,60 +122,72 @@ export function SecurityPage() {
   }
 
   const verified = Boolean(user?.email_confirmed_at);
+  const input =
+    "min-h-[3.25rem] w-full bg-transparent px-4 text-[1rem] text-text-primary placeholder:text-text-tertiary focus:outline-none";
 
   return (
-    <>
-      <Section title={t("profile.security.signIn")}>
-        <div className="flex flex-col gap-0.5 px-4 py-3">
-          <p className="text-body font-medium text-text-primary">{user?.email ?? ""}</p>
-          <p className="text-[0.8rem] text-text-tertiary">{verified ? t("profile.security.confirmed") : t("profile.security.notConfirmed")}</p>
+    <div className="flex flex-col gap-9">
+      {/* Email: the address large, its status as a small marker beside it. */}
+      <section className="flex flex-col gap-2">
+        <h2 className="px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{t("profile.security.signIn")}</h2>
+        <div className="flex items-center gap-3 px-1">
+          <p dir="ltr" className="min-w-0 flex-1 truncate text-[1.1rem] font-semibold text-text-primary">{user?.email ?? ""}</p>
+          <span
+            className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.75rem] font-semibold ${
+              verified ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent" : "bg-[color-mix(in_srgb,var(--coral-400)_16%,transparent)] text-coral"
+            }`}
+          >
+            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${verified ? "bg-accent" : "bg-coral"}`} />
+            {verified ? t("profile.security.confirmed") : t("profile.security.notConfirmed")}
+          </span>
         </div>
-      </Section>
+      </section>
 
+      {/* Password: both fields share one surface, split by a hairline. */}
       <form onSubmit={changePassword} className="flex flex-col gap-3">
-        <p className="px-2 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{t("profile.security.changePassword")}</p>
-        <Field id="pw-new" label={t("profile.security.newPassword")} type="password" value={next} onChange={setNext} autoComplete="new-password" />
-        <Field id="pw-again" label={t("profile.security.again")} type="password" value={again} onChange={setAgain} autoComplete="new-password" />
+        <h2 className="px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{t("profile.security.changePassword")}</h2>
+        <div className="divide-y divide-[var(--glass-1-border)] overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
+          <input id="pw-new" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" aria-label={t("profile.security.newPassword")} placeholder={t("profile.security.newPassword")} className={input} />
+          <input id="pw-again" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" aria-label={t("profile.security.again")} placeholder={t("profile.security.again")} className={input} />
+        </div>
         {message && (
           <p role={message.ok ? "status" : "alert"} className={`px-1 text-caption ${message.ok ? "text-accent" : "text-coral"}`}>
             {message.text}
           </p>
         )}
-        <PrimaryButton type="submit" disabled={saving || !next || !again}>
+        <button
+          type="submit"
+          disabled={saving || !next || !again}
+          className="min-h-[2.75rem] w-fit rounded-full bg-accent-strong px-6 text-[0.95rem] font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
+        >
           {saving ? t("common.saving") : t("profile.security.changePassword")}
-        </PrimaryButton>
+        </button>
       </form>
 
-      <InfoCard title={t("profile.security.outAllTitle")}>
-        <p>{t("profile.security.outAllBody")}</p>
+      {/* Sign out everywhere: a quiet section at the foot of the page. */}
+      <section className="flex flex-col gap-2.5 border-t border-[var(--glass-1-border)] pt-5">
+        <h2 className="px-1 text-[0.95rem] font-semibold text-text-primary">{t("profile.security.outAllTitle")}</h2>
+        <p className="px-1 text-[0.88rem] leading-snug text-text-secondary">{t("profile.security.outAllBody")}</p>
         {confirmAll ? (
-          <div className="mt-1 flex gap-2">
+          <div className="flex gap-2">
             <button
               type="button"
               onClick={() => void signOutEverywhere()}
               disabled={signingOutAll}
-              className="min-h-[2.75rem] flex-1 rounded-full bg-coral px-4 text-[0.9rem] font-semibold text-white active:scale-[0.98] disabled:opacity-50"
+              className="min-h-[2.75rem] rounded-full bg-coral px-5 text-[0.9rem] font-semibold text-white active:scale-[0.98] disabled:opacity-50"
             >
               {signingOutAll ? t("profile.security.signingOut") : t("profile.security.outAllConfirm")}
             </button>
-            <button
-              type="button"
-              onClick={() => setConfirmAll(false)}
-              className="min-h-[2.75rem] rounded-full border border-[var(--glass-1-border)] px-4 text-[0.9rem] font-semibold text-text-primary active:scale-[0.98]"
-            >
+            <button type="button" onClick={() => setConfirmAll(false)} className="min-h-[2.75rem] rounded-full px-4 text-[0.9rem] font-semibold text-text-secondary active:scale-[0.98]">
               {t("common.cancel")}
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmAll(true)}
-            className="mt-1 min-h-[2.75rem] w-fit rounded-full border border-[var(--glass-1-border)] px-4 text-[0.9rem] font-semibold text-coral active:scale-[0.98]"
-          >
+          <button type="button" onClick={() => setConfirmAll(true)} className="min-h-[2.75rem] w-fit rounded-full px-1 text-[0.95rem] font-semibold text-coral active:scale-[0.98]">
             {t("profile.security.outAllButton")}
           </button>
         )}
-      </InfoCard>
-    </>
+      </section>
+    </div>
   );
 }

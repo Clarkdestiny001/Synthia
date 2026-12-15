@@ -4,8 +4,6 @@ import { useDismiss } from "../lib/useDismiss";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
-import { ChatBackground, ChatBackgroundSheet } from "../components/BackgroundPicker";
-import { useBackgroundVersion } from "../lib/backgrounds";
 import { useT } from "../i18n";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
@@ -120,10 +118,8 @@ export function ConversationScreen({
 
   const [draft, setDraft] = useState(initialDraft || cached?.draft || "");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
-  useBackgroundVersion();
   const [isTyping, setIsTyping] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -697,7 +693,6 @@ export function ConversationScreen({
       className="chat-root atmosphere isolate relative flex h-dvh flex-col overflow-hidden"
       style={viewportHeight ? { height: `${viewportHeight}px` } : undefined}
     >
-      <ChatBackground characterId={character.id} />
       <div className="chat-glow -z-[5]" aria-hidden="true" />
 
       <header className="chrome-surface relative z-10 flex shrink-0 items-center gap-2.5 border-b border-[var(--glass-1-border)] px-2.5 py-2.5 sm:px-6">
@@ -789,17 +784,6 @@ export function ConversationScreen({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setBackgroundOpen(true);
-                  }}
-                  className={menuItem}
-                >
-                  {t("chat.background")}
-                </button>
                 {!character.isSystem && session && (
                   <button
                     type="button"
@@ -988,10 +972,6 @@ export function ConversationScreen({
           onNew={() => void startNewChat()}
           onClose={() => setHistoryOpen(false)}
         />
-      )}
-
-      {backgroundOpen && (
-        <ChatBackgroundSheet characterId={character.id} characterName={character.name} onClose={() => setBackgroundOpen(false)} />
       )}
 
       {viewer && <ImageViewer url={viewer.url} name={viewer.name} onClose={() => setViewer(null)} />}
