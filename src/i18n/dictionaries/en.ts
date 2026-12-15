@@ -808,6 +808,7 @@ export const en = {
   "speech.err.busy": "Voice is busy. Try again soon.",
   "speech.err.failed": "Couldn't play audio.",
   "speech.err.language": "This voice may not support this language.",
+  "speech.err.noVoice": "Choose a voice in this character's profile.",
   "support.close": "Close service center",
   "support.dialog": "Synthia service center",
   "support.draftDispute": "An avatar and I have a disagreement: ",

@@ -5,7 +5,7 @@ import { traitLabel } from "../create/labels";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EditAvatarSheet } from "../components/EditAvatarSheet";
 import { EditVoiceSheet } from "../components/EditVoiceSheet";
-import { characterVoiceFor, isSpeechSupported } from "../voice/speech";
+import { effectiveVoice, isSpeechSupported } from "../voice/speech";
 import { BackIcon, ChevronRightIcon, FlagIcon, MoreIcon } from "../components/icons";
 import { canEditCharacter } from "../characters/character.service";
 import { readSaved, shortDescription, talkingPoints, toggleSaved, type TalkingPoint } from "../characters/profile.logic";
@@ -206,7 +206,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
             </span>
             <span className="min-w-0 flex-1">
               <span className="h-accent block text-[0.75rem] font-semibold uppercase tracking-wide">{t("character.voice")}</span>
-              <span className="h-text block truncate text-[1rem]">{characterVoiceFor(character.id, character.voice)?.name ?? t("common.default")}</span>
+              <span className="h-text block truncate text-[1rem]">{effectiveVoice(character)?.name ?? t("speech.err.noVoice")}</span>
             </span>
             <ChevronRightIcon className="h-sub h-5 w-5" />
           </button>

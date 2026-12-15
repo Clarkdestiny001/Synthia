@@ -850,6 +850,7 @@ export const ar: Dictionary = {
   "speech.err.busy": "الصوت مشغول. حاول بعد قليل.",
   "speech.err.failed": "تعذر تشغيل الصوت.",
   "speech.err.language": "قد لا يدعم هذا الصوت هذه اللغة.",
+  "speech.err.noVoice": "اختر صوتًا من ملف الشخصية.",
   "support.close": "إغلاق مركز الخدمة",
   "support.dialog": "مركز خدمة Synthia",
   "support.draftDispute": "لدي أنا وإحدى الصور الرمزية خلاف: ",

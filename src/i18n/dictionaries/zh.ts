@@ -810,6 +810,7 @@ export const zh: Dictionary = {
   "speech.err.busy": "语音繁忙，请稍后再试。",
   "speech.err.failed": "无法播放音频。",
   "speech.err.language": "此语音可能不支持这种语言。",
+  "speech.err.noVoice": "请在角色资料中选择一个声音。",
   "support.close": "关闭服务中心",
   "support.dialog": "Synthia 服务中心",
   "support.draftDispute": "我和一个头像有分歧:",

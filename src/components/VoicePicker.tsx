@@ -36,7 +36,7 @@ interface VoicePickerProps {
   value: CharacterVoice | null;
   onChange: (next: CharacterVoice | null) => void;
   /** The voice Default means right now (it follows the character's gender). Shown on the Default row. */
-  defaultVoice: CharacterVoice;
+  defaultVoice: CharacterVoice | null;
   /** Used in the preview sentence so the voice is heard saying the character's own name. */
   characterName?: string;
   /** Pace for the preview, from deliveryFor(), so what you hear matches how the character will sound in chat. */
@@ -106,7 +106,7 @@ export function VoicePicker({ tone, value, onChange, defaultVoice, characterName
   return (
     <div className="flex flex-col gap-2">
       <ul role="radiogroup" aria-label={t("create.voice.title")} className="flex flex-col gap-2">
-        {row("default", value === null, t("common.default"), defaultVoice.name, () => onChange(null), defaultVoice)}
+        {defaultVoice && row("default", value === null, t("common.default"), defaultVoice.name, () => onChange(null), defaultVoice)}
         {CARTESIA_VOICES.map((voice) => {
           const uri = cartesiaUri(voice.id);
           const mine: CharacterVoice = { uri, name: voice.name, lang: voice.lang };
@@ -115,7 +115,7 @@ export function VoicePicker({ tone, value, onChange, defaultVoice, characterName
       </ul>
       {problem && (
         <p role="alert" className="flex items-center gap-2 text-[0.85rem] text-coral">
-          <span>{problem === "language" ? t("speech.err.language") : problem === "limit" || problem === "credits" ? t("speech.err.busy") : t("speech.err.failed")}</span>
+          <span>{problem === "novoice" ? t("speech.err.noVoice") : problem === "language" ? t("speech.err.language") : problem === "limit" || problem === "credits" ? t("speech.err.busy") : t("speech.err.failed")}</span>
           {retry && (
             <button type="button" onClick={retry} className="font-semibold underline">
               {t("common.retry")}

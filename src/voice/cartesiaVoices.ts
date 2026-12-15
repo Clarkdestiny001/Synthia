@@ -38,9 +38,11 @@ export const CARTESIA_VOICES: CartesiaVoiceDef[] = [
  * This is worked out when needed and never saved, so changing the gender changes the default, while a voice the
  * creator picked is stored on the character and is never touched.
  */
-export function defaultVoiceFor(gender: Gender | undefined): CharacterVoice {
+export function defaultVoiceFor(gender: Gender | undefined): CharacterVoice | null {
+  // Only Female and Male have an automatic voice. Non-binary and Unspecified wait for the creator to choose.
   const feel = gender === "male" ? "masculine" : gender === "female" ? "feminine" : null;
-  const voice = CARTESIA_VOICES.find((item) => item.feel === feel) ?? CARTESIA_VOICES[0];
+  const voice = feel ? CARTESIA_VOICES.find((item) => item.feel === feel) : undefined;
+  if (!voice) return null;
   return { uri: cartesiaUri(voice.id), name: voice.name, lang: voice.lang };
 }
 

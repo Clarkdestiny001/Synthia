@@ -810,6 +810,7 @@ export const ja: Dictionary = {
   "speech.err.busy": "混み合っています。しばらくしてからお試しください。",
   "speech.err.failed": "再生できませんでした。",
   "speech.err.language": "この声はこの言語に対応していない可能性があります。",
+  "speech.err.noVoice": "キャラクターのプロフィールで声を選んでください。",
   "support.close": "サービスセンターを閉じる",
   "support.dialog": "Synthiaサービスセンター",
   "support.draftDispute": "アバターと意見が食い違っています: ",

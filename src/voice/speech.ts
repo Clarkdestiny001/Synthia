@@ -73,7 +73,7 @@ export function characterVoiceFor(characterId: string, saved: CharacterVoice | n
 }
 
 /** The voice that will actually be used: the picked one, else the default for the character's gender. */
-export function effectiveVoice(character: { id: string;voice ? : CharacterVoice | null;gender ? : Gender }): CharacterVoice {
+export function effectiveVoice(character: { id: string;voice ? : CharacterVoice | null;gender ? : Gender }): CharacterVoice | null {
   return characterVoiceFor(character.id, character.voice) ?? defaultVoiceFor(character.gender);
 }
 
@@ -228,7 +228,7 @@ export function stopSpeaking(): void {
 }
 
 /** Why speech did not play. "language" means the text is in a language Cartesia does not list for speech. */
-export type SpeechProblem = FailKind | "language";
+export type SpeechProblem = FailKind | "language" | "novoice";
 
 export interface SpeakOptions {
   /** The voice to use. Anything that is not a Cartesia voice is ignored and the default voice is used. */
@@ -242,6 +242,13 @@ export interface SpeakOptions {
  * `onProblem` runs first if it could not be played, with the reason.
  */
 export function speakText(text: string, onEnd ? : () => void, onProblem ? : (reason: SpeechProblem) => void, options: SpeakOptions = {}): void {
+  const chosen = onlyHosted(options.voice);
+  if (!chosen) {
+    stopSpeaking();
+    onProblem?.("novoice");
+    onEnd?.();
+    return;
+  }
   const lang = detectSpeechLanguage(text);
   const chunks = speechChunks(text, lang);
   if (chunks.length === 0) {
@@ -255,7 +262,7 @@ export function speakText(text: string, onEnd ? : () => void, onProblem ? : (rea
     return;
   }
   
-  const voice = onlyHosted(options.voice) ?? defaultVoiceFor("unspecified");
+  const voice = chosen;
   // Inside the tap: lets iPhones play the audio that arrives a moment later.
   primeAudio();
   generation += 1;

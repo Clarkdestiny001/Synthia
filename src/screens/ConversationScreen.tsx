@@ -249,13 +249,14 @@ export function ConversationScreen({
       (reason) => setSpeakError({ id: messageId, reason }),
       {
         // The character's own voice, or the default for its gender. Never a device voice.
-        voice: effectiveVoice(character),
+        voice: effectiveVoice(character) ?? undefined,
         delivery: deliveryFor({ traits: character.traits, temperament: character.temperament, speakingStyle: character.speakingStyle }),
       }
     );
   }
 
   function speechErrorText(reason: SpeechProblem): string {
+    if (reason === "novoice") return t("speech.err.noVoice");
     if (reason === "language") return t("speech.err.language");
     if (reason === "limit" || reason === "credits") return t("speech.err.busy");
     return t("speech.err.failed");

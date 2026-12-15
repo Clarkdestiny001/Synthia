@@ -552,7 +552,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 { label: t("create.review.traits"), index: 1, body: data.traits.length ? <span className="flex flex-wrap gap-1.5">{data.traits.map((x) => <span key={x} className="rounded-full bg-[var(--h-btn)] px-3 py-1 text-[0.85rem] font-semibold text-white">{traitLabel(x)}</span>)}</span> : dash },
                 { label: t("create.section.temperament"), index: 1, body: data.temperament.trim() || dash },
                 { label: t("create.style.label"), index: 2, body: data.speakingStyle.trim() || dash },
-                { label: t("create.voice.title"), index: 2, body: data.voice ? data.voice.name : `${t("common.default")} (${defaultVoiceFor(data.gender).name})` },
+                { label: t("create.voice.title"), index: 2, body: data.voice ? data.voice.name : defaultVoiceFor(data.gender) ? `${t("common.default")} (${defaultVoiceFor(data.gender)?.name})` : t("create.review.none") },
                 { label: t("create.story.label"), index: 3, body: data.backstory.trim() ? <span className="line-clamp-4">{data.backstory.trim()}</span> : dash },
                 { label: t("create.review.rules"), index: 4, body: data.rules.length ? <span className="flex flex-col gap-0.5">{data.rules.map((r) => <span key={r}>{ruleLabel(r)}</span>)}</span> : dash },
               ].map((row) => (

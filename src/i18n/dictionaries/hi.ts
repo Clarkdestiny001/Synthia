@@ -810,6 +810,7 @@ export const hi: Dictionary = {
   "speech.err.busy": "आवाज़ व्यस्त है। थोड़ी देर में फिर कोशिश करें।",
   "speech.err.failed": "ऑडियो नहीं चल सका।",
   "speech.err.language": "यह आवाज़ शायद इस भाषा को सपोर्ट नहीं करती।",
+  "speech.err.noVoice": "किरदार की प्रोफ़ाइल में एक आवाज़ चुनें।",
   "support.close": "सेवा केंद्र बंद करें",
   "support.dialog": "Synthia सेवा केंद्र",
   "support.draftDispute": "एक अवतार और मेरे बीच असहमति है: ",

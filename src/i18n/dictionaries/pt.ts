@@ -810,6 +810,7 @@ export const pt: Dictionary = {
   "speech.err.busy": "A voz está ocupada. Tente já já.",
   "speech.err.failed": "Não foi possível reproduzir.",
   "speech.err.language": "Esta voz pode não aceitar este idioma.",
+  "speech.err.noVoice": "Escolha uma voz no perfil do personagem.",
   "support.close": "Fechar a central de serviço",
   "support.dialog": "Central de serviço do Synthia",
   "support.draftDispute": "Um avatar e eu temos um desentendimento: ",
