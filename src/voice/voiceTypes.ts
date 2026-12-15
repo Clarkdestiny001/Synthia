@@ -1,12 +1,20 @@
 /**
- * A voice a character was given. These are real device voice details (what the browser reports), never made up
- * labels. The name and language are kept next to the id so another device can find the same voice, or say plainly
- * that it is not there. No audio is ever stored.
+ * A voice a character was given: one of Synthia's own voices, stored as a "cartesia:" address. The name and language
+ * are kept next to the id so every screen can show it. No audio is ever stored.
  */
 export interface CharacterVoice {
   uri: string;
   name: string;
   lang: string;
+}
+
+/** What the creator said the character is. Never guessed from a name, a picture or a voice. */
+export type Gender = "female" | "male" | "non_binary" | "unspecified";
+export const GENDERS: Gender[] = ["female", "male", "non_binary", "unspecified"];
+
+/** Reads a stored gender. Missing or unknown (every older character) means Unspecified. */
+export function parseGender(raw: unknown): Gender {
+  return raw === "female" || raw === "male" || raw === "non_binary" ? raw : "unspecified";
 }
 
 export const MAX_VOICE_FIELD = 200;

@@ -19,6 +19,8 @@ export interface CharacterRow {
   behavioral_rules: string[];
   /** Added by the voice migration. Missing until then, which simply means "Default". */
   voice?: unknown;
+  /** Added by the gender migration. Null or missing means Unspecified. */
+  gender?: unknown;
   created_at: string;
   updated_at: string;
 }
@@ -34,6 +36,8 @@ export interface CharacterInput {
   behavioralRules?: string[];
   /** Left out unless a voice is being set or cleared, so saving a character never depends on the voice column. */
   voice?: CharacterVoice | null;
+  /** Left out for Unspecified, so characters made without one are saved exactly as before. */
+  gender?: "female" | "male" | "non_binary" | null;
 }
 
 export type CharacterUpdateInput = Partial<CharacterInput>;
@@ -50,6 +54,7 @@ function toRow(input: CharacterUpdateInput, ownerId?: string): Record<string, un
   if (input.backstory !== undefined) row.backstory = input.backstory || null;
   if (input.behavioralRules !== undefined) row.behavioral_rules = input.behavioralRules;
   if (input.voice !== undefined) row.voice = input.voice;
+  if (input.gender !== undefined) row.gender = input.gender;
   return row;
 }
 
@@ -108,6 +113,13 @@ export const characterRepository = {
   /** Changes the voice and nothing else. Null puts the character back on Default. */
   async setVoice(id: string, voice: CharacterVoice | null): Promise<CharacterRow> {
     const { data, error } = await supabase.from(TABLE).update({ voice }).eq("id", id).select().single();
+    if (error) throw error;
+    return data as CharacterRow;
+  },
+
+  /** Changes gender and voice together and nothing else. A null voice keeps the automatic default. */
+  async setVoiceProfile(id: string, gender: "female" | "male" | "non_binary" | null, voice: CharacterVoice | null): Promise<CharacterRow> {
+    const { data, error } = await supabase.from(TABLE).update({ gender, voice }).eq("id", id).select().single();
     if (error) throw error;
     return data as CharacterRow;
   },

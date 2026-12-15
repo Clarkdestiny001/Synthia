@@ -34,7 +34,7 @@ import { sendGeneratedImage, sendImageClarification } from "../conversation/imag
 import type { Message, MessageFeedback, Session } from "../conversation/conversation.model";
 import { ProviderError, geminiProvider, isGeminiConfigured } from "../providers/geminiProvider";
 import { generateImageFile, isImageGenerationConfigured } from "../providers/imageProvider";
-import { characterVoiceFor, deliveryFor, isSpeechSupported, speakText, stopSpeaking } from "../voice/speech";
+import { deliveryFor, effectiveVoice, isSpeechSupported, speakText, stopSpeaking, type SpeechProblem } from "../voice/speech";
 import { IMAGE_CLARIFY_QUESTION, dayLabel, detectImageIntent, formatTime, isNewDay } from "../chat/chat.logic";
 import { useVisualViewport } from "../chat/useVisualViewport";
 
@@ -130,6 +130,7 @@ export function ConversationScreen({
   const [pending, setPending] = useState<PendingAttachment[]>([]);
 
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [speakError, setSpeakError] = useState<{ id: string; reason: SpeechProblem } | null>(null);
 
   // Whether the server really has an image model. Pictures are requested in plain conversation,
   // there is no button. When it is off, a request for a picture says so instead of pretending.
@@ -241,16 +242,23 @@ export function ConversationScreen({
 
   function speakMessage(messageId: string, content: string) {
     setSpeakingId(messageId);
+    setSpeakError(null);
     speakText(
       content,
       () => setSpeakingId((current) => (current === messageId ? null : current)),
-      () => setSendError(t("chat.err.speak")),
+      (reason) => setSpeakError({ id: messageId, reason }),
       {
-        // This character's own voice first, then the person's global voice, then the device's best.
-        voice: characterVoiceFor(character.id, character.voice),
+        // The character's own voice, or the default for its gender. Never a device voice.
+        voice: effectiveVoice(character),
         delivery: deliveryFor({ traits: character.traits, temperament: character.temperament, speakingStyle: character.speakingStyle }),
       }
     );
+  }
+
+  function speechErrorText(reason: SpeechProblem): string {
+    if (reason === "language") return t("speech.err.language");
+    if (reason === "limit" || reason === "credits") return t("speech.err.busy");
+    return t("speech.err.failed");
   }
 
   function toggleSpeak(message: Message) {
@@ -898,6 +906,7 @@ export function ConversationScreen({
                             characterName={character.name}
                             canSpeak={isSpeechSupported}
                             isSpeaking={speakingId === message.id}
+                            speakError={speakError?.id === message.id ? speechErrorText(speakError.reason) : null}
                             canRetry={
                               index === messages.length - 1 &&
                               !isTyping &&

@@ -1,6 +1,6 @@
 import type { CharacterInput } from "../characters/character.repository";
 import { tr } from "../i18n";
-import { parseCharacterVoice, sameVoice, type CharacterVoice } from "../voice/voiceTypes";
+import { parseCharacterVoice, parseGender, sameVoice, type CharacterVoice, type Gender } from "../voice/voiceTypes";
 
 /** Pure rules for the six-step character wizard: what each step holds, what is valid, and how it is saved. */
 
@@ -41,6 +41,8 @@ export interface WizardData {
   visibility: "private" | "public";
   /** Optional. null means Default, and it is the starting value. */
   voice: CharacterVoice | null;
+  /** Optional. "unspecified" is the starting value and is saved as no value. */
+  gender: Gender;
 }
 
 export const LIMITS = { name: 40, trait: 24, traits: 8, temperament: 80, speakingStyle: 300, backstory: 500, rule: 120, rules: 8, url: 500 };
@@ -49,7 +51,7 @@ export const STAY_RULE = "Always stay in character";
 export const KIND_RULE = "Keep it kind and respectful";
 
 export function emptyData(): WizardData {
-  return { name: "", avatarUrl: "", traits: [], temperament: "", speakingStyle: "", backstory: "", rules: [STAY_RULE, KIND_RULE], visibility: "private", voice: null };
+  return { name: "", avatarUrl: "", traits: [], temperament: "", speakingStyle: "", backstory: "", rules: [STAY_RULE, KIND_RULE], visibility: "private", voice: null, gender: "unspecified" };
 }
 
 export const TRAIT_SUGGESTIONS = ["Curious", "Warm", "Playful", "Witty", "Calm", "Bold", "Thoughtful", "Supportive", "Funny", "Friendly", "Loyal", "Mysterious"];
@@ -156,6 +158,7 @@ export function normalise(data: WizardData): WizardData {
     rules: dedupe(data.rules),
     visibility: data.visibility,
     voice: data.voice,
+    gender: data.gender,
   };
 }
 
@@ -173,6 +176,7 @@ export function toCharacterInput(raw: WizardData): CharacterInput {
     behavioralRules: data.rules,
     // Only sent when a voice was chosen, so characters made without one are saved exactly as before.
     ...(data.voice ? { voice: data.voice } : {}),
+    ...(data.gender !== "unspecified" ? { gender: data.gender } : {}),
   };
 }
 
@@ -198,6 +202,7 @@ export function parseData(raw: unknown): WizardData {
     rules: list(r.rules, LIMITS.rules, LIMITS.rule) ?? base.rules,
     visibility: r.visibility === "public" ? "public" : "private",
     voice: parseCharacterVoice(r.voice),
+    gender: parseGender(r.gender),
   };
 }
 

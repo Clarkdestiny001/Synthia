@@ -11,53 +11,15 @@ import { supabase } from "../lib/supabase";
 
 const ENDPOINT = "/api/speech";
 
-// ---- Is the server set up? -------------------------------------------------
-
-let configured: boolean | null = null;
-let loading: Promise < boolean > | null = null;
-const listeners = new Set < () => void > ();
-
-/** null until the answer arrives (one tiny request, made the first time a voice list is shown). */
-export function cartesiaConfigured(): boolean | null {
-  return configured;
-}
-
-export function loadCartesiaConfig(): Promise < boolean > {
-  if (configured !== null) return Promise.resolve(configured);
-  if (!loading) {
-    loading = fetch(ENDPOINT)
-      .then((response) => (response.ok ? (response.json() as Promise < { configured ? : unknown } > ) : { configured: false }))
-      .then((data) => data.configured === true)
-      .catch(() => false)
-      .then((value) => {
-        configured = value;
-        listeners.forEach((listener) => listener());
-        return value;
-      });
-  }
-  return loading;
-}
-
-export function onCartesiaConfig(callback: () => void): () => void {
-  listeners.add(callback);
-  return () => listeners.delete(callback);
-}
-
 // ---- Asking for audio ------------------------------------------------------
 
-type FailKind = "auth" | "credits" | "limit" | "unavailable" | "rejected" | "network";
+/** Why a request failed, so the screen can say something useful. */
+export type FailKind = "auth" | "credits" | "limit" | "unavailable" | "rejected" | "network";
 
 class SpeechError extends Error {
   constructor(public kind: FailKind) {
     super(kind);
   }
-}
-
-// After a failure that will repeat (no credits, rate limit, no key, signed out) skip the service for a short while
-// instead of asking again for every message. The device voice is used meanwhile.
-let pausedUntil = 0;
-export function cartesiaPaused(): boolean {
-  return Date.now() < pausedUntil;
 }
 
 const CACHE_LIMIT = 24;
@@ -137,7 +99,7 @@ export function primeAudio(): void {
       unlocked = false;
     });
   } catch {
-    // Not unlocked; the real play below will report the problem and the device voice takes over.
+    // Not unlocked; the real play below will report the problem.
   }
 }
 
@@ -196,10 +158,10 @@ export interface SegmentRun {
 
 /**
  * Speaks the segments in order. The next one is fetched while the current one plays, so there is no gap.
- * Returns how many were fully spoken and whether it stopped because something went wrong (the caller then
- * reads the rest with the device voice).
+ * Returns how many were fully spoken and, if it stopped because something went wrong, why. Nothing else plays
+ * in its place: the person sees the problem and can try again.
  */
-export async function playSegments(run: SegmentRun): Promise < { played: number;failed: boolean } > {
+export async function playSegments(run: SegmentRun): Promise < { played: number;failed: boolean;reason ? : FailKind } > {
   stopCartesia();
   const own = new AbortController();
   controller = own;
@@ -219,10 +181,7 @@ export async function playSegments(run: SegmentRun): Promise < { played: number;
     return { played, failed: false };
   } catch (error) {
     if ((error as { name ? : string })?.name === "AbortError" || !run.isCurrent()) return { played, failed: false };
-    const kind = error instanceof SpeechError ? error.kind : "rejected";
-    if (kind === "auth" || kind === "credits" || kind === "unavailable") pausedUntil = Date.now() + 60_000;
-    else if (kind === "limit") pausedUntil = Date.now() + 30_000;
-    return { played, failed: true };
+    return { played, failed: true, reason: error instanceof SpeechError ? error.kind : "rejected" };
   } finally {
     if (controller === own) controller = null;
   }

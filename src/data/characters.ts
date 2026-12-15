@@ -1,5 +1,5 @@
 import type { PortraitMotif } from "../components/CharacterPortrait";
-import type { CharacterVoice } from "../voice/voiceTypes";
+import type { CharacterVoice, Gender } from "../voice/voiceTypes";
 
 /**
  * The application's one character model. Used for demo/fallback data
@@ -48,6 +48,8 @@ export interface CharacterPreview {
   createdAt?: string;
   /** Matches the `voice` column: the device voice chosen for this character, or absent for Default. */
   voice?: CharacterVoice | null;
+  /** Matches the `gender` column. Absent or "unspecified" when the creator never chose one. */
+  gender?: Gender;
 }
 
 export interface ConversationPreview {

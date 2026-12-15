@@ -8,6 +8,8 @@
  * A saved voice stores "cartesia:<id>" in the existing voice field (uri), so no database change is needed.
  */
 
+import type { CharacterVoice, Gender } from "./voiceTypes";
+
 export const CARTESIA_PREFIX = "cartesia:";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,6 +32,18 @@ export const CARTESIA_VOICES: CartesiaVoiceDef[] = [
   { id: fromEnv("VITE_CARTESIA_MALE_VOICE_ID", "30894953-bcce-41fe-892c-15ce19c843ff"), name: "Parker", feel: "masculine", lang: "en-US" },
 ];
 
+/**
+ * The voice a character uses when its creator has not picked one: female gets the female voice, male the male
+ * voice. Non-binary and Unspecified have no gendered default, so they get the first voice until the creator picks.
+ * This is worked out when needed and never saved, so changing the gender changes the default, while a voice the
+ * creator picked is stored on the character and is never touched.
+ */
+export function defaultVoiceFor(gender: Gender | undefined): CharacterVoice {
+  const feel = gender === "male" ? "masculine" : gender === "female" ? "feminine" : null;
+  const voice = CARTESIA_VOICES.find((item) => item.feel === feel) ?? CARTESIA_VOICES[0];
+  return { uri: cartesiaUri(voice.id), name: voice.name, lang: voice.lang };
+}
+
 export function isCartesiaUri(uri: string | null | undefined): boolean {
   return typeof uri === "string" && uri.startsWith(CARTESIA_PREFIX);
 }
@@ -48,7 +62,7 @@ export function findCartesiaVoice(uri: string): CartesiaVoiceDef | null {
   return CARTESIA_VOICES.find((voice) => voice.id === id) ?? null;
 }
 
-/** Language codes Cartesia lists for its current models. Text in any other language goes to the device voice. */
+/** Language codes Cartesia lists for its current models. Text in any other language is reported as unsupported, never spoken in another voice. */
 export const CARTESIA_LANGUAGES: ReadonlySet<string> = new Set(
   "en fr de es pt zh ja hi it ko nl pl ru sv tr tl bg ro ar cs el fi hr ms sk da ta uk hu no vi bn th he ka id te gu kn ml mr pa or ur".split(" ")
 );

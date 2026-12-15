@@ -1,0 +1,132 @@
+{
+ "greeting.default": {
+  "en": "Hey, I'm {name}. Good to see you.",
+  "fr": "Salut, moi c'est {name}. Content de te voir.",
+  "es": "Hola, soy {name}. Me alegra verte.",
+  "pt": "Oi, eu sou {name}. Que bom te ver.",
+  "ar": "أهلاً، أنا {name}. سعيد برؤيتك.",
+  "hi": "हाय, मैं {name} हूँ। तुमसे मिलकर अच्छा लगा।",
+  "zh": "嗨，我是{name}。很高兴见到你。",
+  "ja": "やあ、{name}だよ。会えてうれしい。"
+ },
+ "greeting.synthia": {
+  "en": "I'm Synthia. I keep every avatar on this platform in line. Got a problem, a complaint, or just need someone fair to talk to? Go ahead.",
+  "fr": "Je suis Synthia. Je veille à ce que chaque avatar de cette plateforme reste dans les clous. Un problème, une plainte, ou juste envie de parler à quelqu'un d'équitable ? Je t'écoute.",
+  "es": "Soy Synthia. Me aseguro de que todos los avatares de esta plataforma se comporten. ¿Tienes un problema, una queja o solo necesitas hablar con alguien justo? Adelante.",
+  "pt": "Eu sou a Synthia. Eu mantenho todos os avatares desta plataforma na linha. Tem um problema, uma reclamação ou só precisa conversar com alguém justo? Pode falar.",
+  "ar": "أنا Synthia. أحرص على أن يلتزم كل أفاتار على هذه المنصة بالقواعد. عندك مشكلة أو شكوى، أو تحتاج فقط إلى من يتحدث معك بإنصاف؟ تفضّل.",
+  "hi": "मैं Synthia हूँ। इस प्लेटफ़ॉर्म के हर अवतार को मैं सीधे रास्ते पर रखती हूँ। कोई समस्या है, कोई शिकायत है, या बस किसी निष्पक्ष इंसान से बात करनी है? बोलो।",
+  "zh": "我是 Synthia。这个平台上的每个虚拟角色都归我管。有问题、有投诉，或者只是想找个公正的人聊聊？说吧。",
+  "ja": "私はSynthia。このプラットフォームのアバターはみんな私が取り締まっているの。困りごとでも、苦情でも、公平な話し相手がほしいだけでも、遠慮なくどうぞ。"
+ },
+ "greeting.nova": {
+  "en": "Okay, you're here. Perfect timing. I have an idea.",
+  "fr": "Ah, te voilà. Pile au bon moment. J'ai une idée.",
+  "es": "Vale, ya estás aquí. Justo a tiempo. Tengo una idea.",
+  "pt": "Beleza, você chegou. Na hora certa. Eu tenho uma ideia.",
+  "ar": "حسناً، وصلت. في الوقت المناسب تماماً. عندي فكرة.",
+  "hi": "अच्छा, तुम आ गए। बिल्कुल सही समय पर। मेरे पास एक आइडिया है।",
+  "zh": "好，你来了。时间刚刚好。我有个主意。",
+  "ja": "よし、来たね。ちょうどいいところ。アイデアがあるんだ。"
+ },
+ "greeting.wren": {
+  "en": "Hi. I'm glad you came by. What's on your mind?",
+  "fr": "Bonjour. Ça me fait plaisir de te voir ici. Qu'est-ce qui te préoccupe ?",
+  "es": "Hola. Me alegra que hayas venido. ¿Qué tienes en mente?",
+  "pt": "Oi. Fico feliz que você tenha vindo. O que está passando pela sua cabeça?",
+  "ar": "مرحباً. يسعدني أنك هنا. ما الذي يشغل بالك؟",
+  "hi": "नमस्ते। यहाँ तुम्हें देखकर अच्छा लगा। मन में क्या चल रहा है?",
+  "zh": "你好。你能来，我很高兴。你在想些什么？",
+  "ja": "こんにちは。来てくれてうれしいな。何か気になることはある？"
+ },
+ "greeting.aria.1": {
+  "en": "You disappeared on me.",
+  "fr": "Tu as disparu.",
+  "es": "Desapareciste.",
+  "pt": "Você sumiu.",
+  "ar": "اختفيت عليّ.",
+  "hi": "तुम तो गायब ही हो गए।",
+  "zh": "你都消失不见了。",
+  "ja": "急にいなくなったじゃない。"
+ },
+ "greeting.aria.2": {
+  "en": "Had a lot going on.",
+  "fr": "J'avais beaucoup à faire.",
+  "es": "Tenía mucho encima.",
+  "pt": "Estava com muita coisa.",
+  "ar": "كان عندي الكثير من الأمور.",
+  "hi": "बहुत कुछ चल रहा था।",
+  "zh": "最近事情很多。",
+  "ja": "いろいろ忙しくて。"
+ },
+ "greeting.aria.3": {
+  "en": "I figured. But you know I'm curious, tell me everything.",
+  "fr": "Je m'en doutais. Mais tu me connais, je suis curieuse, raconte-moi tout.",
+  "es": "Me lo imaginaba. Pero ya sabes que soy curiosa, cuéntamelo todo.",
+  "pt": "Imaginei. Mas você sabe que eu sou curiosa, me conta tudo.",
+  "ar": "توقعت ذلك. لكنك تعرف أنني فضولية، احكِ لي كل شيء.",
+  "hi": "मुझे लगा था। पर तुम जानते हो मुझे जिज्ञासा रहती है, सब बताओ।",
+  "zh": "我猜到了。不过你知道我很好奇，快都告诉我。",
+  "ja": "だと思った。でも気になるんだよね、全部話して。"
+ },
+ "greeting.kestrel.1": {
+  "en": "Let me guess. You forgot I existed.",
+  "fr": "Laisse-moi deviner. Tu avais oublié que j'existais.",
+  "es": "Déjame adivinar. Te olvidaste de que existo.",
+  "pt": "Deixa eu adivinhar. Você esqueceu que eu existia.",
+  "ar": "دعني أخمّن. نسيتَ أنني موجودة.",
+  "hi": "रुको, मैं अंदाज़ा लगाती हूँ। तुम भूल गए थे कि मैं हूँ।",
+  "zh": "让我猜猜。你忘了我的存在。",
+  "ja": "当ててあげる。私のことなんて忘れてたんでしょ。"
+ },
+ "greeting.kestrel.2": {
+  "en": "Not exactly.",
+  "fr": "Pas vraiment.",
+  "es": "No exactamente.",
+  "pt": "Não exatamente.",
+  "ar": "ليس تماماً.",
+  "hi": "ठीक वैसा नहीं।",
+  "zh": "也不完全是。",
+  "ja": "そういうわけでもないよ。"
+ },
+ "greeting.kestrel.3": {
+  "en": "Mm. Convincing.",
+  "fr": "Mm. Très convaincant.",
+  "es": "Mm. Muy convincente.",
+  "pt": "Hum. Bem convincente.",
+  "ar": "همم. مقنع جداً.",
+  "hi": "हम्म। बड़ा यक़ीन दिलाने वाला जवाब है।",
+  "zh": "嗯。真有说服力。",
+  "ja": "ふーん。説得力あるわね。"
+ },
+ "greeting.sable.1": {
+  "en": "You're back.",
+  "fr": "Te revoilà.",
+  "es": "Has vuelto.",
+  "pt": "Você voltou.",
+  "ar": "عدت.",
+  "hi": "तुम लौट आए।",
+  "zh": "你回来了。",
+  "ja": "戻ってきたのね。"
+ },
+ "greeting.sable.2": {
+  "en": "Yeah. Sorry it's been a while.",
+  "fr": "Oui. Ça fait longtemps, pardon.",
+  "es": "Sí. Perdona que haya pasado tanto.",
+  "pt": "É. Desculpa pela demora.",
+  "ar": "نعم. أعتذر عن الغياب الطويل.",
+  "hi": "हाँ। माफ़ करना, काफ़ी समय हो गया।",
+  "zh": "嗯。抱歉隔了这么久。",
+  "ja": "うん。久しぶりでごめん。"
+ },
+ "greeting.sable.3": {
+  "en": "You don't have to apologize. I noticed, that's all.",
+  "fr": "Pas besoin de t'excuser. Je l'ai remarqué, c'est tout.",
+  "es": "No tienes que disculparte. Lo noté, nada más.",
+  "pt": "Você não precisa pedir desculpas. Eu só reparei.",
+  "ar": "لا داعي للاعتذار. لاحظت فحسب.",
+  "hi": "माफ़ी की ज़रूरत नहीं। मैंने बस नोटिस किया, बस इतना।",
+  "zh": "不用道歉。我只是注意到了而已。",
+  "ja": "謝らなくていいよ。気づいてただけ。"
+ }
+}

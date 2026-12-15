@@ -1,691 +1,293 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useAuth } from "../auth/AuthProvider";
-import { formatRelative, useT } from "../i18n";
-import { ruleLabel, traitLabel } from "../create/labels";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useDismiss } from "../lib/useDismiss";
+import { useT } from "../i18n";
+import { traitLabel } from "../create/labels";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EditAvatarSheet } from "../components/EditAvatarSheet";
-import { CameraIcon, UserIcon } from "../components/icons";
+import { EditVoiceSheet } from "../components/EditVoiceSheet";
+import { effectiveVoice, isSpeechSupported } from "../voice/speech";
+import { BackIcon, ChevronRightIcon, FlagIcon, MoreIcon } from "../components/icons";
+import { canEditCharacter } from "../characters/character.service";
+import { readSaved, shortDescription, talkingPoints, toggleSaved, type TalkingPoint } from "../characters/profile.logic";
+import { listConversations } from "../conversation/conversation.engine";
 import type { CharacterPreview } from "../data/characters";
-import { createCharacter } from "../characters/character.service";
-import { deleteDraft, listDrafts, saveDraft, uploadNewAvatar, type Draft } from "../characters/draft.service";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  areaClass,
-  BookIcon,
-  EyeIcon,
-  Field,
-  inputClass,
-  Pill,
-  SectionCard,
-  ShieldIcon,
-  SparkleIcon,
-  Stepper,
-  TagInput,
-  Toggle,
-} from "../create/WizardParts";
-import { ChatIcon } from "../components/icons";
-import { VoicePicker } from "../components/VoicePicker";
-import { deliveryFor } from "../voice/speech";
-import {
-  draftLabel,
-  emptyData,
-  firstProblem,
-  hasPhrase,
-  KIND_RULE,
-  LIMITS,
-  PACES,
-  QUIRKS,
-  readLocal,
-  sameData,
-  STAY_RULE,
-  STEPS,
-  TONES,
-  TRAIT_SUGGESTIONS,
-  toCharacterInput,
-  togglePhrase,
-  validateStep,
-  writeLocal,
-  type StepErrors,
-  type WizardData,
-} from "../create/wizard.logic";
 import "../styles/home.css";
 
-interface CreateCharacterScreenProps {
-  onCreated: (characterId: string) => void;
-  onCancel: () => void;
+interface CharacterProfileScreenProps {
+  character: CharacterPreview;
+  /** The signed-in person, if any. Decides whether the pencil shows and whether this is Start or Continue. */
+  userId?: string;
+  onBack: () => void;
+  onStartTalking: (characterId: string) => void;
+  /** Called with the saved character after a picture or voice change, so every list shows the change. */
+  onAvatarChanged: (updated: CharacterPreview) => void;
+  onReportProblem: () => void;
 }
+
+function PencilIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" />
+      <path d="M13.5 6.5l4 4" />
+    </svg>
+  );
+}
+
+function VoiceIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9v6h3.5L12 19V5L7.5 9Z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6" />
+      <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
+    </svg>
+  );
+}
+
+function SparkIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6Z" />
+      <path d="M18 13l.9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9Z" opacity=".8" />
+    </svg>
+  );
+}
+
+function BookmarkIcon({ className = "", filled = false }: { className?: string; filled?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 4h10v16l-5-3.5L7 20Z" />
+    </svg>
+  );
+}
+
+const POINT_ICONS: Record<TalkingPoint["key"], ReactNode> = {
+  style: (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5h16v11H9l-5 4Z" />
+    </svg>
+  ),
+  vibe: <SparkIcon className="h-5 w-5" />,
+  personality: (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.4A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
+    </svg>
+  ),
+};
 
 function deviceStorage(): Storage | null {
   try {
-    return window.localStorage;
+    return typeof window !== "undefined" ? window.localStorage : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Six-step character wizard. Only the current step is shown; answers stay while moving back and forth. The
- * unsaved work is also kept on this device, so leaving the screen never loses it. "Save as draft" stores a
- * private draft in its own table (never a character), and "Create character" is the only thing that makes one.
+ * Character profile. One component for every character: the picture, name, description, tags and the
+ * "about" and "why talk to them" sections all come from that character's own record. The owner gets a small
+ * pencil on the picture to change it. Nobody else does.
  */
-export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterScreenProps) {
-  const { user } = useAuth();
+export function CharacterProfileScreen({ character, userId, onBack, onStartTalking, onAvatarChanged, onReportProblem }: CharacterProfileScreenProps) {
   const { t } = useT();
-  const userId = user?.id ?? "";
+  const [editing, setEditing] = useState(false);
+  const [editingVoice, setEditingVoice] = useState(false);
+  const [voiceTick, setVoiceTick] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // The ref holds the trigger and the menu: a tap anywhere else closes the menu, the trigger toggles it.
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuOpen, menuRef, closeMenu);
+  const [hasChat, setHasChat] = useState(false);
+  const [saved, setSaved] = useState(() => readSaved(deviceStorage()).includes(character.id));
+  const canEdit = canEditCharacter(userId, character);
+  const traits = character.traits ?? [];
+  const short = shortDescription(character);
+  const points = talkingPoints(character);
 
-  // Pick up unsaved work from this device once, when the screen opens.
-  const restored = useRef(readLocal(deviceStorage(), userId)).current;
-  const [data, setData] = useState<WizardData>(restored?.data ?? emptyData());
-  const [baseline, setBaseline] = useState<WizardData>(restored?.baseline ?? emptyData());
-  const [step, setStep] = useState(restored?.step ?? 0);
-  const [reached, setReached] = useState(restored?.reached ?? 0);
-  const [draftId, setDraftId] = useState<string | null>(restored?.draftId ?? null);
-  const [errors, setErrors] = useState<StepErrors>({});
-  const [failure, setFailure] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(restored ? t("create.notice.restored") : null);
-  const [busy, setBusy] = useState<"create" | "draft" | null>(null);
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [pickingAvatar, setPickingAvatar] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const [fromReview, setFromReview] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const lock = useRef(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const firstRender = useRef(true);
-
-  const dirty = !sameData(data, baseline);
-  const info = STEPS[step];
-
-  const done = useMemo(
-    () => STEPS.map((_, index) => index < reached && Object.keys(validateStep(index, data)).length === 0),
-    [reached, data]
-  );
-
-  // Keep the unsaved work on this device. A saved, unchanged draft needs no local copy.
   useEffect(() => {
-    if (!userId) return;
-    writeLocal(deviceStorage(), userId, dirty ? { v: 1, draftId, step, reached, data, baseline } : null);
-  }, [userId, dirty, draftId, step, reached, data, baseline]);
+    setSaved(readSaved(deviceStorage()).includes(character.id));
+  }, [character.id]);
 
-  // Saved drafts, for resuming. Loaded once.
+  // Continue or Start: has this person already said something to this character?
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || character.isSystem) {
+      setHasChat(false);
+      return;
+    }
     let cancelled = false;
-    listDrafts(userId)
-      .then((list) => !cancelled && setDrafts(list))
-      .catch(() => undefined);
+    listConversations(userId, character)
+      .then((list) => !cancelled && setHasChat(list.some((item) => item.started)))
+      .catch(() => !cancelled && setHasChat(false));
     return () => {
       cancelled = true;
     };
-  }, [userId]);
-
-  useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    window.scrollTo({ top: 0 });
-    headingRef.current?.focus({ preventScroll: true });
-  }, [step]);
-
-  function update(patch: Partial<WizardData>) {
-    setData((current) => ({ ...current, ...patch }));
-    setErrors({});
-    setFailure(null);
-    setNotice(null);
-  }
-
-  function goTo(target: number) {
-    if (target === step) return;
-    if (target > step) {
-      for (let index = step; index < target; index += 1) {
-        const problems = validateStep(index, data);
-        if (Object.keys(problems).length > 0) {
-          setStep(index);
-          setErrors(problems);
-          return;
-        }
-      }
-    }
-    setErrors({});
-    setStep(target);
-    setReached((r) => Math.max(r, target));
-  }
-
-  function next() {
-    const problems = validateStep(step, data);
-    if (Object.keys(problems).length > 0) {
-      setErrors(problems);
-      return;
-    }
-    if (fromReview && step < 5) {
-      setFromReview(false);
-      goTo(5);
-      return;
-    }
-    goTo(step + 1);
-  }
-
-  function back() {
-    if (step === 0) return requestLeave();
-    setFromReview(false);
-    goTo(step - 1);
-  }
-
-  function edit(target: number) {
-    setFromReview(true);
-    goTo(target);
-  }
-
-  function requestLeave() {
-    if (dirty) setConfirmLeave(true);
-    else onCancel();
-  }
-
-  function resume(draft: Draft) {
-    const index = Math.min(5, Math.max(0, draft.step - 1));
-    setData(draft.data);
-    setBaseline(draft.data);
-    setDraftId(draft.id);
-    setStep(index);
-    setReached(index);
-    setErrors({});
-    setNotice(t("create.notice.continuing", { name: draftLabel(draft.data) }));
-  }
-
-  async function removeDraft(id: string) {
-    if (!userId) return;
-    try {
-      await deleteDraft(userId, id);
-      setDrafts((list) => list.filter((d) => d.id !== id));
-      if (draftId === id) {
-        setDraftId(null);
-        setBaseline(emptyData());
-      }
-    } catch {
-      setFailure(t("create.err.deleteDraft"));
-    }
-    setConfirmDelete(null);
-  }
-
-  async function handleSaveDraft(): Promise<boolean> {
-    if (!userId || lock.current) return false;
-    lock.current = true;
-    setBusy("draft");
-    setFailure(null);
-    try {
-      const saved = await saveDraft(userId, { id: draftId, data, step: step + 1 });
-      setDraftId(saved.id);
-      setBaseline(data);
-      setDrafts((list) => [saved, ...list.filter((d) => d.id !== saved.id)]);
-      setNotice(t("create.notice.draftSaved"));
-      return true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : (error as { message?: string })?.message ?? "";
-      setFailure(
-        message.includes("draft_limit")
-          ? t("create.err.draftLimit")
-          : t("create.err.saveDraft")
-      );
-      return false;
-    } finally {
-      lock.current = false;
-      setBusy(null);
-    }
-  }
-
-  async function handleCreate() {
-    if (!userId || lock.current) return;
-    const problem = firstProblem(data);
-    if (problem) {
-      setStep(problem.step);
-      setErrors(problem.errors);
-      return;
-    }
-    lock.current = true;
-    setBusy("create");
-    setFailure(null);
-    try {
-      const character = await createCharacter(userId, toCharacterInput(data));
-      writeLocal(deviceStorage(), userId, null);
-      if (draftId) {
-        // The character exists now, so its draft is finished. Retry once; a leftover draft is harmless.
-        await deleteDraft(userId, draftId).catch(() => deleteDraft(userId, draftId).catch(() => undefined));
-      }
-      onCreated(character.id);
-    } catch {
-      setFailure(t("create.err.create"));
-      lock.current = false;
-      setBusy(null);
-    }
-  }
-
-  // The picture sheet works on a stand-in character, because the real one does not exist yet.
-  const stand: CharacterPreview = {
-    id: "new",
-    name: data.name.trim() || t("create.stand.name"),
-    tagline: "",
-    tag: "",
-    hue: 250,
-    motif: "spark",
-    avatarUrl: data.avatarUrl.trim() || undefined,
-  };
-
-  const traitPills = [...TRAIT_SUGGESTIONS, ...data.traits.filter((x) => !TRAIT_SUGGESTIONS.some((s) => s.toLowerCase() === x.toLowerCase()))];
-  const customRules = data.rules.filter((r) => r !== STAY_RULE && r !== KIND_RULE);
-  const lastStep = step === STEPS.length - 1;
-
-  function toggleTrait(trait: string) {
-    const has = data.traits.some((x) => x.toLowerCase() === trait.toLowerCase());
-    if (has) update({ traits: data.traits.filter((x) => x.toLowerCase() !== trait.toLowerCase()) });
-    else if (data.traits.length < LIMITS.traits) update({ traits: [...data.traits, trait] });
-  }
-
-  const [traitDraft, setTraitDraft] = useState("");
-  function addCustomTrait() {
-    const text = traitDraft.trim().slice(0, LIMITS.trait);
-    if (text && !data.traits.some((x) => x.toLowerCase() === text.toLowerCase()) && data.traits.length < LIMITS.traits) update({ traits: [...data.traits, text] });
-    setTraitDraft("");
-  }
-
-  function setRule(rule: string, on: boolean) {
-    update({ rules: on ? (data.rules.includes(rule) ? data.rules : [rule, ...data.rules]) : data.rules.filter((r) => r !== rule) });
-  }
-
-  const dash = <span className="h-sub">{t("create.review.none")}</span>;
+  }, [userId, character.id, character.isSystem]);
 
   return (
-    <div className="home-root">
+    <div className="home-root min-h-screen">
       <div className="home-scene" aria-hidden="true" />
-      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-5 px-4 pb-44 pt-4 sm:px-8">
-        <div className="flex items-center justify-between">
-          <button type="button" onClick={requestLeave} className="h-sub rounded-full px-1 py-1 text-[0.95rem] font-semibold active:opacity-70">
-            {t("common.cancel")}
+
+      <header className="home-header sticky top-0 z-10 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-8">
+        <div className="mx-auto flex max-w-xl items-center">
+          <button type="button" onClick={onBack} aria-label={t("character.back")} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
+            <BackIcon className="h-text h-5 w-5" />
           </button>
-          {dirty && <span className="h-sub text-[0.8rem]">{t("create.unsaved")}</span>}
-        </div>
-
-        <Stepper step={step} reached={reached} done={done} onGo={goTo} />
-
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <h1 ref={headingRef} tabIndex={-1} className="h-text text-[2rem] font-bold leading-tight focus:outline-none">
-            {info.title}
-          </h1>
-          <p className="h-accent text-[0.8rem] font-semibold uppercase tracking-wider">
-            {t("create.stepOf", { step: step + 1, total: STEPS.length, label: info.label })}
-          </p>
-          <p className="h-sub text-[1rem]">{info.subtitle}</p>
-        </div>
-
-        {notice && (
-          <p role="status" className="h-card rounded-2xl px-4 py-2.5 text-center text-[0.9rem] font-medium text-[color:var(--h-text)]">
-            {notice}
-          </p>
-        )}
-
-        {step === 0 && !draftId && drafts.length > 0 && !dirty && (
-          <div className="flex flex-col gap-2" aria-label={t("create.drafts.aria")}>
-            <p className="h-accent text-[0.95rem] font-semibold">{t("create.drafts.continue")}</p>
-            {drafts.slice(0, 5).map((draft) => (
-              <div key={draft.id} className="h-card flex items-center gap-3 rounded-[1.25rem] p-2.5 pe-3">
-                <button type="button" onClick={() => resume(draft)} className="flex min-w-0 flex-1 items-center gap-3 text-start active:opacity-80">
-                  <span className="h-12 w-12 shrink-0 overflow-hidden rounded-xl">
-                    <CharacterPortrait id={draft.id} name={draftLabel(draft.data)} hue={250} motif="spark" imageUrl={draft.data.avatarUrl || undefined} size="fill" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="h-text block truncate text-[1rem] font-semibold">{draftLabel(draft.data)}</span>
-                    <span className="h-sub block text-[0.8rem]">
-                      {t("create.drafts.stepOf", { step: draft.step, ago: formatRelative(draft.updatedAt) })}
-                    </span>
-                  </span>
-                </button>
-                {confirmDelete === draft.id ? (
-                  <button type="button" onClick={() => void removeDraft(draft.id)} className="shrink-0 rounded-full px-3 py-1.5 text-[0.85rem] font-semibold text-[#c2412d] dark:text-[#ff8a75]">
-                    {t("create.drafts.deleteIt")}
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => setConfirmDelete(draft.id)} aria-label={t("create.drafts.deleteAria", { name: draftLabel(draft.data) })} className="h-sub shrink-0 rounded-full px-3 py-1.5 text-[0.85rem] font-semibold active:opacity-70">
-                    {t("common.delete")}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* STEP 1: IDENTITY */}
-        {step === 0 && (
-          <SectionCard icon={<UserIcon className="h-5 w-5" />} title={t("create.section.identity")}>
-            <div className="flex justify-center">
-              <button type="button" onClick={() => setPickingAvatar(true)} aria-label={t("create.avatar.choose")} className="relative h-40 w-40 active:scale-[0.98]">
-                <span className="block h-full w-full overflow-hidden rounded-full border-2 border-[var(--h-line)] shadow-[0_0_40px_rgba(139,108,255,0.35)]">
-                  <CharacterPortrait id="new" name={stand.name} hue={250} motif="spark" imageUrl={stand.avatarUrl} size="fill" />
-                </span>
-                <span className="absolute bottom-1 end-1 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--h-btn)] text-white shadow-lg">
-                  <CameraIcon className="h-5 w-5" />
-                </span>
-              </button>
-            </div>
-            <Field id="wiz-name" label={t("create.name.label")} error={errors.name}>
-              <input
-                id="wiz-name"
-                value={data.name}
-                maxLength={LIMITS.name + 20}
-                onChange={(event) => update({ name: event.target.value })}
-                placeholder={t("create.name.placeholder")}
-                autoComplete="off"
-                aria-invalid={!!errors.name}
-                aria-describedby={errors.name ? "wiz-name-error" : undefined}
-                className={inputClass}
-              />
-            </Field>
-            <Field id="wiz-url" label={t("create.url.label")} error={errors.avatarUrl}>
-              <input
-                id="wiz-url"
-                value={data.avatarUrl}
-                onChange={(event) => update({ avatarUrl: event.target.value })}
-                placeholder="https://..."
-                inputMode="url"
-                autoCapitalize="none"
-                autoCorrect="off"
-                aria-invalid={!!errors.avatarUrl}
-                aria-describedby={errors.avatarUrl ? "wiz-url-error" : undefined}
-                className={inputClass}
-              />
-            </Field>
-          </SectionCard>
-        )}
-
-        {/* STEP 2: PERSONALITY */}
-        {step === 1 && (
-          <>
-            <SectionCard icon={<SparkleIcon className="h-5 w-5" />} title={t("create.section.personality")}>
-              <Field id="wiz-trait" label={t("create.traits.label")} error={errors.traits} hint={t("create.traits.count", { count: data.traits.length, max: LIMITS.traits })}>
-                <div className="flex gap-2">
-                  <input
-                    id="wiz-trait"
-                    value={traitDraft}
-                    maxLength={LIMITS.trait}
-                    onChange={(event) => setTraitDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === ",") {
-                        event.preventDefault();
-                        addCustomTrait();
-                      }
-                    }}
-                    onBlur={addCustomTrait}
-                    enterKeyHint="done"
-                    placeholder={t("create.traits.placeholder")}
-                    className={inputClass}
-                  />
-                  <button type="button" onClick={addCustomTrait} disabled={!traitDraft.trim()} className="h-btn shrink-0 rounded-full px-5 text-[0.95rem] font-semibold active:scale-95 disabled:opacity-40">
-                    {t("create.tag.add")}
-                  </button>
-                </div>
-              </Field>
-              <div className="flex flex-wrap gap-2.5" role="group" aria-label={t("create.traits.suggested")}>
-                {traitPills.map((trait) => (
-                  <Pill key={trait} label={traitLabel(trait)} on={data.traits.some((t) => t.toLowerCase() === trait.toLowerCase())} onClick={() => toggleTrait(trait)} />
-                ))}
-              </div>
-            </SectionCard>
-            <SectionCard icon={<SparkleIcon className="h-5 w-5" />} title={t("create.section.temperament")}>
-              <Field id="wiz-temper" label={t("create.temper.label")} error={errors.temperament}>
-                <input id="wiz-temper" value={data.temperament} onChange={(event) => update({ temperament: event.target.value })} placeholder={t("create.temper.placeholder")} className={inputClass} />
-              </Field>
-            </SectionCard>
-          </>
-        )}
-
-        {/* STEP 3: COMMUNICATION */}
-        {step === 2 && (
-          <SectionCard icon={<ChatIcon className="h-5 w-5" />} title={t("create.section.communication")}>
-            <Field id="wiz-style" label={t("create.style.label")} error={errors.speakingStyle} hint={`${data.speakingStyle.length} / ${LIMITS.speakingStyle}`}>
-              <textarea
-                id="wiz-style"
-                rows={5}
-                value={data.speakingStyle}
-                maxLength={LIMITS.speakingStyle}
-                onChange={(event) => update({ speakingStyle: event.target.value })}
-                placeholder={t("create.style.placeholder")}
-                className={areaClass}
-              />
-            </Field>
-            {[
-              { id: "tone", title: t("create.group.tone"), items: TONES },
-              { id: "pace", title: t("create.group.pace"), items: PACES },
-              { id: "quirks", title: t("create.group.quirks"), items: QUIRKS },
-            ].map((group) => (
-              <div key={group.id} className="flex flex-col gap-2">
-                <p className="h-sub text-[0.9rem] font-semibold">{group.title}</p>
-                <div className="flex flex-wrap gap-2.5" role="group" aria-label={group.title}>
-                  {group.items.map((item) => (
-                    <Pill
-                      key={item.phrase}
-                      label={group.id === "quirks" ? traitLabel(item.label) : t("create.chip.groupLabel", { group: group.title, label: traitLabel(item.label) })}
-                      on={hasPhrase(data.speakingStyle, item.phrase)}
-                      onClick={() =>
-                        update({ speakingStyle: togglePhrase(data.speakingStyle, item.phrase, group.id === "quirks" ? [] : group.items.map((i) => i.phrase)) })
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-
-            <div className="flex flex-col gap-2 border-t border-[var(--h-line)] pt-4">
-              <p className="h-text text-[1rem] font-semibold">{t("create.voice.title")}</p>
-              <VoicePicker
-                tone="wizard"
-                value={data.voice}
-                onChange={(voice) => update({ voice })}
-                characterName={data.name}
-                delivery={deliveryFor({ traits: data.traits, temperament: data.temperament, speakingStyle: data.speakingStyle })}
-              />
-            </div>
-          </SectionCard>
-        )}
-
-        {/* STEP 4: BACKGROUND */}
-        {step === 3 && (
-          <SectionCard icon={<BookIcon className="h-5 w-5" />} title={t("create.section.background")}>
-            <Field id="wiz-story" label={t("create.story.label")} error={errors.backstory}>
-              <textarea
-                id="wiz-story"
-                rows={11}
-                value={data.backstory}
-                maxLength={LIMITS.backstory}
-                onChange={(event) => update({ backstory: event.target.value })}
-                placeholder={t("create.story.placeholder")}
-                className={`${areaClass} min-h-[16rem]`}
-              />
-            </Field>
-            <p className="h-sub -mt-2 text-end text-[0.85rem]" aria-live="polite">
-              {data.backstory.length} / {LIMITS.backstory}
-            </p>
-          </SectionCard>
-        )}
-
-        {/* STEP 5: BEHAVIOUR */}
-        {step === 4 && (
-          <SectionCard icon={<ShieldIcon className="h-5 w-5" />} title={t("create.section.behaviour")}>
-            <Field id="wiz-rule" label={t("create.rules.label")} error={errors.rules}>
-              <TagInput id="wiz-rule" values={customRules} onChange={(next) => update({ rules: [...data.rules.filter((r) => r === STAY_RULE || r === KIND_RULE), ...next] })} placeholder={t("create.rules.placeholder")} max={LIMITS.rules - 2} maxEach={LIMITS.rule} />
-            </Field>
-            <div className="flex flex-col gap-3">
-              <Toggle label={t("create.rules.stayTitle")} on={data.rules.includes(STAY_RULE)} onChange={(on) => setRule(STAY_RULE, on)} />
-              <Toggle label={t("create.rules.kindTitle")} on={data.rules.includes(KIND_RULE)} onChange={(on) => setRule(KIND_RULE, on)} />
-            </div>
-          </SectionCard>
-        )}
-
-        {/* STEP 6: REVIEW AND VISIBILITY */}
-        {lastStep && (
-          <>
-            <SectionCard icon={<EyeIcon className="h-5 w-5" />} title={t("create.section.review")}>
-              <div className="flex items-center gap-4">
-                <span className="h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-[var(--h-line)]">
-                  <CharacterPortrait id="new" name={stand.name} hue={250} motif="spark" imageUrl={stand.avatarUrl} size="fill" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="h-sub text-[0.85rem]">{t("create.review.name")}</p>
-                  <p className="h-text break-words text-[1.5rem] font-bold leading-tight">{data.name.trim() || dash}</p>
-                </div>
-                <button type="button" onClick={() => edit(0)} aria-label={t("create.review.editNamePicture")} className="h-accent shrink-0 text-[0.95rem] font-semibold underline underline-offset-4">
-                  {t("common.edit")}
-                </button>
-              </div>
-              {[
-                { label: t("create.review.traits"), index: 1, body: data.traits.length ? <span className="flex flex-wrap gap-1.5">{data.traits.map((x) => <span key={x} className="rounded-full bg-[var(--h-btn)] px-3 py-1 text-[0.85rem] font-semibold text-white">{traitLabel(x)}</span>)}</span> : dash },
-                { label: t("create.section.temperament"), index: 1, body: data.temperament.trim() || dash },
-                { label: t("create.style.label"), index: 2, body: data.speakingStyle.trim() || dash },
-                { label: t("create.voice.title"), index: 2, body: data.voice ? data.voice.name : t("common.default") },
-                { label: t("create.story.label"), index: 3, body: data.backstory.trim() ? <span className="line-clamp-4">{data.backstory.trim()}</span> : dash },
-                { label: t("create.review.rules"), index: 4, body: data.rules.length ? <span className="flex flex-col gap-0.5">{data.rules.map((r) => <span key={r}>{ruleLabel(r)}</span>)}</span> : dash },
-              ].map((row) => (
-                <div key={row.index + row.label} className="flex items-start gap-3 border-t border-[var(--h-line)] pt-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="h-accent text-[0.9rem] font-semibold">{row.label}</p>
-                    <div className="h-text mt-1 break-words text-[0.95rem]">{row.body}</div>
-                  </div>
-                  <button type="button" onClick={() => edit(row.index)} aria-label={t("create.review.editRow", { label: row.label.toLowerCase() })} className="h-accent flex shrink-0 items-center gap-1 text-[0.95rem] font-semibold underline underline-offset-4">
-                    {t("common.edit")}
-                    <ArrowRightIcon className="h-4 w-4 rtl:-scale-x-100" />
-                  </button>
-                </div>
-              ))}
-            </SectionCard>
-
-            <section aria-label={t("create.vis.title")} className="flex flex-col gap-3">
-              <h2 className="h-text flex items-center justify-center gap-2 text-[1.25rem] font-bold">
-                <ShieldIcon className="h-5 w-5" />
-                {t("create.vis.title")}
-              </h2>
-              <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label={t("create.vis.aria")}>
-                {(
-                  [
-                    { value: "private", title: t("create.vis.private") },
-                    { value: "public", title: t("create.vis.public") },
-                  ] as const
-                ).map((option) => {
-                  const on = data.visibility === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => update({ visibility: option.value })}
-                      className={`flex min-h-[8.5rem] flex-col items-center justify-center gap-1.5 rounded-[1.5rem] border px-3 py-4 text-center transition duration-fast ease-out active:scale-[0.98] ${
-                        on ? "border-transparent bg-[var(--h-btn)] text-white" : "h-card text-[color:var(--h-text)]"
-                      }`}
-                    >
-                      <span className="text-[1.25rem] font-bold">{option.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {data.visibility === "public" && (
-                <p className="h-sub text-center text-[0.85rem]">
-                  {t("create.vis.publicNote")}
-                  {data.traits.length === 0 && !data.backstory.trim() ? ` ${t("create.vis.publicTip")}` : ""}
-                </p>
-              )}
-            </section>
-          </>
-        )}
-
-        {failure && (
-          <p role="alert" className="rounded-2xl bg-[#fdecea] px-4 py-3 text-[0.9rem] text-[#7a271a] dark:bg-[#3a1d19] dark:text-[#ffb4a8]">
-            {failure}
-          </p>
-        )}
-
-        <div className="flex gap-3">
-          <button type="button" onClick={back} disabled={busy !== null} className="h-card flex shrink-0 items-center justify-center gap-2 rounded-full px-6 py-4 text-[1.05rem] font-semibold text-[color:var(--h-text)] active:scale-95 disabled:opacity-50">
-            <ArrowLeftIcon className="h-5 w-5 rtl:-scale-x-100" />
-            {t("common.back")}
-          </button>
-          {lastStep ? (
-            <button type="button" onClick={() => void handleCreate()} disabled={busy !== null} className="h-btn flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-6 py-4 text-[1.05rem] font-bold active:scale-[0.98] disabled:opacity-60">
-              {busy === "create" ? t("create.btn.creating") : t("create.btn.create")}
-              {busy !== "create" && <ArrowRightIcon className="h-5 w-5 rtl:-scale-x-100" />}
+          <p className="h-accent flex-1 text-center text-[1.15rem] font-medium">Synthia</p>
+          <div ref={menuRef} className="relative">
+            <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-label={t("character.moreOptions")} aria-expanded={menuOpen} className="h-card flex h-11 w-11 items-center justify-center rounded-2xl active:scale-95">
+              <MoreIcon className="h-text h-5 w-5" />
             </button>
-          ) : (
-            <button type="button" onClick={next} className="h-btn flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-6 py-4 text-[1.05rem] font-bold active:scale-[0.98]">
-              {fromReview ? t("create.btn.backToReview") : step === 4 ? t("create.btn.review") : t("common.next")}
-              <ArrowRightIcon className="h-5 w-5 rtl:-scale-x-100" />
+            {menuOpen && (
+              <>
+                <div role="menu" className="h-card-strong absolute end-0 top-12 z-30 flex w-52 flex-col overflow-hidden rounded-2xl bg-[var(--bg-elevated)] py-1 shadow-xl">
+                  {canEdit && (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditing(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
+                      <PencilIcon className="h-4 w-4" />
+                      {t("character.changePicture")}
+                    </button>
+                  )}
+                  {isSpeechSupported && (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setEditingVoice(true); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
+                      <VoiceIcon className="h-4 w-4" />
+                      {t("character.changeVoice")}
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onReportProblem(); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
+                    <FlagIcon className="h-4 w-4" />
+                    {t("character.reportProblem")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="enter-rise mx-auto flex max-w-xl flex-col items-center gap-5 px-4 pb-40 pt-3 sm:px-8">
+        <div className="relative">
+          <div className="h-48 w-40 overflow-hidden rounded-[1.75rem] border border-[var(--h-line)] shadow-[0_0_40px_rgba(139,108,255,0.35)] sm:h-60 sm:w-48">
+            <CharacterPortrait id={character.id} name={character.name} hue={character.hue} motif={character.motif} imageUrl={character.avatarUrl} size="fill" />
+          </div>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              aria-label={t("character.changePicture")}
+              className="absolute -bottom-2 -end-2 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--h-line)] bg-[#14163f] text-white shadow-lg active:scale-95"
+            >
+              <PencilIcon className="h-5 w-5" />
             </button>
           )}
         </div>
 
-        {step === 0 && !data.avatarUrl.trim() && (
-          <button type="button" onClick={next} className="h-accent -mt-2 self-center rounded-full px-4 py-1 text-[0.95rem] font-semibold underline underline-offset-4 active:opacity-70">
-            {t("create.btn.skip")}
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <h1 className="h-text text-[2rem] font-bold leading-tight">{character.name}</h1>
+          <p className="flex items-center gap-1.5 text-[0.95rem] font-medium text-[#2ee59d]">
+            <span className="h-2 w-2 rounded-full bg-[#2ee59d] shadow-[0_0_8px_#2ee59d]" aria-hidden="true" />
+            {t("character.ready")}
+          </p>
+          {short && <p className="h-sub max-w-sm text-[1rem] leading-snug">{short}</p>}
+        </div>
+
+        {traits.length > 0 && (
+          <div className="flex flex-wrap justify-center gap-2">
+            {traits.slice(0, 8).map((trait) => (
+              <span key={trait} className="h-pill h-text rounded-full px-3.5 py-1.5 text-[0.9rem] font-semibold">
+                {traitLabel(trait)}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {isSpeechSupported && userId && (
+          <button type="button" onClick={() => setEditingVoice(true)} className="h-card flex w-full items-center gap-3 rounded-[1.5rem] p-4 text-start active:scale-[0.99]" data-voice-tick={voiceTick}>
+            <span className="h-pill h-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
+              <VoiceIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="h-accent block text-[0.75rem] font-semibold uppercase tracking-wide">{t("character.voice")}</span>
+              <span className="h-text block truncate text-[1rem]">{effectiveVoice(character).name}</span>
+            </span>
+            <ChevronRightIcon className="h-sub h-5 w-5" />
           </button>
         )}
 
-        {lastStep && (
-          <button type="button" onClick={() => void handleSaveDraft()} disabled={busy !== null} className="h-card -mt-1 flex items-center justify-center rounded-full px-6 py-3.5 text-[1rem] font-semibold text-[color:var(--h-text)] active:scale-[0.98] disabled:opacity-60">
-            {busy === "draft" ? t("create.btn.savingDraft") : draftId && !dirty ? t("create.btn.draftSaved") : t("create.btn.saveDraft")}
-          </button>
+        {character.backstory && (
+          <section className="h-card flex w-full flex-col gap-2 rounded-[1.5rem] p-4">
+            <h2 className="h-text flex items-center gap-2 text-[1.15rem] font-semibold">
+              <SparkIcon className="h-accent h-5 w-5" />
+              {t("character.about", { name: character.name })}
+            </h2>
+            <p className="h-sub text-[1rem] leading-relaxed">{character.backstory}</p>
+          </section>
         )}
+
+        {points.length > 0 && (
+          <section className="h-card flex w-full flex-col gap-3 rounded-[1.5rem] p-4">
+            <h2 className="h-text flex items-center gap-2 text-[1.15rem] font-semibold">
+              <SparkIcon className="h-accent h-5 w-5" />
+              {t("character.whyLove", { name: character.name })}
+            </h2>
+            {points.map((point) => (
+              <div key={point.key} className="flex items-start gap-3">
+                <span className="h-pill h-accent flex h-10 w-10 shrink-0 items-center justify-center rounded-full">{POINT_ICONS[point.key]}</span>
+                <div className="min-w-0 pt-0.5">
+                  <p className="h-accent text-[0.75rem] font-semibold uppercase tracking-wide">{point.label}</p>
+                  <p className="h-text text-[1rem] leading-snug">{point.text}</p>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+      </main>
+
+      <div className="home-header fixed inset-x-0 bottom-0 z-10 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-8">
+        <div className="mx-auto flex max-w-xl items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onStartTalking(character.id)}
+            className="h-btn flex flex-1 items-center justify-center gap-2 rounded-full py-4 text-[1.1rem] font-semibold active:scale-[0.98]"
+          >
+            {hasChat ? t("character.continueChat") : t("character.startChat")}
+            <ChevronRightIcon className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-pressed={saved}
+            onClick={() => setSaved(toggleSaved(deviceStorage(), character.id))}
+            className="h-card flex shrink-0 items-center gap-2 rounded-full px-5 py-4 text-[1.05rem] font-semibold active:scale-[0.98]"
+          >
+            <BookmarkIcon className="h-text h-5 w-5" filled={saved} />
+            <span className="h-text">{saved ? t("character.saved") : t("character.save")}</span>
+          </button>
+        </div>
       </div>
 
-      {pickingAvatar && (
-        <EditAvatarSheet
-          userId={userId}
-          character={stand}
-          title={t("create.avatar.choose")}
-          confirmLabel={t("create.avatar.use")}
-          choose={async (choice) => {
-            const url = choice.kind === "url" ? choice.url : await uploadNewAvatar(userId, choice.blob);
-            return { ...stand, avatarUrl: url };
+      {editingVoice && userId && (
+        <EditVoiceSheet
+          ownerId={canEdit ? userId : undefined}
+          character={character}
+          onClose={() => {
+            setEditingVoice(false);
+            setVoiceTick((n) => n + 1);
           }}
-          onSaved={(picked) => {
-            update({ avatarUrl: picked.avatarUrl ?? "" });
-            setPickingAvatar(false);
+          onSaved={(updated) => {
+            setEditingVoice(false);
+            onAvatarChanged(updated);
           }}
-          onClose={() => setPickingAvatar(false)}
         />
       )}
 
-      {confirmLeave && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center">
-          <button type="button" aria-label={t("create.leave.keep")} onClick={() => setConfirmLeave(false)} className="absolute inset-0 cursor-default bg-black/50" />
-          <div role="dialog" aria-label={t("create.leave.title")} className="enter-rise relative flex w-full max-w-xl flex-col gap-3 rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 shadow-[0_-12px_40px_var(--shadow-color)]">
-            <p className="text-body font-semibold text-text-primary">{t("create.leave.title")}</p>
-            <p className="text-caption text-text-secondary">{t("create.leave.body")}</p>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={async () => {
-                if (await handleSaveDraft()) {
-                  writeLocal(deviceStorage(), userId, null);
-                  setConfirmLeave(false);
-                  onCancel();
-                } else setConfirmLeave(false);
-              }}
-              className="rounded-full bg-accent-strong px-4 py-3 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-60"
-            >
-              {busy === "draft" ? t("common.saving") : t("create.leave.save")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                writeLocal(deviceStorage(), userId, null);
-                onCancel();
-              }}
-              className="rounded-full border border-[var(--glass-1-border)] px-4 py-3 text-caption font-semibold text-text-primary active:scale-[0.98]"
-            >
-              {t("create.leave.discard")}
-            </button>
-            <button type="button" onClick={() => setConfirmLeave(false)} className="rounded-full px-4 py-2.5 text-caption font-semibold text-text-secondary active:scale-[0.98]">
-              {t("create.leave.keep")}
-            </button>
-          </div>
-        </div>
+      {editing && userId && (
+        <EditAvatarSheet
+          userId={userId}
+          character={character}
+          onClose={() => setEditing(false)}
+          onSaved={(updated) => {
+            setEditing(false);
+            onAvatarChanged(updated);
+          }}
+        />
       )}
     </div>
   );

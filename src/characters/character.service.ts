@@ -8,7 +8,7 @@ import { tr } from "../i18n";
 import { isSupabaseConfigured } from "../lib/supabase";
 import type { CharacterPreview } from "../data/characters";
 import { traitLabel } from "../create/labels";
-import { parseCharacterVoice, type CharacterVoice } from "../voice/voiceTypes";
+import { parseCharacterVoice, parseGender, type CharacterVoice, type Gender } from "../voice/voiceTypes";
 
 // Character Service → Character Repository → Supabase. This file never
 // imports the Supabase client directly, and never imports an LLM SDK.
@@ -52,6 +52,7 @@ function toPreview(row: CharacterRow): CharacterPreview {
     visibility: row.visibility,
     createdAt: row.created_at,
     voice: parseCharacterVoice(row.voice),
+    gender: parseGender(row.gender),
   };
 }
 
@@ -128,6 +129,17 @@ export async function changeCharacterAvatar(userId: string, character: Character
 export async function changeCharacterVoice(userId: string, character: CharacterPreview, voice: CharacterVoice | null): Promise<CharacterPreview> {
   if (character.isSystem || !character.ownerId || character.ownerId !== userId) throw new Error("not_owner");
   const row = await characterRepository.setVoice(character.id, voice);
+  return toPreview(row);
+}
+
+/**
+ * Saves a character's gender and its explicit voice choice in one update. Owner only (the database enforces it too).
+ * A null voice means "automatic": the voice then follows gender at playback and is never written, so changing gender
+ * can never overwrite a voice the owner picked by hand.
+ */
+export async function changeCharacterVoiceProfile(userId: string, character: CharacterPreview, gender: Gender, voice: CharacterVoice | null): Promise<CharacterPreview> {
+  if (character.isSystem || !character.ownerId || character.ownerId !== userId) throw new Error("not_owner");
+  const row = await characterRepository.setVoiceProfile(character.id, gender === "unspecified" ? null : gender, voice);
   return toPreview(row);
 }
 

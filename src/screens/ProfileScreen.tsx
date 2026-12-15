@@ -9,7 +9,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { readUserProfile } from "../lib/userProfile";
 import { goBack, parseProfileView, pushScreen } from "../navigation/appHistory";
 import { BackIcon, BellIcon, CameraIcon, ChatIcon, FileIcon, FlagIcon, LogOutIcon, RetryIcon, SendIcon, UserIcon } from "../components/icons";
-import { DatabaseIcon, DownloadIcon, GlobeIcon, InfoIcon, LockIcon, PaletteIcon, ShieldIcon, VolumeIcon } from "../components/settingsIcons";
+import { DatabaseIcon, DownloadIcon, GlobeIcon, InfoIcon, LockIcon, PaletteIcon, ShieldIcon } from "../components/settingsIcons";
 import { AccountDetailsPage, SecurityPage } from "./profile/AccountPages";
 import { AboutPage, LegalPage, UpdatesPage } from "./profile/AboutPages";
 import { AppearancePage } from "./profile/AppearancePage";
@@ -17,7 +17,6 @@ import { LanguagePage } from "./profile/LanguagePage";
 import { FeedbackPage } from "./profile/FeedbackPage";
 import { DataPrivacyPage, ImportMemoryPage, MemoryPage } from "./profile/MemoryPages";
 import { Row, Section } from "./profile/ui";
-import { VoicePage } from "./profile/VoicePage";
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -34,7 +33,6 @@ const PAGE_TITLES = {
   notifications: "profile.page.notifications",
   appearance: "profile.page.appearance",
   language: "language.title",
-  voice: "profile.page.voice",
   memory: "profile.page.memory",
   "import-memory": "profile.page.importMemory",
   privacy: "profile.page.privacy",
@@ -112,7 +110,6 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
               <Row icon={BellIcon} label={t("profile.page.notifications")} onClick={() => open("notifications")} />
               <Row icon={PaletteIcon} label={t("profile.page.appearance")} onClick={() => open("appearance")} />
               <Row icon={GlobeIcon} label={t("profile.language")} value={languageInfo(language).name} onClick={() => open("language")} />
-              <Row icon={VolumeIcon} label={t("profile.page.voice")} onClick={() => open("voice")} />
             </Section>
 
             <Section title={t("profile.section.memoryPrivacy")}>
@@ -151,7 +148,6 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
         {view === "notifications" && <ProactiveSettingsPage />}
         {view === "appearance" && <AppearancePage />}
         {view === "language" && <LanguagePage />}
-        {view === "voice" && <VoicePage />}
         {view === "memory" && <MemoryPage />}
         {view === "import-memory" && <ImportMemoryPage />}
         {view === "privacy" && <DataPrivacyPage />}

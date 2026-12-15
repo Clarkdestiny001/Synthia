@@ -49,6 +49,8 @@ interface MessageActionsProps {
   /** False when the device has no speech support. */
   canSpeak: boolean;
   isSpeaking: boolean;
+  /** A short message when reading this reply aloud failed. Shown quietly beside the buttons with a retry. */
+  speakError?: string | null;
   /** True only for the latest reply, and only when there is a message to answer again. */
   canRetry: boolean;
   onSpeak: () => void;
@@ -63,6 +65,7 @@ export function MessageActions({
   characterName,
   canSpeak,
   isSpeaking,
+  speakError,
   canRetry,
   onSpeak,
   onFeedback,
@@ -131,6 +134,15 @@ export function MessageActions({
         <ActionButton label={t("common.retry")} onClick={onRetry}>
           <RetryIcon className={ICON} />
         </ActionButton>
+      )}
+
+      {speakError && (
+        <span role="alert" className="ms-1.5 flex items-center gap-1.5 text-[0.72rem] text-coral">
+          {speakError}
+          <button type="button" onClick={onSpeak} className="font-semibold underline">
+            {t("common.retry")}
+          </button>
+        </span>
       )}
     </div>
   );

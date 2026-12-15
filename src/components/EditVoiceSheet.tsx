@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useT } from "../i18n";
-import { changeCharacterVoice } from "../characters/character.service";
+import { changeCharacterVoiceProfile } from "../characters/character.service";
 import type { CharacterPreview } from "../data/characters";
+import { defaultVoiceFor, findCartesiaVoice } from "../voice/cartesiaVoices";
+import { GENDERS, type Gender } from "../voice/voiceTypes";
 import { deliveryFor, getDeviceCharacterVoice, sameVoice, setDeviceCharacterVoice, stopSpeaking, type CharacterVoice } from "../voice/speech";
 import { VoicePicker } from "./VoicePicker";
 
@@ -22,11 +24,16 @@ interface EditVoiceSheetProps {
 export function EditVoiceSheet({ ownerId, character, onClose, onSaved }: EditVoiceSheetProps) {
   const { t } = useT();
   const onDevice = !ownerId;
-  const start = onDevice ? getDeviceCharacterVoice(character.id) : (character.voice ?? null);
+  // Only a voice from Synthia's own list counts as a choice. Anything older is treated as Default.
+  const saved = character.voice && findCartesiaVoice(character.voice.uri) ? character.voice : null;
+  const start = onDevice ? getDeviceCharacterVoice(character.id) : saved;
+  const startGender: Gender = character.gender ?? "unspecified";
   const [value, setValue] = useState<CharacterVoice | null>(start);
+  const [gender, setGender] = useState<Gender>(startGender);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const changed = !sameVoice(value, start);
+  const changed = !sameVoice(value, start) || gender !== startGender;
+  const genderLabel = (g: Gender) => t(g === "female" ? "gender.female" : g === "male" ? "gender.male" : g === "non_binary" ? "gender.nonBinary" : "gender.unspecified");
 
   async function save() {
     setBusy(true);
@@ -37,7 +44,7 @@ export function EditVoiceSheet({ ownerId, character, onClose, onSaved }: EditVoi
         stopSpeaking();
         onClose();
       } else {
-        const updated = await changeCharacterVoice(ownerId, character, value);
+        const updated = await changeCharacterVoiceProfile(ownerId, character, gender, value);
         stopSpeaking();
         onSaved(updated);
       }
@@ -67,15 +74,27 @@ export function EditVoiceSheet({ ownerId, character, onClose, onSaved }: EditVoi
             {t("common.cancel")}
           </button>
         </div>
-        <p className="text-[0.85rem] leading-snug text-text-tertiary">
-          {onDevice
-            ? t("voice.sheet.onDevice")
-            : t("voice.sheet.onCharacter")}
-        </p>
+        {!onDevice && (
+          <div role="radiogroup" aria-label={t("create.gender.title")} className="flex flex-wrap gap-2">
+            {GENDERS.map((g) => (
+              <button
+                key={g}
+                type="button"
+                role="radio"
+                aria-checked={gender === g}
+                onClick={() => setGender(g)}
+                className={`min-h-[2.5rem] rounded-full border px-4 text-[0.9rem] font-semibold active:scale-95 ${gender === g ? "border-accent-strong bg-accent-strong text-white" : "border-[var(--glass-1-border)] text-text-secondary"}`}
+              >
+                {genderLabel(g)}
+              </button>
+            ))}
+          </div>
+        )}
         <VoicePicker
           tone="sheet"
           value={value}
           onChange={setValue}
+          defaultVoice={defaultVoiceFor(gender)}
           characterName={character.name}
           delivery={deliveryFor({ traits: character.traits, temperament: character.temperament, speakingStyle: character.speakingStyle })}
         />
