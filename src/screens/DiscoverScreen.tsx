@@ -32,13 +32,13 @@ function GridCard({ c, onOpen }: { c: CharacterPreview; onOpen: (id: string) => 
     <button
       type="button"
       onClick={() => onOpen(c.id)}
-      className="h-card flex flex-col items-center gap-1 overflow-hidden rounded-[1.5rem] p-2.5 pb-3.5 text-center transition duration-fast ease-out active:scale-[0.985]"
+      className="h-card flex flex-col items-center gap-0.5 overflow-hidden rounded-[1.25rem] p-2 pb-2.5 text-center transition duration-fast ease-out active:scale-[0.985]"
     >
-      <Portrait c={c} className="aspect-square w-full overflow-hidden rounded-[1.1rem]" />
-      <span className="h-text mt-1.5 w-full truncate text-[1.1rem] font-semibold leading-tight">{c.name}</span>
-      {c.tagline && <span className="h-sub line-clamp-1 w-full text-[0.85rem]">{c.tagline}</span>}
+      <Portrait c={c} className="aspect-[4/3] w-full overflow-hidden rounded-[1rem]" />
+      <span className="h-text mt-1 w-full truncate text-[1rem] font-semibold leading-tight">{c.name}</span>
+      {c.tagline && <span className="h-sub line-clamp-1 w-full text-[0.8rem]">{c.tagline}</span>}
       {c.tag && (
-        <span className="h-chip mt-1 max-w-full truncate rounded-full px-3 py-1 text-[0.75rem] font-semibold text-[color:var(--h-text)]">{c.tag}</span>
+        <span className="h-chip mt-0.5 max-w-full truncate rounded-full px-2.5 py-0.5 text-[0.72rem] font-semibold text-[color:var(--h-text)]">{c.tag}</span>
       )}
     </button>
   );
@@ -82,7 +82,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
   return (
     <div className="home-root">
       <div className="home-scene" aria-hidden="true" />
-      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-5 px-4 pb-10 pt-4 sm:px-8">
+      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-3.5 px-4 pb-8 pt-2 sm:px-8">
         <div className="flex items-start gap-3">
           {showAll && (
             <button type="button" onClick={() => setShowAll(false)} aria-label={t("discover.backToDiscover")} className="h-card mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl active:scale-95">
@@ -90,8 +90,8 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
             </button>
           )}
           <div>
-            <h1 className="h-text text-[2rem] font-bold leading-tight">{showAll ? t("discover.allCharacters") : t("home.discoverCharacters")}</h1>
-            {showAll && <p className="h-sub text-[1.05rem]">{t("discover.countToTalkTo", { count: formatNumber(browsable.length) })}</p>}
+            <h1 className="h-text text-[1.5rem] font-bold leading-tight">{showAll ? t("discover.allCharacters") : t("home.discoverCharacters")}</h1>
+            {showAll && <p className="h-sub text-[0.9rem]">{t("discover.countToTalkTo", { count: formatNumber(browsable.length) })}</p>}
           </div>
         </div>
 
@@ -103,7 +103,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
             onChange={(event) => setQuery(event.target.value)}
             aria-label={t("home.search")}
             placeholder={t("discover.searchPlaceholder")}
-            className="h-text min-w-0 flex-1 bg-transparent py-3 text-[1rem] placeholder:text-[color:var(--h-sub)] focus:outline-none"
+            className="h-text min-w-0 flex-1 bg-transparent py-2 text-[0.95rem] placeholder:text-[color:var(--h-sub)] focus:outline-none"
           />
           {query && (
             <button type="button" onClick={() => setQuery("")} aria-label={t("discover.clearSearch")} className="flex h-8 w-8 items-center justify-center rounded-full active:scale-90">
@@ -118,7 +118,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
               type="button"
               aria-pressed={traitKey === null}
               onClick={() => setTraitKey(null)}
-              className="h-chip shrink-0 rounded-full px-5 py-2.5 text-[0.95rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
+              className="h-chip shrink-0 rounded-full px-4 py-2 text-[0.9rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
             >
               {t("discover.all")}
             </button>
@@ -128,7 +128,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
                 type="button"
                 aria-pressed={traitKey === chip.key}
                 onClick={() => setTraitKey(traitKey === chip.key ? null : chip.key)}
-                className="h-chip shrink-0 rounded-full px-4 py-2.5 text-[0.95rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
+                className="h-chip shrink-0 rounded-full px-3.5 py-2 text-[0.9rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
               >
                 {traitLabel(chip.label)}
               </button>
@@ -161,8 +161,8 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
         )}
 
         {showFeatured && featured && (
-          <section className="flex flex-col gap-3" aria-label={t("discover.featured")}>
-            <h2 className="h-text text-[1.25rem] font-bold leading-tight">{t("discover.featured")}</h2>
+          <section className="flex flex-col gap-2.5" aria-label={t("discover.featured")}>
+            <h2 className="h-text text-[1.05rem] font-bold leading-tight">{t("discover.featured")}</h2>
             <div
               role="button"
               tabIndex={0}
@@ -173,12 +173,12 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
                   onOpenCharacter(featured.id);
                 }
               }}
-              className="h-card-strong flex cursor-pointer items-stretch gap-3.5 rounded-[1.75rem] p-3 transition duration-fast ease-out active:scale-[0.99]"
+              className="h-card-strong flex cursor-pointer items-stretch gap-3 rounded-[1.25rem] p-2.5 transition duration-fast ease-out active:scale-[0.99]"
             >
-              <Portrait c={featured} className="aspect-[3/4] w-[38%] shrink-0 self-start overflow-hidden rounded-[1.25rem] border border-[var(--h-line)]" />
+              <Portrait c={featured} className="aspect-[3/4] w-[30%] shrink-0 self-start overflow-hidden rounded-[1.25rem] border border-[var(--h-line)]" />
               <div className="flex min-w-0 flex-1 flex-col gap-2 py-1">
-                <h3 className="h-text truncate text-[1.5rem] font-bold leading-tight">{featured.name}</h3>
-                {describe(featured) && <p className="h-sub line-clamp-4 text-[0.92rem] leading-snug">{describe(featured)}</p>}
+                <h3 className="h-text truncate text-[1.2rem] font-bold leading-tight">{featured.name}</h3>
+                {describe(featured) && <p className="h-sub line-clamp-3 text-[0.88rem] leading-snug">{describe(featured)}</p>}
                 {(featured.traits ?? []).length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {(featured.traits ?? []).slice(0, 3).map((trait) => (
@@ -194,7 +194,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
                     event.stopPropagation();
                     onStartChat(featured.id);
                   }}
-                  className="h-btn mt-auto flex items-center justify-center gap-2 self-stretch rounded-full px-4 py-2.5 text-[0.95rem] font-semibold active:scale-95"
+                  className="h-btn mt-auto flex items-center justify-center gap-2 self-stretch rounded-full px-4 py-2 text-[0.9rem] font-semibold active:scale-95"
                 >
                   <ChatIcon className="h-[1.1rem] w-[1.1rem]" />
                   {t("discover.startChatting")}
@@ -205,9 +205,9 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
         )}
 
         {browsable.length > 0 && (
-          <section className="flex flex-col gap-3" aria-label={gridTitle}>
+          <section className="flex flex-col gap-2.5" aria-label={gridTitle}>
             <div className="flex items-center">
-              <h2 className="h-text flex-1 text-[1.25rem] font-bold leading-tight">{gridTitle}</h2>
+              <h2 className="h-text flex-1 text-[1.05rem] font-bold leading-tight">{gridTitle}</h2>
               {canSeeAll && (
                 <button type="button" onClick={() => setShowAll(true)} className="h-accent flex items-center gap-0.5 py-1 ps-2 text-[1rem] font-semibold active:opacity-70">
                   {t("home.seeAll")}
@@ -217,7 +217,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
             </div>
 
             {gridShown.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 {gridShown.map((c) => (
                   <GridCard key={c.id} c={c} onOpen={onOpenCharacter} />
                 ))}

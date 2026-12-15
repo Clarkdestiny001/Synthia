@@ -301,7 +301,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
   return (
     <div className="home-root">
       <div className="home-scene" aria-hidden="true" />
-      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-5 px-4 pb-44 pt-4 sm:px-8">
+      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-4 px-4 pb-36 pt-2 sm:px-8">
         <div className="flex items-center justify-between">
           <button type="button" onClick={requestLeave} className="h-sub rounded-full px-1 py-1 text-[0.95rem] font-semibold active:opacity-70">
             {t("common.cancel")}
@@ -311,14 +311,14 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
 
         <Stepper step={step} reached={reached} done={done} onGo={goTo} />
 
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <h1 ref={headingRef} tabIndex={-1} className="h-text text-[2rem] font-bold leading-tight focus:outline-none">
+        <div className="flex flex-col items-center gap-0.5 text-center">
+          <h1 ref={headingRef} tabIndex={-1} className="h-text text-[1.5rem] font-bold leading-tight focus:outline-none">
             {info.title}
           </h1>
           <p className="h-accent text-[0.8rem] font-semibold uppercase tracking-wider">
             {t("create.stepOf", { step: step + 1, total: STEPS.length, label: info.label })}
           </p>
-          <p className="h-sub text-[1rem]">{info.subtitle}</p>
+          <p className="h-sub text-[0.9rem]">{info.subtitle}</p>
         </div>
 
         {notice && (
@@ -361,12 +361,12 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
         {step === 0 && (
           <SectionCard icon={<UserIcon className="h-5 w-5" />} title={t("create.section.identity")}>
             <div className="flex justify-center">
-              <button type="button" onClick={() => setPickingAvatar(true)} aria-label={t("create.avatar.choose")} className="relative h-40 w-40 active:scale-[0.98]">
-                <span className="block h-full w-full overflow-hidden rounded-full border-2 border-[var(--h-line)] shadow-[0_0_40px_rgba(139,108,255,0.35)]">
+              <button type="button" onClick={() => setPickingAvatar(true)} aria-label={t("create.avatar.choose")} className="relative h-24 w-24 active:scale-[0.98]">
+                <span className="block h-full w-full overflow-hidden rounded-full border-2 border-[var(--h-line)] shadow-[0_0_24px_rgba(139,108,255,0.3)]">
                   <CharacterPortrait id="new" name={stand.name} hue={250} motif="spark" imageUrl={stand.avatarUrl} size="fill" />
                 </span>
-                <span className="absolute bottom-1 end-1 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--h-btn)] text-white shadow-lg">
-                  <CameraIcon className="h-5 w-5" />
+                <span className="absolute -bottom-0.5 -end-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--h-btn)] text-white shadow-lg">
+                  <CameraIcon className="h-4 w-4" />
                 </span>
               </button>
             </div>
@@ -384,8 +384,8 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
               />
             </Field>
             <div className="flex flex-col gap-2">
-              <p className="h-text text-[0.95rem] font-semibold">{t("create.gender.title")}</p>
-              <div className="flex flex-wrap gap-2.5" role="group" aria-label={t("create.gender.title")}>
+              <p className="h-accent text-[0.9rem] font-semibold">{t("create.gender.title")}</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={t("create.gender.title")}>
                 {GENDERS.map((g) => (
                   <Pill key={g} label={genderLabel(g)} on={data.gender === g} onClick={() => update({ gender: g })} />
                 ))}
@@ -416,12 +416,12 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                     placeholder={t("create.traits.placeholder")}
                     className={inputClass}
                   />
-                  <button type="button" onClick={addCustomTrait} disabled={!traitDraft.trim()} className="h-btn shrink-0 rounded-full px-5 text-[0.95rem] font-semibold active:scale-95 disabled:opacity-40">
+                  <button type="button" onClick={addCustomTrait} disabled={!traitDraft.trim()} className="h-btn shrink-0 rounded-full px-4 text-[0.9rem] font-semibold active:scale-95 disabled:opacity-40">
                     {t("create.tag.add")}
                   </button>
                 </div>
               </Field>
-              <div className="flex flex-wrap gap-2.5" role="group" aria-label={t("create.traits.suggested")}>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={t("create.traits.suggested")}>
                 {traitPills.map((trait) => (
                   <Pill key={trait} label={traitLabel(trait)} on={data.traits.some((t) => t.toLowerCase() === trait.toLowerCase())} onClick={() => toggleTrait(trait)} />
                 ))}
@@ -456,7 +456,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
             ].map((group) => (
               <div key={group.id} className="flex flex-col gap-2">
                 <p className="h-sub text-[0.9rem] font-semibold">{group.title}</p>
-                <div className="flex flex-wrap gap-2.5" role="group" aria-label={group.title}>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={group.title}>
                   {group.items.map((item) => (
                     <Pill
                       key={item.phrase}
@@ -496,7 +496,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 maxLength={LIMITS.backstory}
                 onChange={(event) => update({ backstory: event.target.value })}
                 placeholder={t("create.story.placeholder")}
-                className={`${areaClass} min-h-[16rem]`}
+                className={`${areaClass} min-h-[11rem]`}
               />
             </Field>
             <p className="h-sub -mt-2 text-end text-[0.85rem]" aria-live="polite">
@@ -522,13 +522,13 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
         {lastStep && (
           <>
             <SectionCard icon={<EyeIcon className="h-5 w-5" />} title={t("create.section.review")}>
-              <div className="flex items-center gap-4">
-                <span className="h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-[var(--h-line)]">
+              <div className="flex items-center gap-3">
+                <span className="h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-[var(--h-line)]">
                   <CharacterPortrait id="new" name={stand.name} hue={250} motif="spark" imageUrl={stand.avatarUrl} size="fill" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="h-sub text-[0.85rem]">{t("create.review.name")}</p>
-                  <p className="h-text break-words text-[1.5rem] font-bold leading-tight">{data.name.trim() || dash}</p>
+                  <p className="h-text break-words text-[1.25rem] font-bold leading-tight">{data.name.trim() || dash}</p>
                 </div>
                 <button type="button" onClick={() => edit(0)} aria-label={t("create.review.editNamePicture")} className="h-accent shrink-0 text-[0.95rem] font-semibold underline underline-offset-4">
                   {t("common.edit")}
@@ -542,7 +542,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                 { label: t("create.story.label"), index: 3, body: data.backstory.trim() ? <span className="line-clamp-4">{data.backstory.trim()}</span> : dash },
                 { label: t("create.review.rules"), index: 4, body: data.rules.length ? <span className="flex flex-col gap-0.5">{data.rules.map((r) => <span key={r}>{ruleLabel(r)}</span>)}</span> : dash },
               ].map((row) => (
-                <div key={row.index + row.label} className="flex items-start gap-3 border-t border-[var(--h-line)] pt-4">
+                <div key={row.index + row.label} className="flex items-start gap-3 border-t border-[var(--h-line)] pt-3">
                   <div className="min-w-0 flex-1">
                     <p className="h-accent text-[0.9rem] font-semibold">{row.label}</p>
                     <div className="h-text mt-1 break-words text-[0.95rem]">{row.body}</div>
@@ -555,12 +555,12 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
               ))}
             </SectionCard>
 
-            <section aria-label={t("create.vis.title")} className="flex flex-col gap-3">
-              <h2 className="h-text flex items-center justify-center gap-2 text-[1.25rem] font-bold">
-                <ShieldIcon className="h-5 w-5" />
+            <section aria-label={t("create.vis.title")} className="flex flex-col gap-2">
+              <h2 className="h-accent flex items-center gap-2 text-[0.95rem] font-semibold">
+                <ShieldIcon className="h-4 w-4" />
                 {t("create.vis.title")}
               </h2>
-              <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label={t("create.vis.aria")}>
+              <div className="flex gap-1 rounded-full bg-[var(--h-line)] p-1" role="radiogroup" aria-label={t("create.vis.aria")}>
                 {(
                   [
                     { value: "private", title: t("create.vis.private") },
@@ -575,17 +575,17 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
                       role="radio"
                       aria-checked={on}
                       onClick={() => update({ visibility: option.value })}
-                      className={`flex min-h-[8.5rem] flex-col items-center justify-center gap-1.5 rounded-[1.5rem] border px-3 py-4 text-center transition duration-fast ease-out active:scale-[0.98] ${
-                        on ? "border-transparent bg-[var(--h-btn)] text-white" : "h-card text-[color:var(--h-text)]"
+                      className={`flex min-h-[2.5rem] flex-1 items-center justify-center rounded-full px-3 text-[0.95rem] font-semibold transition duration-fast ease-out active:scale-[0.98] ${
+                        on ? "bg-[var(--h-btn)] text-white shadow-sm" : "text-[color:var(--h-text)]"
                       }`}
                     >
-                      <span className="text-[1.25rem] font-bold">{option.title}</span>
+                      {option.title}
                     </button>
                   );
                 })}
               </div>
               {data.visibility === "public" && (
-                <p className="h-sub text-center text-[0.85rem]">
+                <p className="h-sub text-[0.85rem]">
                   {t("create.vis.publicNote")}
                   {data.traits.length === 0 && !data.backstory.trim() ? ` ${t("create.vis.publicTip")}` : ""}
                 </p>
@@ -601,17 +601,17 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
         )}
 
         <div className="flex gap-3">
-          <button type="button" onClick={back} disabled={busy !== null} className="h-card flex shrink-0 items-center justify-center gap-2 rounded-full px-6 py-4 text-[1.05rem] font-semibold text-[color:var(--h-text)] active:scale-95 disabled:opacity-50">
-            <ArrowLeftIcon className="h-5 w-5 rtl:-scale-x-100" />
+          <button type="button" onClick={back} disabled={busy !== null} className="h-card flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-3 text-[1rem] font-semibold text-[color:var(--h-text)] active:scale-95 disabled:opacity-50">
+            <ArrowLeftIcon className="h-[1.1rem] w-[1.1rem] rtl:-scale-x-100" />
             {t("common.back")}
           </button>
           {lastStep ? (
-            <button type="button" onClick={() => void handleCreate()} disabled={busy !== null} className="h-btn flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-6 py-4 text-[1.05rem] font-bold active:scale-[0.98] disabled:opacity-60">
+            <button type="button" onClick={() => void handleCreate()} disabled={busy !== null} className="h-btn flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-6 py-3 text-[1rem] font-bold active:scale-[0.98] disabled:opacity-60">
               {busy === "create" ? t("create.btn.creating") : t("create.btn.create")}
               {busy !== "create" && <ArrowRightIcon className="h-5 w-5 rtl:-scale-x-100" />}
             </button>
           ) : (
-            <button type="button" onClick={next} className="h-btn flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-6 py-4 text-[1.05rem] font-bold active:scale-[0.98]">
+            <button type="button" onClick={next} className="h-btn flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-6 py-3 text-[1rem] font-bold active:scale-[0.98]">
               {fromReview ? t("create.btn.backToReview") : step === 4 ? t("create.btn.review") : t("common.next")}
               <ArrowRightIcon className="h-5 w-5 rtl:-scale-x-100" />
             </button>
@@ -625,7 +625,7 @@ export function CreateCharacterScreen({ onCreated, onCancel }: CreateCharacterSc
         )}
 
         {lastStep && (
-          <button type="button" onClick={() => void handleSaveDraft()} disabled={busy !== null} className="h-card -mt-1 flex items-center justify-center rounded-full px-6 py-3.5 text-[1rem] font-semibold text-[color:var(--h-text)] active:scale-[0.98] disabled:opacity-60">
+          <button type="button" onClick={() => void handleSaveDraft()} disabled={busy !== null} className="h-card -mt-1 flex items-center justify-center rounded-full px-6 py-2.5 text-[0.95rem] font-semibold text-[color:var(--h-text)] active:scale-[0.98] disabled:opacity-60">
             {busy === "draft" ? t("create.btn.savingDraft") : draftId && !dirty ? t("create.btn.draftSaved") : t("create.btn.saveDraft")}
           </button>
         )}

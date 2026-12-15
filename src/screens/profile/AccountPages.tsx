@@ -123,15 +123,15 @@ export function SecurityPage() {
 
   const verified = Boolean(user?.email_confirmed_at);
   const input =
-    "min-h-[3.25rem] w-full bg-transparent px-4 text-[1rem] text-text-primary placeholder:text-text-tertiary focus:outline-none";
+    "min-h-[2.75rem] w-full bg-transparent px-4 text-[0.95rem] text-text-primary placeholder:text-text-tertiary focus:outline-none";
 
   return (
-    <div className="flex flex-col gap-9">
+    <div className="flex flex-col gap-6">
       {/* Email: the address large, its status as a small marker beside it. */}
       <section className="flex flex-col gap-2">
         <h2 className="px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{t("profile.security.signIn")}</h2>
         <div className="flex items-center gap-3 px-1">
-          <p dir="ltr" className="min-w-0 flex-1 truncate text-[1.1rem] font-semibold text-text-primary">{user?.email ?? ""}</p>
+          <p dir="ltr" className="min-w-0 flex-1 truncate text-[1rem] font-semibold text-text-primary">{user?.email ?? ""}</p>
           <span
             className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.75rem] font-semibold ${
               verified ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent" : "bg-[color-mix(in_srgb,var(--coral-400)_16%,transparent)] text-coral"
@@ -144,7 +144,7 @@ export function SecurityPage() {
       </section>
 
       {/* Password: both fields share one surface, split by a hairline. */}
-      <form onSubmit={changePassword} className="flex flex-col gap-3">
+      <form onSubmit={changePassword} className="flex flex-col gap-2">
         <h2 className="px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{t("profile.security.changePassword")}</h2>
         <div className="divide-y divide-[var(--glass-1-border)] overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
           <input id="pw-new" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" aria-label={t("profile.security.newPassword")} placeholder={t("profile.security.newPassword")} className={input} />
@@ -158,14 +158,14 @@ export function SecurityPage() {
         <button
           type="submit"
           disabled={saving || !next || !again}
-          className="min-h-[2.75rem] w-fit rounded-full bg-accent-strong px-6 text-[0.95rem] font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
+          className="min-h-[2.5rem] w-fit rounded-full bg-accent-strong px-5 text-[0.9rem] font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
         >
           {saving ? t("common.saving") : t("profile.security.changePassword")}
         </button>
       </form>
 
       {/* Sign out everywhere: a quiet section at the foot of the page. */}
-      <section className="flex flex-col gap-2.5 border-t border-[var(--glass-1-border)] pt-5">
+      <section className="flex flex-col gap-2 border-t border-[var(--glass-1-border)] pt-4">
         <h2 className="px-1 text-[0.95rem] font-semibold text-text-primary">{t("profile.security.outAllTitle")}</h2>
         <p className="px-1 text-[0.88rem] leading-snug text-text-secondary">{t("profile.security.outAllBody")}</p>
         {confirmAll ? (

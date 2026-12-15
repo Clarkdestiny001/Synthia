@@ -4,12 +4,12 @@ import { CHARACTER_PORTRAIT_ART } from "../assets/portraits";
 export type PortraitMotif = "spark" | "chevron" | "star" | "moon" | "leaf";
 
 interface CharacterPortraitProps {
-  /** Character id — looks up bespoke local artwork when one exists. */
+  /** Character id, looks up bespoke local artwork when one exists. */
   id?: string;
   name: string;
   hue: number;
   motif: PortraitMotif;
-  /** When real uploaded/generated character art exists, pass its URL — everything else is skipped. */
+  /** When real uploaded/generated character art exists, pass its URL, everything else is skipped. */
   imageUrl?: string;
   /** "fill" stretches to the parent's full size with no rounding of its own, for cards where the portrait IS the card background. */
   size?: "sm" | "md" | "lg" | "xl" | "hero" | "fill";
@@ -35,13 +35,13 @@ const MOTIF_PATHS: Record<PortraitMotif, string> = {
 
 /**
  * Character portrait tile. Resolution order:
- *   1. `imageUrl` — real uploaded/generated art, once that pipeline exists.
+ *   1. `imageUrl`, real uploaded/generated art, once that pipeline exists.
  *   2. Bespoke local illustration from the CHARACTER_PORTRAIT_ART registry,
- *      matched by `id` — this is what Aria, Kestrel, Nova, Sable and Wren use today.
+ *      matched by `id`, this is what Aria, Kestrel, Nova, Sable and Wren use today.
  *   3. Generic tinted silhouette fallback, so a brand-new character (no art yet)
  *      still renders something reasonable instead of breaking.
  * Nothing about how this component is called needs to change when real
- * portraits arrive — only the registry (or the imageUrl on the character) does.
+ * portraits arrive, only the registry (or the imageUrl on the character) does.
  */
 export function CharacterPortrait({
   id,
@@ -89,7 +89,7 @@ export function CharacterPortrait({
       role="img"
       aria-label={name}
     >
-      <svg viewBox="0 0 100 120" className="h-full w-full" preserveAspectRatio="xMidYMid slice">
+      <svg viewBox="0 0 100 120" className="h-full w-full" preserveAspectRatio="xMidYMin slice">
         <rect width="100" height="120" rx="16" fill={tileFill} />
         <circle cx="50" cy="50" r="19" fill={bustFill} />
         <path d="M18 116c0-19 14-30 32-30s32 11 32 30Z" fill={bustFill} />

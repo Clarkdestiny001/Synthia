@@ -84,10 +84,10 @@ export function Stepper({ step, reached, done, onGo }: { step: number; reached: 
 
 export function SectionCard({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-5">
-      <div className="flex items-center gap-2.5 border-b border-[var(--h-line)] pb-3">
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center gap-2 border-b border-[var(--h-line)] pb-2">
         <span className="h-accent flex shrink-0 items-center">{icon}</span>
-        <h2 className="h-text text-[1.05rem] font-semibold">{title}</h2>
+        <h2 className="h-text text-[0.95rem] font-semibold">{title}</h2>
       </div>
       {children}
     </section>
@@ -96,8 +96,8 @@ export function SectionCard({ icon, title, children }: { icon: ReactNode; title:
 
 export function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: ReactNode; error?: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="h-accent text-[1rem] font-semibold">
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="h-accent text-[0.9rem] font-semibold">
         {label}
       </label>
       {children}
@@ -113,9 +113,9 @@ export function Field({ id, label, hint, error, children }: { id: string; label:
 }
 
 export const inputClass =
-  "h-chip w-full rounded-full px-5 py-3.5 text-[1rem] text-[color:var(--h-text)] placeholder:text-[color:var(--h-sub)] focus:border-[var(--h-accent)] focus:outline-none";
+  "h-chip w-full rounded-full px-4 py-2.5 text-[0.95rem] text-[color:var(--h-text)] placeholder:text-[color:var(--h-sub)] focus:border-[var(--h-accent)] focus:outline-none";
 export const areaClass =
-  "h-chip w-full resize-none rounded-[1.5rem] px-5 py-4 text-[1rem] leading-relaxed text-[color:var(--h-text)] placeholder:text-[color:var(--h-sub)] focus:border-[var(--h-accent)] focus:outline-none";
+  "h-chip w-full resize-none rounded-[1.25rem] px-4 py-3 text-[0.95rem] leading-relaxed text-[color:var(--h-text)] placeholder:text-[color:var(--h-sub)] focus:border-[var(--h-accent)] focus:outline-none";
 
 /** A pill that is on or off. Used for traits and the speaking style quick-adds. */
 export function Pill({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
@@ -124,7 +124,7 @@ export function Pill({ label, on, onClick }: { label: string; on: boolean; onCli
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className="h-chip flex items-center gap-1.5 rounded-full px-4 py-2.5 text-[0.95rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
+      className="h-chip flex min-h-[2.25rem] items-center gap-1.5 rounded-full px-3 py-1.5 text-[0.86rem] font-semibold text-[color:var(--h-text)] transition duration-fast ease-out active:scale-95 aria-pressed:!border-transparent aria-pressed:!bg-[var(--h-btn)] aria-pressed:!text-white"
     >
       {on && <CheckIcon className="h-4 w-4" />}
       {label}
@@ -139,14 +139,14 @@ export function Toggle({ label, hint, on, onChange }: { label: string; hint?: st
       role="switch"
       aria-checked={on}
       onClick={() => onChange(!on)}
-      className="flex w-full items-center gap-3 border-b border-[var(--h-line)] py-3.5 text-start active:opacity-80"
+      className="flex w-full items-center gap-3 border-b border-[var(--h-line)] py-3 text-start active:opacity-80"
     >
       <span className="min-w-0 flex-1">
-        <span className="h-text block text-[1rem] font-semibold">{label}</span>
+        <span className="h-text block text-[0.95rem] font-semibold">{label}</span>
         {hint && <span className="h-sub block text-[0.8rem]">{hint}</span>}
       </span>
-      <span className={`flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition duration-fast ease-out ${on ? "justify-end bg-[var(--h-btn)]" : "justify-start bg-[var(--h-line)]"}`}>
-        <span className="h-6 w-6 rounded-full bg-white shadow" />
+      <span className={`flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition duration-fast ease-out ${on ? "justify-end bg-[var(--h-btn)]" : "justify-start bg-[var(--h-line)]"}`}>
+        <span className="h-5 w-5 rounded-full bg-white shadow" />
       </span>
     </button>
   );
@@ -198,7 +198,7 @@ export function TagInput({
           placeholder={full ? t("create.tag.max", { max }) : placeholder}
           className={inputClass}
         />
-        <button type="button" onClick={commit} disabled={!draft.trim() || full} className="h-btn shrink-0 rounded-full px-5 text-[0.95rem] font-semibold active:scale-95 disabled:opacity-40">
+        <button type="button" onClick={commit} disabled={!draft.trim() || full} className="h-btn shrink-0 rounded-full px-4 text-[0.9rem] font-semibold active:scale-95 disabled:opacity-40">
           {t("create.tag.add")}
         </button>
       </div>

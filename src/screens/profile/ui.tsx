@@ -7,7 +7,7 @@ export type IconComponent = ComponentType<{ className?: string }>;
 /** A titled group of rows. Titles are small capitals; rows are separated by thin dividers. */
 export function Section({ title, hint, children }: { title?: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-1.5">
       {title && <p className="px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{title}</p>}
       <div className="border-y border-[var(--glass-1-border)]">{children}</div>
       {hint && <p className="px-1 text-[0.8rem] leading-snug text-text-tertiary">{hint}</p>}
@@ -45,7 +45,7 @@ export function Row({
       {onClick && <ChevronRightIcon className="h-4 w-4 shrink-0 text-text-tertiary" />}
     </>
   );
-  const base = "flex min-h-[3.25rem] w-full items-center gap-3.5 border-b border-[var(--glass-1-border)] px-1 py-2.5 last:border-b-0";
+  const base = "flex min-h-[2.9rem] w-full items-center gap-3 border-b border-[var(--glass-1-border)] px-1 py-2 last:border-b-0";
   return onClick ? (
     <button
       type="button"
@@ -136,7 +136,7 @@ export function PrimaryButton({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className="flex min-h-[3rem] items-center justify-center gap-2 rounded-full bg-accent-strong px-5 py-3 text-body font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
+      className="flex min-h-[2.75rem] items-center justify-center gap-2 rounded-full bg-accent-strong px-5 py-2.5 text-body font-semibold text-white transition duration-fast ease-out active:scale-[0.98] disabled:opacity-40"
     >
       {children}
     </button>
@@ -178,7 +178,7 @@ export function Field({
         maxLength={maxLength}
         autoComplete={autoComplete}
         onChange={(event) => onChange?.(event.target.value)}
-        className={`min-h-[3rem] w-full rounded-xl px-4 text-[1rem] focus:outline-none focus:ring-2 focus:ring-accent/40 ${
+        className={`min-h-[2.75rem] w-full rounded-xl px-4 text-[0.95rem] focus:outline-none focus:ring-2 focus:ring-accent/40 ${
           readOnly ? "bg-transparent px-1 text-text-secondary" : "bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)] text-text-primary"
         }`}
       />

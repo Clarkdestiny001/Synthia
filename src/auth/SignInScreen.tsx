@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { authStepOf, goBack, pushAuthEntry, replaceAuthStep } from "../navigation/appHistory";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { useSystemAppearance } from "../theme/ThemeProvider";
 import { BackIcon, MailIcon } from "../components/icons";
@@ -63,6 +64,37 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     setError(null);
     setPassword("");
     setView("form");
+    const step = next === "signup" ? "signup" : "signin";
+    if (view === "form") replaceAuthStep(step);
+    else pushAuthEntry(step);
+  }
+
+  // The phone's back action and the edge swipe walk the sign-in steps through the browser history, one step each.
+  useEffect(() => {
+    function syncWithHistory() {
+      const step = authStepOf();
+      if (step) {
+        setMode(step === "signup" ? "signup" : "signin");
+        setView("form");
+      } else {
+        setView("landing");
+        setMagicLinkSent(false);
+        setConfirmationRequired(false);
+        setError(null);
+      }
+    }
+    window.addEventListener("popstate", syncWithHistory);
+    return () => window.removeEventListener("popstate", syncWithHistory);
+  }, []);
+
+  /** The on-screen back arrow does exactly what the phone's back action does. */
+  function stepBack() {
+    if (view === "form") {
+      if (authStepOf()) goBack(window.location.pathname);
+      else setView("landing");
+      return;
+    }
+    onBack();
   }
 
   async function handlePasswordSubmit(event: FormEvent) {
@@ -128,7 +160,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     <div className="relative flex min-h-dvh flex-col atmosphere text-text-primary md:grid md:grid-cols-2">
       <button
         type="button"
-        onClick={view === "form" && !showConfirmationMessage ? () => setView("landing") : onBack}
+        onClick={stepBack}
         aria-label={t("common.back")}
         className="absolute start-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] active:scale-95"
       >

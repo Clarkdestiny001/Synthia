@@ -18,6 +18,13 @@ export interface NavState {
   fromChat?: boolean;
   /** A full screen viewer (the file viewer) is open on top of the current screen. */
   overlay?: boolean;
+  /**
+   * The sign-in page is open. Holds the depth of the screen underneath it, so a finished sign-in can remove every
+   * sign-in entry in one step and a back action returns exactly one screen at a time.
+   */
+  authBase?: number;
+  /** Which sign-in form is open. Missing means the first sign-in page (the choice between the two). */
+  authStep?: "signin" | "signup";
 }
 
 interface HistoryLike {
@@ -50,6 +57,46 @@ export function pushScreen(path: string, extra: Partial<NavState> = {}, history:
   if (currentPath !== undefined && currentPath === path) return;
   const next: NavState = { ...extra, synthia: true, idx: depthOf(history.state) + 1 };
   history.pushState(next, "", path);
+}
+
+/** True while the current entry belongs to the sign-in page. */
+export function inAuth(history: HistoryLike = window.history): boolean {
+  return typeof currentState(history)?.authBase === "number";
+}
+
+/** Which sign-in form the current entry is, or null for the first sign-in page. */
+export function authStepOf(history: HistoryLike = window.history): "signin" | "signup" | null {
+  return currentState(history)?.authStep ?? null;
+}
+
+/**
+ * The sign-in page (or one of its two forms) gets its own entry, on the same address, so the phone's back action
+ * and the left-edge swipe go back one step: form to first page, first page to the screen underneath.
+ */
+export function pushAuthEntry(step?: "signin" | "signup", history: HistoryLike = window.history): void {
+  const idx = depthOf(history.state);
+  const authBase = currentState(history)?.authBase ?? idx;
+  const next: NavState = { synthia: true, idx: idx + 1, authBase, ...(step ? { authStep: step } : {}) };
+  history.pushState(next, "");
+}
+
+/** Switching between the sign-in and sign-up forms stays on the same step: the entry is renamed, not stacked. */
+export function replaceAuthStep(step: "signin" | "signup", history: HistoryLike = window.history): void {
+  const state = currentState(history);
+  if (!state || typeof state.authBase !== "number") return;
+  history.replaceState({ ...state, authStep: step }, "");
+}
+
+/**
+ * Sign-in finished: removes every sign-in entry at once, so back then leads to where the person came from instead
+ * of into a sign-in page that no longer applies. Returns how many entries were removed.
+ */
+export function leaveAuth(history: HistoryLike & { go(delta: number): void } = window.history): number {
+  const state = currentState(history);
+  if (typeof state?.authBase !== "number") return 0;
+  const steps = state.idx - state.authBase;
+  if (steps > 0) history.go(-steps);
+  return steps;
 }
 
 /** True when there is an app screen behind this one. */

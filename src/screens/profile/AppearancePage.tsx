@@ -37,8 +37,8 @@ export function AppearancePage() {
   const heading = "px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary";
 
   return (
-    <div className="flex flex-col gap-7">
-      <section className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-2">
         <h2 className={heading}>{t("appearance.theme")}</h2>
         <Segmented
           label={t("appearance.theme")}
@@ -52,7 +52,7 @@ export function AppearancePage() {
         />
       </section>
 
-      <section className="flex flex-col gap-2.5">
+      <section className="flex flex-col gap-2">
         <h2 className={heading}>{t("appearance.fontSize")}</h2>
         <Segmented
           label={t("appearance.fontSize")}
@@ -66,7 +66,7 @@ export function AppearancePage() {
         <p className="px-1 pt-1 text-body text-text-secondary">{t("appearance.sample")}</p>
       </section>
 
-      <section className="flex flex-col gap-2.5">
+      <section className="flex flex-col gap-2">
         <h2 className={heading}>{t("appearance.fontStyle")}</h2>
         <Segmented
           label={t("appearance.fontStyle")}

@@ -14,13 +14,13 @@ export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: (
   return (
     <header
       className={`sticky top-0 z-10 px-4 sm:px-8 ${
-        overlay ? "home-header py-3" : "chrome-surface border-b border-[var(--glass-1-border)] py-2.5"
+        overlay ? "home-header py-2" : "chrome-surface border-b border-[var(--glass-1-border)] py-2.5"
       }`}
     >
       <div className="mx-auto flex max-w-3xl items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <SynthiaMark className={overlay ? "h-7 w-7" : "h-5 w-5"} />
-          <span className={`font-semibold tracking-tight text-text-primary ${overlay ? "text-[1.35rem]" : "text-[1.0625rem]"}`}>
+          <SynthiaMark className={overlay ? "h-6 w-6" : "h-5 w-5"} />
+          <span className={`font-semibold tracking-tight text-text-primary ${overlay ? "text-[1.2rem]" : "text-[1.0625rem]"}`}>
             Synthia
           </span>
         </div>

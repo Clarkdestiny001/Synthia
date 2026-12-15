@@ -20,7 +20,7 @@ import { ProactiveBanner } from "./components/ProactiveBanner";
 import { displayFirstName, isProfileComplete } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
-import { canGoBack, currentState, goBack, handleOverlayPop, initHistory, parsePath, pushScreen } from "./navigation/appHistory";
+import { canGoBack, currentState, goBack, handleOverlayPop, inAuth, initHistory, leaveAuth, parsePath, pushAuthEntry, pushScreen } from "./navigation/appHistory";
 
 interface CharacterView {
   characterId: string;
@@ -84,6 +84,20 @@ function AppShell() {
   const loadCounter = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const userId = user?.id;
+
+  // Chats and Create show the sign-in page when nobody is signed in. That page gets its own history entry, so the
+  // phone's back action and the edge swipe leave it one step at a time, and a finished sign-in removes it again.
+  const gated = !authLoading && !user && (route === "conversations" || route === "create");
+  const gatedRef = useRef(false);
+  gatedRef.current = gated;
+  useEffect(() => {
+    if (gated && !inAuth()) pushAuthEntry();
+  }, [gated]);
+  const hadUser = useRef(false);
+  useEffect(() => {
+    if (user && !hadUser.current && inAuth()) leaveAuth();
+    hadUser.current = Boolean(user);
+  }, [user]);
 
   const lastCharactersLoad = useRef(0);
   const charsRef = useRef<CharacterPreview[]>([]);
@@ -151,6 +165,8 @@ function AppShell() {
       const path = window.location.pathname;
       setCharacterView(parseCharacterPath(path));
       setShowProfile(parsePath(path).kind === "profile-page");
+      // Backing out of the sign-in page that stands in for Chats or Create returns to the screen underneath.
+      if (!inAuth() && gatedRef.current) setRoute("home");
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -299,7 +315,7 @@ function AppShell() {
     // an account means the screen itself. While it is still being read, nothing about sign-in is shown.
     if (route === "conversations" || route === "create") {
       if (authLoading) return <CenteredMessage label={t("common.loading")} />;
-      if (!user) return <SignInScreen onBack={() => setRoute("home")} />;
+      if (!user) return <SignInScreen onBack={() => { if (goBack("/") === "fallback") setRoute("home"); }} />;
     }
 
     return (

@@ -76,7 +76,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
 
   return (
     <div className="atmosphere isolate min-h-screen">
-      <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2.5">
+      <header className="chrome-surface sticky top-0 z-10 border-b border-[var(--glass-1-border)] px-4 py-2">
         <div className="mx-auto flex max-w-xl items-center gap-2">
           <button type="button" onClick={back} aria-label={t("common.back")} className="flex h-10 w-10 items-center justify-center rounded-full text-text-primary active:scale-90">
             <BackIcon className="h-5 w-5" />
@@ -85,17 +85,17 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
         </div>
       </header>
 
-      <main className="enter-rise mx-auto flex max-w-xl flex-col gap-6 px-4 pb-16 pt-6">
+      <main className="enter-rise mx-auto flex max-w-xl flex-col gap-5 px-4 pb-12 pt-4">
         {view === null && (
           <>
             <div className="flex flex-col items-center gap-1 text-center">
               <button type="button" onClick={() => setPictureOpen(true)} aria-label={t("profile.changePicture")} className="relative mb-1 rounded-full active:scale-95">
-                <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? "?"} className="h-20 w-20 text-[2rem]" />
+                <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? "?"} className="h-16 w-16 text-[1.6rem]" />
                 <span aria-hidden="true" className="absolute -bottom-0.5 -end-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--bg-elevated)] bg-[var(--bg-elevated)] text-accent shadow-sm">
                   <CameraIcon className="h-4 w-4" />
                 </span>
               </button>
-              <p className="text-[1.25rem] font-semibold text-text-primary">{profile.name ?? t("profile.yourProfile")}</p>
+              <p className="text-[1.1rem] font-semibold text-text-primary">{profile.name ?? t("profile.yourProfile")}</p>
               <p className="max-w-full truncate text-[0.9rem] text-text-secondary">{user?.email ?? ""}</p>
             </div>
 
@@ -132,7 +132,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
             <button
               type="button"
               onClick={() => void signOut().then(onBack)}
-              className="mt-1 flex min-h-[3.25rem] items-center justify-center gap-2 px-5 py-3.5 text-body font-semibold text-coral active:scale-[0.98]"
+              className="flex min-h-[2.75rem] items-center justify-center gap-2 px-5 py-2.5 text-body font-semibold text-coral active:scale-[0.98]"
             >
               <LogOutIcon className="h-[1.1rem] w-[1.1rem]" />
               {t("profile.signOut")}

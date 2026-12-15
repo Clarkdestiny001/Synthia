@@ -73,7 +73,7 @@ function CharacterTile({ character, onOpen }: { character: CharacterPreview; onO
     <button
       type="button"
       onClick={() => onOpen(character.id)}
-      className="h-card relative aspect-[1/1.06] overflow-hidden rounded-[1.5rem] text-start transition duration-fast ease-out active:scale-[0.985]"
+      className="h-card relative aspect-[4/3] overflow-hidden rounded-[1.25rem] text-start transition duration-fast ease-out active:scale-[0.985]"
     >
       <CharacterPortrait
         id={character.id}
@@ -120,7 +120,7 @@ function SectionTitle({ icon, title, hint, action }: { icon?: ReactNode; title: 
     <div className="flex items-center gap-3">
       {icon}
       <div className="min-w-0 flex-1">
-        <h2 className="h-text text-[1.15rem] font-semibold leading-tight">{title}</h2>
+        <h2 className="h-text text-[1.02rem] font-semibold leading-tight">{title}</h2>
         {hint && <p className="h-sub text-[0.85rem]">{hint}</p>}
       </div>
       {action}
@@ -208,22 +208,22 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
   return (
     <div className="home-root">
       <div className="home-scene" aria-hidden="true" />
-      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-6 px-4 pb-6 pt-3 sm:px-8">
+      <div className="enter-rise mx-auto flex max-w-xl flex-col gap-4 px-4 pb-4 pt-2 sm:px-8">
         {/* Greeting and Synthia */}
-        <section className="relative -mb-2 min-h-[13.5rem]">
+        <section className="relative h-[10.5rem]">
           <img
             src="/home/synthia-hero.webp"
             alt=""
             draggable={false}
             onError={(event) => (event.currentTarget.style.display = "none")}
-            className="home-hero-art pointer-events-none absolute -end-1 top-0 w-[52%] max-w-[17rem] select-none"
+            className="home-hero-art pointer-events-none absolute -end-1 top-0 h-full w-auto max-w-[48%] select-none object-cover object-top"
           />
-          <div className="relative flex max-w-[50%] flex-col gap-1.5 pt-6">
+          <div className="relative flex max-w-[54%] flex-col gap-1 pt-3">
             <p className="h-accent text-[0.76rem] font-semibold uppercase tracking-[0.03em]">
               {userName ? t("home.greetingName", { greeting: t(greetingKey()), name: userName }) : t(greetingKey())}
             </p>
-            <h1 className="h-text whitespace-nowrap text-[1.5rem] font-semibold leading-[1.12] tracking-tight">{t("home.welcomeBack")} <span aria-hidden="true">👋</span></h1>
-            <p className="h-sub max-w-[14rem] text-[0.95rem] leading-snug">{t("home.prompt")}</p>
+            <h1 className="h-text whitespace-nowrap text-[1.3rem] font-semibold leading-[1.12] tracking-tight">{t("home.welcomeBack")} <span aria-hidden="true">👋</span></h1>
+            <p className="h-sub max-w-[14rem] text-[0.88rem] leading-snug">{t("home.prompt")}</p>
           </div>
         </section>
 
@@ -232,22 +232,22 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
           <button
             type="button"
             onClick={() => onOpenConversation(latest.character.id, latest.latest.session.id)}
-            className="h-card-strong relative flex items-center gap-4 rounded-[1.5rem] px-4 py-3.5 text-start transition duration-fast ease-out active:scale-[0.99]"
+            className="h-card-strong relative flex items-center gap-3 rounded-[1.25rem] px-3.5 py-2.5 text-start transition duration-fast ease-out active:scale-[0.99]"
           >
-            <ChatBubble className="h-12 w-12 shrink-0" />
+            <ChatBubble className="h-10 w-10 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="h-text block text-[1.15rem] font-semibold leading-tight">{t("home.continueChatting")}</span>
-              <span className="h-sub block text-[0.9rem] leading-snug">{t("home.pickUp", { name: latest.character.name })}</span>
+              <span className="h-text block text-[1rem] font-semibold leading-tight">{t("home.continueChatting")}</span>
+              <span className="h-sub block text-[0.85rem] leading-snug">{t("home.pickUp", { name: latest.character.name })}</span>
             </span>
-            <ChevronRightIcon className="h-text h-6 w-6 shrink-0" />
+            <ChevronRightIcon className="h-text h-5 w-5 shrink-0" />
           </button>
         )}
 
         {/* Your characters */}
         {ownCharacters.length > 0 && (
-          <section className="flex flex-col gap-3">
+          <section className="flex flex-col gap-2.5">
             <SectionTitle
-              icon={<PeopleIcon className="h-text h-6 w-6 shrink-0" />}
+              icon={<PeopleIcon className="h-text h-5 w-5 shrink-0" />}
               title={t("home.yourCharacters")}
               action={
                 ownCharacters.length > 4 ? (
@@ -255,7 +255,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
                 ) : undefined
               }
             />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               {ownShown.map((character) => (
                 <CharacterTile key={character.id} character={character} onOpen={onOpenCharacter} />
               ))}
@@ -265,10 +265,10 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
 
         {/* Recent activity: one card, the latest conversation */}
         {latest && (
-          <section className="h-card flex flex-col gap-3 rounded-[1.5rem] p-4">
-            <SectionTitle icon={<ClockIcon className="h-text h-6 w-6 shrink-0" />} title={t("home.recentActivity")} />
+          <section className="h-card flex flex-col gap-2.5 rounded-[1.25rem] p-3.5">
+            <SectionTitle icon={<ClockIcon className="h-text h-5 w-5 shrink-0" />} title={t("home.recentActivity")} />
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl">
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl">
                 <CharacterPortrait id={latest.character.id} name={latest.character.name} hue={latest.character.hue} motif={latest.character.motif} imageUrl={latest.character.avatarUrl} size="fill" />
               </div>
               <div className="min-w-0 flex-1">
@@ -278,7 +278,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
               <button
                 type="button"
                 onClick={() => onOpenConversation(latest.character.id, latest.latest.session.id)}
-                className="h-btn shrink-0 rounded-full px-5 py-2.5 text-[0.95rem] font-semibold transition duration-fast ease-out active:scale-95"
+                className="h-btn shrink-0 rounded-full px-4 py-2 text-[0.9rem] font-semibold transition duration-fast ease-out active:scale-95"
               >
                 {t("common.continue")}
               </button>
@@ -286,7 +286,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
             <button
               type="button"
               onClick={() => onNavigate("conversations")}
-              className="h-accent flex items-center justify-center gap-1 rounded-full border border-[var(--h-line)] py-2.5 text-[0.95rem] font-semibold active:opacity-70"
+              className="h-accent flex items-center justify-center gap-1 rounded-full border border-[var(--h-line)] py-2 text-[0.9rem] font-semibold active:opacity-70"
             >
               {t("home.seeAllChats")}
               <ChevronRightIcon className="h-4 w-4" />
@@ -295,7 +295,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
         )}
 
         {/* Explore characters */}
-        <section className="flex flex-col gap-3">
+        <section className="flex flex-col gap-2.5">
           <SectionTitle
             icon={
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#3b2fa8]">
@@ -313,13 +313,13 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
               onChange={(event) => setQuery(event.target.value)}
               aria-label={t("home.search")}
               placeholder={t("home.search")}
-              className="h-text min-w-0 flex-1 bg-transparent py-2 text-[1rem] placeholder:text-[color:var(--h-sub)] focus:outline-none"
+              className="h-text min-w-0 flex-1 bg-transparent py-1.5 text-[0.95rem] placeholder:text-[color:var(--h-sub)] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => onNavigate("create")}
               aria-label={t("home.createCharacter")}
-              className="h-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-90"
+              className="h-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition duration-fast ease-out active:scale-90"
             >
               <PlusIcon className="h-5 w-5" />
             </button>
@@ -334,9 +334,9 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setActiveKey(selected ? null : category.key)}
-                  className="h-chip flex shrink-0 items-center gap-2 rounded-full py-2.5 ps-3 pe-4 transition duration-fast ease-out active:scale-95"
+                  className="h-chip flex shrink-0 items-center gap-1.5 rounded-full py-2 ps-2.5 pe-3.5 text-[0.9rem] transition duration-fast ease-out active:scale-95"
                 >
-                  <span className="text-[1.15rem] leading-none">{category.emoji}</span>
+                  <span className="text-[1rem] leading-none">{category.emoji}</span>
                   <span className="h-text text-[0.95rem] font-medium">{t(category.labelKey)}</span>
                 </button>
               );
@@ -347,7 +347,7 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
             <div className="flex flex-col gap-3 pt-1">
               <p className="h-text text-[1rem] font-semibold">{needle ? t("home.results") : activeCategory ? t(activeCategory.labelKey) : ""}</p>
               {results.length > 0 ? (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2.5">
                   {results.map((character) => (
                     <CharacterTile key={character.id} character={character} onOpen={onOpenCharacter} />
                   ))}
