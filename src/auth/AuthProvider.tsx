@@ -209,6 +209,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: mapAuthError(error.message), needsConfirmation: false };
     }
 
+    // For an email that already has an account Supabase pretends it worked (to avoid revealing who is registered), sends
+    // no email, and returns a user with no identities. Say so plainly instead of showing a verify page nobody can finish.
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      awaiting.current = false;
+      return { error: tr("auth.err.alreadyRegistered"), needsConfirmation: false };
+    }
+
     // Supabase returns a user but no session when email confirmation is required.
     if (!data.session) {
       writePending(email);

@@ -149,7 +149,7 @@ export function ProfileSetupScreen({ onClose }: { onClose?: () => void } = {}) {
       <div className="enter-rise relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 px-4 pb-8 pt-4">
         <div className="flex flex-col items-start gap-3 px-1">
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] border border-[var(--glass-1-border)] shadow-[0_8px_24px_var(--shadow-color)]   ">
-            <SynthiaMark className="h-8 w-8" />
+            <SynthiaMark className="h-10 w-10" />
           </span>
           <div className="flex flex-col gap-1">
             <p className="text-[1.9rem] font-extrabold leading-[1.1] tracking-tight">

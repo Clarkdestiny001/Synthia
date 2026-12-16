@@ -95,7 +95,6 @@
 
 /* Synthia's picture has a transparent background, so it sits straight on the scene. */
 .home-hero-art {
-  filter: drop-shadow(0 10px 28px rgba(60, 40, 180, 0.35));
-  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 80%, transparent 100%);
 }

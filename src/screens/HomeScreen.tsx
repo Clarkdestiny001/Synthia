@@ -210,15 +210,15 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
       <div className="home-scene" aria-hidden="true" />
       <div className="enter-rise mx-auto flex max-w-xl flex-col gap-4 px-4 pb-4 pt-2 sm:px-8">
         {/* Greeting and Synthia */}
-        <section className="relative h-[10.5rem]">
+        <section className="relative h-[12.75rem]">
           <img
             src="/home/synthia-hero.webp"
             alt=""
             draggable={false}
             onError={(event) => (event.currentTarget.style.display = "none")}
-            className="home-hero-art pointer-events-none absolute -end-1 top-0 h-full w-auto max-w-[48%] select-none object-cover object-top"
+            className="home-hero-art pointer-events-none absolute end-0 top-0 h-full w-[44%] select-none object-cover object-top"
           />
-          <div className="relative flex max-w-[54%] flex-col gap-1 pt-3">
+          <div className="relative flex max-w-[54%] flex-col gap-1 pt-6">
             <p className="h-accent text-[0.76rem] font-semibold uppercase tracking-[0.03em]">
               {userName ? t("home.greetingName", { greeting: t(greetingKey()), name: userName }) : t(greetingKey())}
             </p>

@@ -18,8 +18,8 @@ export function AppHeader({ onOpenProfile, overlay = false }: { onOpenProfile: (
       }`}
     >
       <div className="mx-auto flex max-w-3xl items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <SynthiaMark className={overlay ? "h-6 w-6" : "h-5 w-5"} />
+        <div className="flex items-center gap-2">
+          <SynthiaMark className={overlay ? "h-8 w-8" : "h-7 w-7"} />
           <span className={`font-semibold tracking-tight text-text-primary ${overlay ? "text-[1.2rem]" : "text-[1.0625rem]"}`}>
             Synthia
           </span>

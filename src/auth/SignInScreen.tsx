@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { authStepOf, goBack, pushAuthEntry, replaceAuthStep } from "../navigation/appHistory";
-import { BackIcon, CheckIcon } from "../components/icons";
+import { BackIcon, CheckIcon, ChevronRightIcon } from "../components/icons";
 import { useT } from "../i18n";
 import { useAuth } from "./AuthProvider";
-import { AuthShell, LogoTile, OpeningEnvelope, softEdges } from "./AuthParts";
+import { AuthShell, LogoTile, OpeningEnvelope } from "./AuthParts";
 import { AppleIcon, EyeIcon, GoogleIcon, LockOutlineIcon, MailOutlineIcon } from "./authIcons";
 
 interface SignInScreenProps {
@@ -13,18 +13,22 @@ interface SignInScreenProps {
 type Mode = "signin" | "signup";
 type View = "form" | "verify" | "magic" | "expired";
 
-const POLL_MS = 5000;
-const MAX_POLLS = 40;
 const RESEND_WAIT = 30;
 
 const fieldClass =
   "h-11 w-full rounded-full border border-[#5b4fd0]/60 bg-[#0d0f4d]/70 ps-11 pe-4 text-[0.95rem] text-white placeholder:text-[#8d8ac4] transition focus:border-[#a58bff] focus:outline-none focus:ring-2 focus:ring-[#8b6cff]/40";
 
+const fieldLight =
+  "h-11 w-full rounded-[0.9rem] border border-[#ddd6f7] bg-white ps-11 pe-4 text-[0.95rem] text-[#15153f] placeholder:text-[#9a97c0] transition focus:border-[#7b4dff] focus:outline-none focus:ring-2 focus:ring-[#7b4dff]/25";
+
+const cardButton =
+  "relative flex h-11 w-full items-center justify-center rounded-[0.9rem] bg-gradient-to-r from-[#7b4dff] to-[#4f27d6] px-6 text-[0.95rem] font-semibold text-white shadow-[0_6px_16px_rgba(90,46,224,0.4)] transition active:scale-[0.98] disabled:opacity-60";
+
+const cardSocial =
+  "flex h-11 items-center justify-center gap-2 rounded-[0.9rem] border border-[#ddd6f7] bg-white px-3 text-[0.95rem] font-semibold text-[#15153f] transition active:scale-[0.98] disabled:opacity-60";
+
 const primaryButton =
   "flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#7b4dff] to-[#5a2ee0] px-6 text-[0.95rem] font-semibold text-white shadow-[0_8px_22px_rgba(106,64,240,0.5)] ring-1 ring-white/15 transition active:scale-[0.98] disabled:opacity-60";
-
-const socialButton =
-  "flex h-11 w-full items-center justify-center gap-2.5 rounded-full bg-white px-5 text-[0.95rem] font-semibold text-[#15153f] shadow-[0_4px_16px_rgba(0,0,0,0.28)] transition active:scale-[0.98] disabled:opacity-60";
 
 const errorClass = "px-1 text-center text-[0.85rem] leading-snug text-[#ff9d8a]";
 
@@ -44,10 +48,10 @@ function withEmail(text: string, email: string): ReactNode {
   );
 }
 
-function Field({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+function Field({ icon, children, light = false }: { icon: ReactNode; children: ReactNode; light?: boolean }) {
   return (
     <div className="relative">
-      <span className="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 text-[#a9a5e6]">{icon}</span>
+      <span className={`pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 ${light ? "text-[#6a3df0]" : "text-[#a9a5e6]"}`}>{icon}</span>
       {children}
     </div>
   );
@@ -138,23 +142,14 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     [checkVerified, verifyEmail, password]
   );
 
-  // While waiting: look again every few seconds (covers a link opened in another browser) and the moment the tab is back in view.
+  // When the person comes back to this tab (from their mail app, say), look once whether the account is verified.
   useEffect(() => {
     if (view !== "verify") return;
-    let polls = 0;
-    const id = window.setInterval(() => {
-      if (document.hidden || polls >= MAX_POLLS) return;
-      polls += 1;
-      void runCheck(true);
-    }, POLL_MS);
     function onVisible() {
       if (!document.hidden) void runCheck(true);
     }
     document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [view, runCheck]);
 
   function switchMode(next: Mode) {
@@ -358,44 +353,57 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     );
   }
 
+  const isSignup = mode === "signup";
+  const [titleBefore, titleAccent = "", titleAfter = ""] = (isSignup ? t("auth.signupTitle") : t("auth.signinTitle")).split("*");
+  const busy = submitting || provider !== null;
+
   return (
     <AuthShell>
       {backButton}
-      <div className={column}>
-        <div className="auth-rise flex flex-col items-center gap-1 pt-9 text-center">
+      <div className="flex min-h-dvh w-full max-w-md flex-col justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <header className="auth-rise flex items-center justify-center gap-2.5 pt-1">
           <LogoTile />
-          <h1 className="pt-1.5 text-[1.6rem] font-extrabold leading-none tracking-tight">Synthia</h1>
-          <p className="text-[0.85rem] text-[#c3c0ef]">{t("auth.tagline")}</p>
-        </div>
+          <h1 className="text-[1.75rem] font-extrabold leading-none tracking-tight">Synthia</h1>
+        </header>
 
-        <div className="auth-settle -mb-3 mt-1 h-[clamp(8.5rem,23dvh,13.5rem)] w-[min(17rem,78vw)] shrink-0" style={{ animationDelay: "0.1s" }}>
-          <img
-            src="/auth/character.webp"
-            alt=""
-            draggable={false}
-            className="h-full w-full select-none object-cover object-top"
-            style={softEdges("68%")}
+        {/* The character takes whatever height is left, so the page never has dead space. The card covers her hips. */}
+        <div className="auth-settle relative -mb-8 min-h-[9rem] max-h-[27rem] flex-1" style={{ animationDelay: "0.1s" }}>
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-[10%] bottom-[8%] top-[8%] rounded-full bg-[radial-gradient(closest-side,rgba(124,77,255,0.5),rgba(124,77,255,0))] blur-xl"
           />
+          <img src="/auth/presenter.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full select-none object-contain object-bottom" />
         </div>
 
-        <div className="auth-rise relative flex w-full max-w-[20rem] flex-col gap-2.5" style={{ animationDelay: "0.2s" }}>
-          <button type="button" onClick={() => void handleProvider("apple")} disabled={provider !== null || submitting} className={socialButton}>
-            <AppleIcon className="h-5 w-5" />
-            {t("auth.continueApple")}
-          </button>
-          <button type="button" onClick={() => void handleProvider("google")} disabled={provider !== null || submitting} className={socialButton}>
-            <GoogleIcon className="h-5 w-5" />
-            {t("auth.continueGoogle")}
-          </button>
+        <section className="auth-rise relative z-10 flex flex-col gap-2.5 rounded-[1.6rem] bg-white p-4 text-[#15153f] shadow-[0_18px_50px_rgba(5,6,40,0.55)]" style={{ animationDelay: "0.2s" }}>
+          <div className="flex flex-col gap-0.5 text-center">
+            <h2 className="text-[1.4rem] font-extrabold leading-tight tracking-tight">
+              {titleBefore}
+              <span className="text-[#6a3df0]">{titleAccent}</span>
+              {titleAfter}
+            </h2>
+            <p className="text-[0.82rem] text-[#5c5a85]">{isSignup ? t("auth.signupSub") : t("auth.signinSub")}</p>
+          </div>
 
-          <div className="flex items-center gap-3 py-0.5 text-[0.85rem] text-[#9d9ad0]">
-            <span className="h-px flex-1 bg-white/15" />
-            {t("auth.or")}
-            <span className="h-px flex-1 bg-white/15" />
+          <div role="tablist" className="grid grid-cols-2 gap-1 rounded-[0.9rem] bg-[#efebfd] p-1">
+            {(["signup", "signin"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                role="tab"
+                aria-selected={mode === item}
+                onClick={() => mode !== item && switchMode(item)}
+                className={`h-9 rounded-[0.7rem] text-[0.9rem] font-semibold transition ${
+                  mode === item ? "bg-gradient-to-b from-[#7b4dff] to-[#5a2ee0] text-white shadow-[0_3px_8px_rgba(90,46,224,0.35)]" : "text-[#1b1b4a]"
+                }`}
+              >
+                {item === "signup" ? t("auth.signUp") : t("auth.signIn")}
+              </button>
+            ))}
           </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
-            <Field icon={<MailOutlineIcon className="h-5 w-5" />}>
+            <Field light icon={<MailOutlineIcon className="h-5 w-5" />}>
               <input
                 type="email"
                 required
@@ -404,70 +412,77 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder={t("auth.email")}
-                className={fieldClass}
+                className={fieldLight}
               />
             </Field>
-            <Field icon={<LockOutlineIcon className="h-5 w-5" />}>
+            <Field light icon={<LockOutlineIcon className="h-5 w-5" />}>
               <input
                 type={showPassword ? "text" : "password"}
                 required
-                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                autoComplete={isSignup ? "new-password" : "current-password"}
                 aria-label={t("auth.password")}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder={t("auth.password")}
-                className={`${fieldClass} pe-11`}
+                className={`${fieldLight} pe-11`}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((value) => !value)}
                 aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                 aria-pressed={showPassword}
-                className="absolute end-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-[#a9a5e6] active:scale-95"
+                className="absolute end-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-[#6a3df0] active:scale-95"
               >
                 <EyeIcon off={!showPassword} className="h-5 w-5" />
               </button>
             </Field>
-            <button type="submit" disabled={submitting || provider !== null} className={primaryButton}>
-              {submitting
-                ? mode === "signin"
-                  ? t("auth.signingIn")
-                  : t("auth.creatingAccount")
-                : mode === "signin"
-                ? t("auth.signIn")
-                : t("auth.signUp")}
+            {!isSignup && (
+              <button
+                type="button"
+                onClick={() => void handleMagicLink()}
+                disabled={busy}
+                className="-my-1 self-end px-1 py-1.5 text-[0.85rem] font-semibold text-[#6a3df0]"
+              >
+                {t("auth.emailMeLink")}
+              </button>
+            )}
+            <button type="submit" disabled={busy} className={cardButton}>
+              {submitting ? (isSignup ? t("auth.creatingAccount") : t("auth.signingIn")) : isSignup ? t("auth.signUp") : t("auth.signIn")}
+              <ChevronRightIcon className="absolute end-4 h-4 w-4 rtl:rotate-180" />
             </button>
           </form>
 
           <div aria-live="polite">
             {error && (
-              <p role="alert" className={errorClass}>
+              <p role="alert" className="px-1 text-center text-[0.85rem] leading-snug text-[#c92f1c]">
                 {error}
               </p>
             )}
           </div>
 
-          <p className="text-center text-[0.88rem] text-[#c3c0ef]">
-            {mode === "signin" ? t("auth.noAccountQ") : t("auth.haveAccountQ")}{" "}
-            <button
-              type="button"
-              onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}
-              className="-my-2 px-1 py-2 font-semibold text-[#b79cff] underline underline-offset-4"
-            >
-              {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
+          <div className="flex items-center gap-3 text-[0.8rem] text-[#6b6990]">
+            <span className="h-px flex-1 bg-[#e6e1fa]" />
+            {t("auth.orContinueWith")}
+            <span className="h-px flex-1 bg-[#e6e1fa]" />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button type="button" onClick={() => void handleProvider("google")} disabled={busy} className={cardSocial}>
+              <GoogleIcon className="h-5 w-5" />
+              Google
             </button>
-          </p>
-          {mode === "signin" && (
-            <button
-              type="button"
-              onClick={() => void handleMagicLink()}
-              disabled={submitting}
-              className="-my-1 self-center px-2 py-2 text-[0.85rem] text-[#a9a5e6] underline underline-offset-4"
-            >
-              {t("auth.emailMeLink")}
+            <button type="button" onClick={() => void handleProvider("apple")} disabled={busy} className={cardSocial}>
+              <AppleIcon className="h-5 w-5" />
+              Apple
             </button>
-          )}
-        </div>
+          </div>
+        </section>
+
+        <p className="auth-rise pt-3 text-center text-[0.88rem] text-[#c3c0ef]" style={{ animationDelay: "0.3s" }}>
+          {isSignup ? t("auth.haveAccountQ") : t("auth.noAccountQ")}{" "}
+          <button type="button" onClick={() => switchMode(isSignup ? "signin" : "signup")} className="-my-2 px-1 py-2 font-semibold text-[#b79cff]">
+            {isSignup ? t("auth.signIn") : t("auth.signUp")}
+          </button>
+        </p>
       </div>
     </AuthShell>
   );

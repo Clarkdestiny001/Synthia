@@ -1,9 +1,34 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import "../styles/auth-motion.css";
 import { SparkIcon } from "./authIcons";
 
 /** The sign-up, verify and welcome pages always use Synthia's midnight navy and purple, whatever theme the app uses. */
+const NAVY = "#0a0c3d";
+
 export function AuthShell({ children, className = "" }: { children: ReactNode; className?: string }) {
+  // The phone's status bar and the page edge take their colour from the page, not from this component, so set both
+  // while an auth page is open and put them back afterwards.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previousBackground = root.style.backgroundColor;
+    root.style.backgroundColor = NAVY;
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const created = !meta;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    const previousColor = meta.getAttribute("content");
+    meta.setAttribute("content", NAVY);
+    return () => {
+      root.style.backgroundColor = previousBackground;
+      if (created) meta?.remove();
+      else if (previousColor === null) meta?.removeAttribute("content");
+      else meta?.setAttribute("content", previousColor);
+    };
+  }, []);
+
   return (
     <div
       className={`relative flex min-h-dvh flex-col items-center overflow-x-hidden text-white ${className}`}

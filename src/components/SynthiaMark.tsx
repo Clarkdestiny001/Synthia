@@ -1,20 +1,19 @@
 interface SynthiaMarkProps {
+  /** Sets the size of the whole mark, for example "h-7 w-7". */
   className?: string;
 }
 
 /**
- * Original mark: two soft converging strokes meeting at a point, with a
- * small floating spark above, read as an attentive presence (the "someone
- * on the other end") rather than a literal letterform or any borrowed
- * ring/lens motif from another product's branding.
+ * The Synthia logo: the supplied S on a soft light tile, so its dark top stays readable
+ * in both the light and the dark theme. The logo artwork itself is untouched.
  */
 export function SynthiaMark({ className = "" }: SynthiaMarkProps) {
   return (
-    <svg viewBox="0 0 32 32" className={className} fill="none" aria-hidden="true">
-      <path d="M16 9c-4 5.5-7.5 11.5-9.5 17" stroke="var(--accent-strong)" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M16 9c4 5.5 7.5 11.5 9.5 17" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M11 21.5h10" stroke="var(--accent-strong)" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.55" />
-      <circle cx="16" cy="6" r="2.1" fill="var(--accent)" />
-    </svg>
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-[28%] bg-gradient-to-br from-[#f3f0ff] to-[#cfc6ff] ${className}`}
+    >
+      <img src="/auth/logo.webp" alt="" draggable={false} className="h-[66%] w-auto select-none" />
+    </span>
   );
 }
