@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { CheckIcon, ChevronRightIcon, UserIcon } from "../components/icons";
+import { BackIcon, CheckIcon, ChevronRightIcon, UserIcon } from "../components/icons";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { useSystemAppearance } from "../theme/ThemeProvider";
 import { cleanName, validateSignUpProfile, type Gender } from "../lib/userProfile";
@@ -62,7 +62,8 @@ function GenderGlyph({ kind }: { kind: Gender }) {
  * Second step of making an account. Shown once, right after the email is
  * verified (and to older accounts that never gave these details).
  */
-export function ProfileSetupScreen() {
+/** Name, date of birth and gender. Opened from Account details, whenever the person chooses to add them. */
+export function ProfileSetupScreen({ onClose }: { onClose?: () => void } = {}) {
   // Part of creating an account, so it also looks like the phone.
   useSystemAppearance();
   const { t, language } = useT();
@@ -108,7 +109,7 @@ export function ProfileSetupScreen() {
     setSubmitting(true);
     const { error: saveError } = await saveProfile({ name: cleanName(name), dateOfBirth, gender });
     if (saveError) setError(saveError);
-    // On success the account updates and the app moves on by itself.
+    else onClose?.();
     setSubmitting(false);
   }
 
@@ -125,6 +126,16 @@ export function ProfileSetupScreen() {
       />
 
       <div className="relative z-10 flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))]">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t("common.back")}
+            className="me-2 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] active:scale-95"
+          >
+            <BackIcon className="h-5 w-5 rtl:rotate-180" />
+          </button>
+        )}
         <div className="flex items-center gap-2" aria-label={t("auth.setup.step")}>
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-text-primary ">
             <CheckIcon className="h-3.5 w-3.5" />
@@ -274,6 +285,7 @@ export function ProfileSetupScreen() {
           </div>
         </form>
 
+        {!onClose && (
         <button
           type="button"
           onClick={() => void signOut()}
@@ -281,6 +293,7 @@ export function ProfileSetupScreen() {
         >
           {t("auth.setup.differentAccount")}
         </button>
+        )}
       </div>
     </div>
   );

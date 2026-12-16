@@ -4,7 +4,8 @@ import { formatDate, tr, useT } from "../../i18n";
 import { EditProfilePictureSheet } from "../../components/EditProfilePictureSheet";
 import { UserAvatar } from "../../components/UserAvatar";
 import { supabase } from "../../lib/supabase";
-import { cleanName, readUserProfile } from "../../lib/userProfile";
+import { cleanName, isProfileComplete, readUserProfile } from "../../lib/userProfile";
+import { ProfileSetupScreen } from "../../auth/ProfileSetupScreen";
 import { Field, PrimaryButton } from "./ui";
 
 function formatBirthDate(value?: string): string {
@@ -24,6 +25,7 @@ export function AccountDetailsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [pictureOpen, setPictureOpen] = useState(false);
+  const [completeOpen, setCompleteOpen] = useState(false);
 
   const cleaned = cleanName(name);
   const changed = cleaned !== (profile.name ?? "");
@@ -56,6 +58,15 @@ export function AccountDetailsPage() {
           {profile.avatarUrl ? t("profile.account.change") : t("profile.account.add")}
         </button>
       </div>
+      {!isProfileComplete(user) && (
+        <button
+          type="button"
+          onClick={() => setCompleteOpen(true)}
+          className="self-start rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-4 py-2 text-caption font-semibold text-accent active:scale-95"
+        >
+          {t("profile.account.complete")}
+        </button>
+      )}
       <Field id="acct-name" label={t("profile.account.name")} value={name} onChange={setName} autoComplete="name" maxLength={40} />
       <Field id="acct-email" label={t("profile.account.email")} value={user?.email ?? ""} readOnly />
       <Field id="acct-dob" label={t("profile.account.dob")} value={formatBirthDate(profile.dateOfBirth)} readOnly />
@@ -75,6 +86,11 @@ export function AccountDetailsPage() {
       </PrimaryButton>
     </form>
     {pictureOpen && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
+    {completeOpen && (
+      <div className="fixed inset-0 z-50 overflow-y-auto">
+        <ProfileSetupScreen onClose={() => setCompleteOpen(false)} />
+      </div>
+    )}
     </>
   );
 }

@@ -17,9 +17,9 @@ import { SYNTHIA_ID } from "./characters/synthia";
 import { ServiceCenter } from "./components/ServiceCenter";
 import { ReportFlow } from "./components/ReportFlow";
 import { ProactiveBanner } from "./components/ProactiveBanner";
-import { displayFirstName, isProfileComplete } from "./lib/userProfile";
+import { displayFirstName } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
-import { ProfileSetupScreen } from "./auth/ProfileSetupScreen";
+import { WelcomeScreen } from "./auth/WelcomeScreen";
 import { canGoBack, currentState, goBack, handleOverlayPop, inAuth, initHistory, leaveAuth, parsePath, pushAuthEntry, pushScreen } from "./navigation/appHistory";
 
 interface CharacterView {
@@ -47,7 +47,7 @@ function CenteredMessage({ label }: { label: string }) {
 
 function AppShell() {
   const { t } = useT();
-  const { user, loading: authLoading, linkError, clearLinkError } = useAuth();
+  const { user, loading: authLoading, linkError, clearLinkError, welcomePending, dismissWelcome } = useAuth();
 
   const [route, setRoute] = useState<RouteKey>("home");
   const [showProfile, setShowProfile] = useState(() =>
@@ -250,8 +250,10 @@ function AppShell() {
   }
 
   function renderScreen(): ReactElement {
-    // Second step of making an account: ask for name, date of birth and gender.
-    if (!authLoading && user && !isProfileComplete(user)) return <ProfileSetupScreen />;
+    // Right after an email is verified: one welcome page, no questions. Profile details are added later, inside the app.
+    if (!authLoading && user && welcomePending) return <WelcomeScreen onEnter={dismissWelcome} />;
+    // A sign-up link that expired or was already used, opened with nobody signed in: ask for a new one.
+    if (!authLoading && !user && linkError) return <SignInScreen onBack={clearLinkError} />;
 
     if (showProfile && !characterView) {
       // While the saved sign-in is still being read, do not flash the sign-in screen (it uses the phone's appearance).

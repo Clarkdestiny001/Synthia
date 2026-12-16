@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { supabase, isSupabaseConfigured } from "../lib/supabase";
+import { supabase, isSupabaseConfigured, INITIAL_URL } from "../lib/supabase";
 import type { Gender } from "../lib/userProfile";
 import { tr } from "../i18n/store";
 
@@ -27,6 +27,15 @@ interface AuthContextValue {
   savePicture: (url: string | null) => Promise<{ error: string | null }>;
   /** Saves the interface language on the account, so it follows the person across devices. */
   saveLanguage: (code: string) => Promise<{ error: string | null }>;
+  /** Starts Apple or Google sign-in. On success the page leaves for the provider, so a result only comes back on a problem. */
+  signInWithProvider: (provider: "apple" | "google") => Promise<{ error: string | null }>;
+  /** Checks right now whether the account has been verified (here or in another tab). */
+  checkVerified: (email: string, password: string) => Promise<{ verified: boolean; error: string | null }>;
+  /** The email the person is waiting to verify, kept for this tab only. */
+  pendingEmail: string;
+  /** True once, right after an account is verified, until the welcome page is dismissed. */
+  welcomePending: boolean;
+  dismissWelcome: () => void;
   /** Sends the confirmation email again. */
   resendConfirmation: (email: string) => Promise<{ error: string | null }>;
   /** Set when the person opened an email link that was expired or already used. */
@@ -51,11 +60,36 @@ function siteUrl(): string {
 
 /** Reads a problem Supabase puts in the address when an email link fails. */
 function readLinkError(): string | null {
-  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const params = new URLSearchParams(INITIAL_URL.hash.replace(/^#/, ""));
   const code = params.get("error_code");
   if (!code && !params.get("error")) return null;
   if (code === "otp_expired") return tr("auth.err.linkExpired");
   return tr("auth.err.linkFailed");
+}
+
+/** True when the address the page opened with is the end of a sign-up confirmation link. */
+function openedFromSignupLink(): boolean {
+  const params = new URLSearchParams(INITIAL_URL.hash.replace(/^#/, ""));
+  return params.get("type") === "signup" && Boolean(params.get("access_token"));
+}
+
+const PENDING_KEY = "synthia.pendingEmail";
+
+function readPending(): string {
+  try {
+    return window.sessionStorage.getItem(PENDING_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writePending(email: string) {
+  try {
+    if (email) window.sessionStorage.setItem(PENDING_KEY, email);
+    else window.sessionStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* private mode: the email just isn't remembered */
+  }
 }
 
 function notConfiguredError(): string {
@@ -95,6 +129,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [pendingEmail, setPendingEmail] = useState(readPending);
+  // Arriving from the sign-up link shows the welcome page. So does the page that was waiting for that link.
+  const [welcomePending, setWelcomePending] = useState(openedFromSignupLink);
+  const awaiting = useRef(Boolean(readPending()));
+  const welcomeHandled = useRef(false);
 
   useEffect(() => {
     const problem = readLinkError();
@@ -113,16 +152,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth
       .getSession()
       .then(({ data }) => {
-        if (active) setSession(data.session);
+        if (!active) return;
+        setSession(data.session);
+        if (!data.session) setWelcomePending(false);
+        else if (openedFromSignupLink()) welcomeHandled.current = true;
       })
       .catch(() => undefined)
       .finally(() => {
         if (active) setLoading(false);
       });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setLoading(false);
+      if (nextSession && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) finishVerification();
     });
 
     return () => {
@@ -152,6 +195,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ): Promise<{ error: string | null; needsConfirmation: boolean }> {
     if (!isSupabaseConfigured) return { error: notConfiguredError(), needsConfirmation: false };
 
+    awaiting.current = true;
+    welcomeHandled.current = false;
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -159,10 +204,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         emailRedirectTo: siteUrl(),
       },
     });
-    if (error) return { error: mapAuthError(error.message), needsConfirmation: false };
+    if (error) {
+      awaiting.current = false;
+      return { error: mapAuthError(error.message), needsConfirmation: false };
+    }
 
     // Supabase returns a user but no session when email confirmation is required.
+    if (!data.session) {
+      writePending(email);
+      setPendingEmail(email);
+    }
     return { error: null, needsConfirmation: !data.session };
+  }
+
+  async function signInWithProvider(provider: "apple" | "google"): Promise<{ error: string | null }> {
+    if (!isSupabaseConfigured) return { error: notConfiguredError() };
+    // Ask Supabase which sign-in providers are switched on, so a provider that is off never sends the person to an error page.
+    try {
+      const env = import.meta.env as unknown as Record<string, string | undefined>;
+      const response = await fetch(`${env.VITE_SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: env.VITE_SUPABASE_ANON_KEY ?? "" } });
+      if (response.ok) {
+        const settings = (await response.json()) as { external?: Record<string, boolean> };
+        if (settings.external && settings.external[provider] === false) return { error: tr("auth.err.providerOff") };
+      }
+    } catch {
+      // The check itself failed (offline, blocked). Let the provider answer for itself.
+    }
+    const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: siteUrl() } });
+    return { error: error ? tr("auth.err.providerOff") : null };
+  }
+
+  /** Verified while this page was waiting (link opened in another tab, or the button pressed). Runs once. */
+  function finishVerification() {
+    if (!awaiting.current || welcomeHandled.current) return;
+    welcomeHandled.current = true;
+    awaiting.current = false;
+    writePending("");
+    setPendingEmail("");
+    setWelcomePending(true);
+  }
+
+  async function checkVerified(email: string, password: string): Promise<{ verified: boolean; error: string | null }> {
+    if (!isSupabaseConfigured) return { verified: false, error: notConfiguredError() };
+    // Verified in another tab of this browser: the session is already saved here.
+    const existing = await supabase.auth.getSession();
+    if (existing.data.session) {
+      finishVerification();
+      return { verified: true, error: null };
+    }
+    if (!password) return { verified: false, error: tr("auth.err.confirmFirst") };
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return { verified: false, error: mapAuthError(error.message) };
+    finishVerification();
+    return { verified: true, error: null };
   }
 
   async function resendConfirmation(email: string): Promise<{ error: string | null }> {
@@ -244,6 +338,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveProfile,
     savePicture,
     saveLanguage,
+    signInWithProvider,
+    checkVerified,
+    pendingEmail,
+    welcomePending,
+    dismissWelcome: () => setWelcomePending(false),
     resendConfirmation,
     linkError,
     clearLinkError: () => setLinkError(null),
