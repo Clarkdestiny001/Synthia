@@ -1,17 +1,33 @@
 import { useEffect, type CSSProperties, type ReactNode } from "react";
 import "../styles/auth-motion.css";
+import { useTheme, useSystemAppearance } from "../theme/ThemeProvider";
 import { SparkIcon } from "./authIcons";
 
-/** The sign-up, verify and welcome pages always use Synthia's midnight navy and purple, whatever theme the app uses. */
+/**
+ * Synthia's midnight navy and the pale lavender used in light mode. The welcome page is always navy (it is a night
+ * sky); every other auth page follows the phone's own light or dark appearance, live.
+ */
 const NAVY = "#0a0c3d";
+const LAVENDER = "#f3f0ff";
 
-export function AuthShell({ children, className = "" }: { children: ReactNode; className?: string }) {
+const DARK_BACKGROUND =
+  "radial-gradient(90% 42% at 50% 0%, #1d1583 0%, rgba(29,21,131,0) 72%), radial-gradient(70% 38% at 100% 100%, #2b1685 0%, rgba(43,22,133,0) 68%), #0a0c3d";
+const LIGHT_BACKGROUND =
+  "radial-gradient(90% 42% at 50% 0%, #e2d9ff 0%, rgba(226,217,255,0) 72%), radial-gradient(70% 38% at 100% 100%, #d6d0ff 0%, rgba(214,208,255,0) 68%), #f3f0ff";
+
+function FollowSystem() {
+  useSystemAppearance();
+  return null;
+}
+
+function Shell({ tone, children, className }: { tone: "light" | "dark"; children: ReactNode; className: string }) {
+  const color = tone === "light" ? LAVENDER : NAVY;
   // The phone's status bar and the page edge take their colour from the page, not from this component, so set both
   // while an auth page is open and put them back afterwards.
   useEffect(() => {
     const root = document.documentElement;
     const previousBackground = root.style.backgroundColor;
-    root.style.backgroundColor = NAVY;
+    root.style.backgroundColor = color;
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     const created = !meta;
     if (!meta) {
@@ -20,26 +36,48 @@ export function AuthShell({ children, className = "" }: { children: ReactNode; c
       document.head.appendChild(meta);
     }
     const previousColor = meta.getAttribute("content");
-    meta.setAttribute("content", NAVY);
+    meta.setAttribute("content", color);
     return () => {
       root.style.backgroundColor = previousBackground;
       if (created) meta?.remove();
       else if (previousColor === null) meta?.removeAttribute("content");
       else meta?.setAttribute("content", previousColor);
     };
-  }, []);
+  }, [color]);
 
   return (
     <div
-      className={`relative flex min-h-dvh flex-col items-center overflow-x-hidden text-white ${className}`}
-      style={{
-        background:
-          "radial-gradient(90% 42% at 50% 0%, #1d1583 0%, rgba(29,21,131,0) 72%), radial-gradient(70% 38% at 100% 100%, #2b1685 0%, rgba(43,22,133,0) 68%), #0a0c3d",
-      }}
+      data-tone={tone}
+      className={`auth-shell relative flex min-h-dvh flex-col items-center overflow-x-hidden text-[color:var(--a-text)] ${className}`}
+      style={{ background: tone === "light" ? LIGHT_BACKGROUND : DARK_BACKGROUND }}
     >
       {children}
     </div>
   );
+}
+
+function AdaptiveShell({ children, className }: { children: ReactNode; className: string }) {
+  const { theme } = useTheme();
+  return (
+    <>
+      <FollowSystem />
+      <Shell tone={theme} className={className}>
+        {children}
+      </Shell>
+    </>
+  );
+}
+
+/** `tone="dark"` pins the page to the night-sky look; the default follows the phone's appearance. */
+export function AuthShell({ children, className = "", tone }: { children: ReactNode; className?: string; tone?: "dark" }) {
+  if (tone === "dark") {
+    return (
+      <Shell tone="dark" className={className}>
+        {children}
+      </Shell>
+    );
+  }
+  return <AdaptiveShell className={className}>{children}</AdaptiveShell>;
 }
 
 /** Fades the artwork's baked-in glow out on every side, so it melts into the page instead of ending in a box. */
@@ -68,7 +106,8 @@ function Twinkle({ className, delay }: { className: string; delay: string }) {
  * then the flap and letter rise out of it. At rest the two halves line up into the original picture.
  */
 export function OpeningEnvelope() {
-  return (
+  const { theme } = useTheme();
+  const art = (
     <div className="relative mx-auto aspect-[420/382] w-[min(13.5rem,58vw)]">
       <span
         aria-hidden="true"
@@ -97,6 +136,13 @@ export function OpeningEnvelope() {
       <Twinkle className="start-[8%] top-[10%]" delay="0s" />
       <Twinkle className="end-[6%] top-[4%]" delay="0.9s" />
       <Twinkle className="start-[2%] top-[62%]" delay="1.7s" />
+    </div>
+  );
+  // The artwork's soft navy glow is made for a dark page. On a light page it sits on its own midnight tile instead.
+  if (theme !== "light") return art;
+  return (
+    <div className="mx-auto w-fit rounded-[2rem] bg-[radial-gradient(90%_90%_at_50%_30%,#241a8f,#0a0c3d)] p-3 shadow-[0_16px_40px_rgba(40,25,130,0.35)]">
+      {art}
     </div>
   );
 }

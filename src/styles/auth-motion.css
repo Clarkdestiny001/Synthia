@@ -57,3 +57,83 @@
   }
   .auth-ping { opacity: 0; }
 }
+
+/* Colours the auth pages share. The dark set is the default; the light set is used when the phone is in light mode. */
+.auth-shell {
+  --a-text: #ffffff;
+  --a-muted: #c3c0ef;
+  --a-accent: #b79cff;
+  --a-edge: rgba(255, 255, 255, 0.2);
+  --a-edge-bg: rgba(255, 255, 255, 0.05);
+  --a-error: #ff9d8a;
+  --a-field-border: rgba(91, 79, 208, 0.6);
+  --a-field-bg: rgba(13, 15, 77, 0.7);
+  --a-field-hint: #8d8ac4;
+  --a-field-icon: #a9a5e6;
+}
+.auth-shell[data-tone="light"] {
+  --a-text: #15153f;
+  --a-muted: #5c5a85;
+  --a-accent: #6a3df0;
+  --a-edge: rgba(21, 21, 63, 0.14);
+  --a-edge-bg: rgba(255, 255, 255, 0.7);
+  --a-error: #c92f1c;
+  --a-field-border: #ddd6f7;
+  --a-field-bg: #ffffff;
+  --a-field-hint: #9a97c0;
+  --a-field-icon: #6a3df0;
+}
+
+/* The welcome page's night sky: three layers of stars at different sizes, a soft nebula, and one faint orbit. */
+.auth-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 30% at 15% 78%, rgba(108, 62, 214, 0.35), transparent 70%),
+    radial-gradient(55% 28% at 92% 38%, rgba(120, 70, 230, 0.28), transparent 70%),
+    radial-gradient(80% 36% at 50% 0%, rgba(54, 36, 170, 0.55), transparent 72%);
+}
+.auth-stars,
+.auth-stars-2 {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+}
+.auth-stars {
+  background-size: 260px 260px;
+  background-image:
+    radial-gradient(1.2px 1.2px at 24px 38px, #fff, transparent),
+    radial-gradient(1px 1px at 96px 150px, #cfc6ff, transparent),
+    radial-gradient(1.4px 1.4px at 180px 60px, #fff, transparent),
+    radial-gradient(1px 1px at 220px 210px, #e5deff, transparent),
+    radial-gradient(1px 1px at 60px 230px, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 140px 110px, #b9a6ff, transparent);
+  opacity: 0.8;
+}
+.auth-stars-2 {
+  background-size: 410px 410px;
+  background-image:
+    radial-gradient(1.8px 1.8px at 70px 90px, #fff, transparent),
+    radial-gradient(1.6px 1.6px at 300px 40px, #e5deff, transparent),
+    radial-gradient(2px 2px at 220px 320px, #fff, transparent),
+    radial-gradient(1.4px 1.4px at 370px 250px, #cfc6ff, transparent);
+  animation: auth-twinkle-all 4.5s ease-in-out infinite;
+}
+@keyframes auth-twinkle-all {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+.auth-orbit {
+  position: absolute;
+  left: 50%;
+  border-radius: 50%;
+  border: 1px solid rgba(150, 110, 255, 0.28);
+  box-shadow: 0 0 40px rgba(124, 77, 255, 0.18), inset 0 0 40px rgba(124, 77, 255, 0.12);
+  transform: translateX(-50%) rotate(-8deg);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-stars-2 { animation: none !important; opacity: 0.8; }
+}

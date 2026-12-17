@@ -16,7 +16,7 @@ type View = "form" | "verify" | "magic" | "expired";
 const RESEND_WAIT = 30;
 
 const fieldClass =
-  "h-11 w-full rounded-full border border-[#5b4fd0]/60 bg-[#0d0f4d]/70 ps-11 pe-4 text-[0.95rem] text-white placeholder:text-[#8d8ac4] transition focus:border-[#a58bff] focus:outline-none focus:ring-2 focus:ring-[#8b6cff]/40";
+  "h-11 w-full rounded-full border border-[color:var(--a-field-border)] bg-[color:var(--a-field-bg)] ps-11 pe-4 text-[0.95rem] text-[color:var(--a-text)] placeholder:text-[color:var(--a-field-hint)] transition focus:border-[#7b4dff] focus:outline-none focus:ring-2 focus:ring-[#8b6cff]/40";
 
 const fieldLight =
   "h-11 w-full rounded-[0.9rem] border border-[#ddd6f7] bg-white ps-11 pe-4 text-[0.95rem] text-[#15153f] placeholder:text-[#9a97c0] transition focus:border-[#7b4dff] focus:outline-none focus:ring-2 focus:ring-[#7b4dff]/25";
@@ -30,7 +30,7 @@ const cardSocial =
 const primaryButton =
   "flex h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#7b4dff] to-[#5a2ee0] px-6 text-[0.95rem] font-semibold text-white shadow-[0_8px_22px_rgba(106,64,240,0.5)] ring-1 ring-white/15 transition active:scale-[0.98] disabled:opacity-60";
 
-const errorClass = "px-1 text-center text-[0.85rem] leading-snug text-[#ff9d8a]";
+const errorClass = "px-1 text-center text-[0.85rem] leading-snug text-[color:var(--a-error)]";
 
 const EMAIL_MARK = "\u0001";
 
@@ -40,7 +40,7 @@ function withEmail(text: string, email: string): ReactNode {
   return (
     <>
       {before}
-      <span dir="ltr" className="font-semibold text-white">
+      <span dir="ltr" className="font-semibold text-[color:var(--a-text)]">
         {email}
       </span>
       {after}
@@ -51,7 +51,7 @@ function withEmail(text: string, email: string): ReactNode {
 function Field({ icon, children, light = false }: { icon: ReactNode; children: ReactNode; light?: boolean }) {
   return (
     <div className="relative">
-      <span className={`pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 ${light ? "text-[#6a3df0]" : "text-[#a9a5e6]"}`}>{icon}</span>
+      <span className={`pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 ${light ? "text-[#6a3df0]" : "text-[color:var(--a-field-icon)]"}`}>{icon}</span>
       {children}
     </div>
   );
@@ -241,7 +241,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       type="button"
       onClick={stepBack}
       aria-label={t("common.back")}
-      className="absolute start-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white transition active:scale-95"
+      className="absolute start-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--a-edge)] bg-[color:var(--a-edge-bg)] text-[color:var(--a-text)] transition active:scale-95"
     >
       <BackIcon className="h-5 w-5 rtl:rotate-180" />
     </button>
@@ -262,13 +262,13 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
             <h1 className="text-[1.6rem] font-extrabold leading-tight tracking-tight">{t("auth.verify.title")}</h1>
             {view === "verify" ? (
               <>
-                <p className="text-[0.95rem] text-[#c3c0ef]">{t("auth.verify.sentTo")}</p>
+                <p className="text-[0.95rem] text-[color:var(--a-muted)]">{t("auth.verify.sentTo")}</p>
                 <p dir="ltr" className="max-w-full break-all text-[1rem] font-semibold">
                   {verifyEmail}
                 </p>
               </>
             ) : (
-              <p className="text-[0.95rem] text-[#c3c0ef]">{withEmail(t("auth.checkLink", { email: EMAIL_MARK }), verifyEmail)}</p>
+              <p className="text-[0.95rem] text-[color:var(--a-muted)]">{withEmail(t("auth.checkLink", { email: EMAIL_MARK }), verifyEmail)}</p>
             )}
           </div>
 
@@ -285,13 +285,13 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               type="button"
               onClick={() => void handleResend()}
               disabled={submitting || cooldown > 0}
-              className="px-3 py-2 text-[0.9rem] font-medium text-[#b79cff] underline underline-offset-4 disabled:no-underline disabled:opacity-60"
+              className="px-3 py-2 text-[0.9rem] font-medium text-[color:var(--a-accent)] underline underline-offset-4 disabled:no-underline disabled:opacity-60"
             >
               {t("auth.resendEmail")}
               {cooldown > 0 ? ` (${cooldown})` : ""}
             </button>
             <div aria-live="polite" className="min-h-5">
-              {note && <p className="text-center text-[0.85rem] text-[#c3c0ef]">{note}</p>}
+              {note && <p className="text-center text-[0.85rem] text-[color:var(--a-muted)]">{note}</p>}
               {error && (
                 <p role="alert" className={errorClass}>
                   {error}
@@ -340,7 +340,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               {cooldown > 0 ? ` (${cooldown})` : ""}
             </button>
             <div aria-live="polite" className="min-h-5">
-              {note && <p className="text-center text-[0.85rem] text-[#c3c0ef]">{note}</p>}
+              {note && <p className="text-center text-[0.85rem] text-[color:var(--a-muted)]">{note}</p>}
               {error && (
                 <p role="alert" className={errorClass}>
                   {error}
@@ -375,7 +375,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
           <img src="/auth/presenter.webp" alt="" draggable={false} className="absolute inset-0 h-full w-full select-none object-contain object-bottom" />
         </div>
 
-        <section className="auth-rise relative z-10 flex flex-col gap-2.5 rounded-[1.6rem] bg-white p-4 text-[#15153f] shadow-[0_18px_50px_rgba(5,6,40,0.55)]" style={{ animationDelay: "0.2s" }}>
+        <section className="auth-rise relative z-10 flex flex-col gap-2.5 rounded-[1.6rem] bg-white p-4 text-[#15153f] shadow-[0_18px_50px_rgba(40,25,130,0.3)]" style={{ animationDelay: "0.2s" }}>
           <div className="flex flex-col gap-0.5 text-center">
             <h2 className="text-[1.4rem] font-extrabold leading-tight tracking-tight">
               {titleBefore}
@@ -477,9 +477,9 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
           </div>
         </section>
 
-        <p className="auth-rise pt-3 text-center text-[0.88rem] text-[#c3c0ef]" style={{ animationDelay: "0.3s" }}>
+        <p className="auth-rise pt-3 text-center text-[0.88rem] text-[color:var(--a-muted)]" style={{ animationDelay: "0.3s" }}>
           {isSignup ? t("auth.haveAccountQ") : t("auth.noAccountQ")}{" "}
-          <button type="button" onClick={() => switchMode(isSignup ? "signin" : "signup")} className="-my-2 px-1 py-2 font-semibold text-[#b79cff]">
+          <button type="button" onClick={() => switchMode(isSignup ? "signin" : "signup")} className="-my-2 px-1 py-2 font-semibold text-[color:var(--a-accent)]">
             {isSignup ? t("auth.signIn") : t("auth.signUp")}
           </button>
         </p>
