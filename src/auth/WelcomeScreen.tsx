@@ -21,7 +21,7 @@ export function WelcomeScreen({ onEnter }: WelcomeScreenProps) {
           <span className="text-[1.75rem] font-extrabold leading-none tracking-tight">Synthia</span>
         </header>
 
-        <div className="mt-3 w-[min(8rem,34vw)]">
+        <div className="mt-3">
           <GlowCheck />
         </div>
 
@@ -39,6 +39,7 @@ export function WelcomeScreen({ onEnter }: WelcomeScreenProps) {
             className="auth-float relative max-h-full w-auto select-none object-contain"
             style={{
               maxHeight: "clamp(11rem, 36dvh, 20rem)",
+              marginRight: "1.1rem",
               WebkitMaskImage: "linear-gradient(to bottom, #000 78%, transparent 100%)",
               maskImage: "linear-gradient(to bottom, #000 78%, transparent 100%)",
             }}

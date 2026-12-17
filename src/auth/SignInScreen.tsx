@@ -254,16 +254,16 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
     return (
       <AuthShell>
         {backButton}
-        <div className={column}>
-          <div className="auth-rise mt-14">
-            <OpeningEnvelope />
+        <div className={`${column} justify-center`}>
+          <div className="auth-rise">
+            <OpeningEnvelope large />
           </div>
           <div className="auth-rise mt-5 flex flex-col items-center gap-1.5 text-center" style={{ animationDelay: "0.15s" }}>
-            <h1 className="text-[1.6rem] font-extrabold leading-tight tracking-tight">{t("auth.verify.title")}</h1>
+            <h1 className="text-[1.9rem] font-extrabold leading-tight tracking-tight">{t("auth.verify.title")}</h1>
             {view === "verify" ? (
               <>
-                <p className="text-[0.95rem] text-[color:var(--a-muted)]">{t("auth.verify.sentTo")}</p>
-                <p dir="ltr" className="max-w-full break-all text-[1rem] font-semibold">
+                <p className="text-[1.05rem] text-[color:var(--a-muted)]">{t("auth.verify.sentTo")}</p>
+                <p dir="ltr" className="max-w-full break-all text-[1.1rem] font-semibold">
                   {verifyEmail}
                 </p>
               </>

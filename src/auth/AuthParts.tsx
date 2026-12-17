@@ -105,10 +105,10 @@ function Twinkle({ className, delay }: { className: string; delay: string }) {
  * The supplied envelope artwork. It "opens" by splitting the one picture in two: the front pocket settles first,
  * then the flap and letter rise out of it. At rest the two halves line up into the original picture.
  */
-export function OpeningEnvelope() {
+export function OpeningEnvelope({ large = false }: { large?: boolean }) {
   const { theme } = useTheme();
   const art = (
-    <div className="relative mx-auto aspect-[420/382] w-[min(13.5rem,58vw)]">
+    <div className={`relative mx-auto aspect-[420/382] ${large ? "w-[min(19rem,78vw)]" : "w-[min(13.5rem,58vw)]"}`}>
       <span
         aria-hidden="true"
         className="auth-glow absolute inset-[6%] rounded-full bg-[radial-gradient(closest-side,rgba(139,92,246,0.55),rgba(139,92,246,0))] blur-xl"
@@ -150,7 +150,7 @@ export function OpeningEnvelope() {
 /** The supplied checkmark artwork: it pops in, a ring leaves it, and it glows softly. */
 export function GlowCheck() {
   return (
-    <div className="relative mx-auto aspect-[340/249] w-[min(10.5rem,46vw)]">
+    <div className="relative mx-auto aspect-[340/249] w-[min(9rem,38vw)]">
       <span
         aria-hidden="true"
         className="auth-glow absolute inset-[14%] rounded-full bg-[radial-gradient(closest-side,rgba(139,92,246,0.6),rgba(139,92,246,0))] blur-xl"
