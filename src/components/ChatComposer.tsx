@@ -72,7 +72,11 @@ export function ChatComposer({
   }
 
   const canSend = !disabled && !busy && (draft.trim().length > 0 || attachments.length > 0);
-  const submit = onSend;
+  // Only the Send button sends. Enter and Shift+Enter are left alone so the text box inserts a new line.
+  // An empty or whitespace-only message (with no attachment) can never be sent.
+  const submit = () => {
+    if (canSend) onSend();
+  };
   const attachOff = disabled;
 
   const menuItems = [
@@ -164,12 +168,6 @@ export function ChatComposer({
               rows={1}
               value={draft}
               onChange={(event) => onDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  if (canSend) submit();
-                }
-              }}
               disabled={disabled}
               placeholder={placeholder}
               className="max-h-28 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2.5 text-[1rem] leading-snug text-text-primary placeholder:text-text-tertiary focus:outline-none disabled:opacity-50"

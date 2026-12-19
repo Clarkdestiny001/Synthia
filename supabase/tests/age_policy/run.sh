@@ -7,21 +7,16 @@
 # 127.0.0.1, because those can be SSH tunnels to a hosted database. Nothing destructive runs until every safety
 # check below has passed against the server we are actually connected to.
 #
-# What it does: builds a throwaway database "age_policy_test" from stand-ins for the Supabase pieces (00_stub.sql),
-# the ORIGINAL pre-migration functions (original_defs/), invented seed accounts (01_seed.sql), and the two real
-# migrations from ../../migrations (pinned by migrations.sha256). Then it runs the suites and prints a report.
-#
 # Exit codes: 0 all passed | 1 a check failed | 2 safety refusal | 3 build failed | 4 a SQL file failed to execute
 #             5 wrong number of checks ran | 6 migration checksum mismatch | 7 missing tool or setup problem
 set -u -o pipefail
 cd "$(dirname "$0")"
 
-EXPECTED_REGRESSION=155
+EXPECTED_REGRESSION=191
 EXPECTED_SCENARIOS=108
 EXPECTED_MUTATION=4
-# Cumulative results after each regression file, in order: 20, 32, 42, 48 and 13 checks per file.
-SUITES=(20_tests_a.sql 30_tests_b.sql 40_tests_c.sql 50_tests_d.sql 60_tests_e.sql)
-CUMULATIVE=(20 52 94 142 155)
+SUITES=(20_tests_a.sql 30_tests_b.sql 40_tests_c.sql 50_tests_d.sql 60_tests_e.sql 80_tests_f.sql)
+CUMULATIVE=(20 52 94 142 155 191)
 
 DB=age_policy_test
 MARKER=age_policy_harness_disposable
@@ -32,14 +27,11 @@ trap 'rm -f "$ERR"' EXIT
 refuse() { echo "REFUSING: $*" >&2; exit 2; }
 die()    { local code="$1"; shift; echo "HARNESS FAILURE: $*" >&2; exit "$code"; }
 
-# ------------------------------------------------------------------------------------------------
 # 1. Safety checks. Nothing below this block that creates or drops anything may run before it ends.
-# ------------------------------------------------------------------------------------------------
 command -v psql >/dev/null 2>&1 || die 7 "psql not found"
 command -v python3 >/dev/null 2>&1 || die 7 "python3 not found (needed to build the mutation copy)"
 command -v sha256sum >/dev/null 2>&1 || die 7 "sha256sum not found"
 
-# Settings that could silently point psql somewhere else.
 for v in PGHOSTADDR PGSERVICE PGSERVICEFILE PGSYSCONFDIR; do
   [ -z "${!v:-}" ] || refuse "$v is set. This harness only uses an explicit Unix socket directory."
 done
@@ -51,14 +43,12 @@ done < <(env)
 
 export PGHOST="${PGHOST:-/tmp/pgtest}" PGPORT="${PGPORT:-54329}" PGUSER="${PGUSER:-postgres}"
 
-# PGHOST must be an absolute path. Hostnames, localhost, 127.0.0.1 and ::1 are all rejected.
 case "$PGHOST" in
   /*) ;;
   *)  refuse "PGHOST=$PGHOST is not an absolute Unix socket directory. TCP connections (including localhost and 127.0.0.1) are never allowed." ;;
 esac
 case "$PGHOST" in *..*|*\ *|*,*|*\'*|*\"*|*\;*) refuse "PGHOST contains a character that is not allowed" ;; esac
 case "$PGPORT" in ''|*[!0-9]*) refuse "PGPORT must be a number" ;; esac
-# Dedicated socket directory only. Shared system directories could belong to someone's real server.
 case "${PGHOST%/}" in
   ""|/tmp|/var/tmp|/var/run|/run|/var/run/postgresql|/run/postgresql|/var/lib/postgresql)
     refuse "PGHOST=$PGHOST is a shared system directory. Start a dedicated disposable server with its own socket directory." ;;
@@ -66,10 +56,8 @@ esac
 [ -d "$PGHOST" ] || refuse "socket directory $PGHOST does not exist"
 [ -S "$PGHOST/.s.PGSQL.$PGPORT" ] || refuse "no Unix socket $PGHOST/.s.PGSQL.$PGPORT. Is the disposable server running on that port?"
 
-# Every connection below names the socket directory explicitly, ignores ~/.psqlrc and never asks for a password.
 PSQL=(psql -X -w -h "$PGHOST" -p "$PGPORT" -U "$PGUSER")
 
-# Verify the server we are really connected to, using read-only queries only.
 INFO=$("${PSQL[@]}" -d postgres -At -F '|' -v ON_ERROR_STOP=1 -c "
   select inet_server_addr() is null,
          current_setting('server_version_num')::int >= 140000,
@@ -88,7 +76,6 @@ if [ "$DB_EXISTS" != "0" ] && [ "$DB_MARK" != "$MARKER" ]; then
 fi
 echo "safety checks passed: unix socket $PGHOST port $PGPORT, local server, no hosted-platform roles, database $DB is disposable"
 
-# Migration files must be exactly the pinned ones (the harness must test the real migrations).
 if [ "$MIG" != "../../migrations" ]; then
   [ "${HARNESS_ALLOW_CUSTOM_MIG:-}" = "1" ] || refuse "MIG override needs HARNESS_ALLOW_CUSTOM_MIG=1 (custom migrations are not a verification of the repository)"
   echo "WARNING: custom migration directory $MIG. Checksum verification skipped. This run does NOT verify the repository migrations."
@@ -98,11 +85,7 @@ else
   echo "migration checksums verified (migrations.sha256)"
 fi
 
-# ------------------------------------------------------------------------------------------------
 # 2. Helpers. Every SQL file runs with ON_ERROR_STOP=1 and its exit status is checked.
-# ------------------------------------------------------------------------------------------------
-# The older suite files start with "\set ON_ERROR_STOP 0". That line would switch the protection off, so it is replaced
-# by a comment (same line number) in a temporary copy. The files themselves are not edited.
 run_sql() {
   local f="$1" label="${2:-$1}" tmp rc
   [ -f "$f" ] || die 4 "missing SQL file: $f"
@@ -120,7 +103,7 @@ run_sql() {
 
 q() { "${PSQL[@]}" -d "$DB" -At -F '|' -v ON_ERROR_STOP=1 -c "$1" 2>"$ERR" || { cat "$ERR" >&2; die 4 "query failed: $1"; }; }
 
-build() {  # $1 = migration directory
+build() {  # $1 = migration directory, $2 = "nofix" to leave out the fail-closed migration (used only by the pre-fix proof)
   local mig="$1" f
   "${PSQL[@]}" -d postgres -v ON_ERROR_STOP=1 -q -c "drop database if exists $DB" -c "create database $DB" -c "comment on database $DB is '$MARKER'" >/dev/null 2>"$ERR" \
     || { cat "$ERR" >&2; die 3 "could not (re)create $DB"; }
@@ -129,16 +112,17 @@ build() {  # $1 = migration directory
   run_sql 01_seed.sql 01_seed.sql
   run_sql "$mig/20261218100000_age_policy_foundation.sql" "migration 20261218100000_age_policy_foundation.sql"
   run_sql "$mig/20261218100100_age_policy_enforcement.sql" "migration 20261218100100_age_policy_enforcement.sql"
+  if [ "${2:-}" != "nofix" ]; then
+    run_sql "$mig/20261219100000_age_policy_fail_closed.sql" "migration 20261219100000_age_policy_fail_closed.sql"
+  fi
   run_sql 10_helpers.sql 10_helpers.sql
 }
 
 FAILURES=0
 
-# ------------------------------------------------------------------------------------------------
 # 3. Build 1: regression suites
-# ------------------------------------------------------------------------------------------------
 echo
-echo "== build 1: regression suites (A to K, $EXPECTED_REGRESSION checks) =="
+echo "== build 1: regression suites (A to L, $EXPECTED_REGRESSION checks) =="
 build "$MIG"
 i=0
 for f in "${SUITES[@]}"; do
@@ -158,9 +142,7 @@ echo "regression checks: $TOTAL run, $FAILS failed"
 q "select 'FAIL ' || name || ' :: ' || detail from public.t_results where not ok order by n"
 FAILURES=$((FAILURES + FAILS))
 
-# ------------------------------------------------------------------------------------------------
 # 4. Build 2: scenario matrix on a fresh database
-# ------------------------------------------------------------------------------------------------
 echo
 echo "== build 2: scenario matrix (fresh database, shipped configuration) =="
 build "$MIG"
@@ -176,15 +158,12 @@ echo
 echo "scenarios: $STOT run, $SFAIL failed"
 FAILURES=$((FAILURES + SFAIL))
 
-# ------------------------------------------------------------------------------------------------
 # 5. Build 3: mutation proof. The main RLS gate is removed from a temporary COPY of the migration.
-#    X01 to X04 must then fail by LEAKING one row each (expected 0, actual 1). The repository files are never edited.
-# ------------------------------------------------------------------------------------------------
 echo
 echo "== build 3: mutation proof (the main RLS gate is REMOVED from a copy of the migration) =="
 MUT=$(mktemp -d)
 trap 'rm -f "$ERR"; rm -rf "$MUT"' EXIT
-cp "$MIG/20261218100000_age_policy_foundation.sql" "$MUT/"
+cp "$MIG/20261218100000_age_policy_foundation.sql" "$MIG/20261219100000_age_policy_fail_closed.sql" "$MUT/"
 python3 - "$MIG/20261218100100_age_policy_enforcement.sql" "$MUT/20261218100100_age_policy_enforcement.sql" <<'PY' || die 7 "could not build the mutated migration copy"
 import re, sys
 s = open(sys.argv[1]).read()
@@ -207,10 +186,28 @@ MISSED=$((EXPECTED_MUTATION - DETECTED))
 [ "$CONTROL" = "1" ] || MISSED=$((MISSED + 1))
 FAILURES=$((FAILURES + MISSED))
 
-# ------------------------------------------------------------------------------------------------
+# 5b. Build 4: pre-fix proof. The fail-closed migration is LEFT OUT. The new suite (L) must then FAIL on exactly the
+#     checks that describe the old fail-open behaviour.
+echo
+echo "== build 4: pre-fix proof (the fail-closed migration is LEFT OUT) =="
+EXPECTED_PREFIX_FAIL="L05,L06,L07,L08,L09,L10,L11,L12,L13,L14,L16,L17,L18,L20,L21,L23,L24,L25,L27,L33,L34,L35,L36"
+build "$MIG" nofix
+for f in "${SUITES[@]}"; do run_sql "$f" "$f (pre-fix build)"; done
+PTOT=$(q "select count(*) from public.t_results") || exit 4
+[ "$PTOT" = "$EXPECTED_REGRESSION" ] || die 5 "pre-fix build: $PTOT checks ran, expected $EXPECTED_REGRESSION"
+PGOT=$(q "select coalesce(string_agg(left(name, 3), ',' order by n), '') from public.t_results where not ok") || exit 4
+PFAILED=$(q "select count(*) from public.t_results where not ok") || exit 4
+q "select 'detected on the unfixed migrations: ' || name from public.t_results where not ok order by n"
+EXPECTED_PREFIX_N=$(printf '%s' "$EXPECTED_PREFIX_FAIL" | awk -F, '{print NF}')
+echo "pre-fix proof: the new checks detected the old behaviour in $PFAILED of $EXPECTED_PREFIX_N expected places"
+if [ "$PGOT" != "$EXPECTED_PREFIX_FAIL" ]; then
+  echo "PRE-FIX MISMATCH: expected failures [$EXPECTED_PREFIX_FAIL] but got [$PGOT]" >&2
+  FAILURES=$((FAILURES + 1))
+fi
+
 # 6. Result
-# ------------------------------------------------------------------------------------------------
 GRAND=$((TOTAL + STOT + EXPECTED_MUTATION))
 echo
+echo "pre-fix proof: $PFAILED of $EXPECTED_PREFIX_N expected detections (the same checks re-run on the old migrations, not added to the total)"
 echo "TOTAL: $GRAND checks (regression $TOTAL, scenarios $STOT, mutation proof $EXPECTED_MUTATION), $FAILURES failures"
 [ "$FAILURES" = "0" ]
