@@ -157,6 +157,25 @@ select public.t_s('A13', 'capabilities', 'server API gate: precheck of Vietnam s
   (public.policy_precheck_server(public.t_sec(), public.t_dobyo(30), 'VN', null) ->> 'decision') || '/' || (public.policy_precheck_server(public.t_sec(), public.t_dobyo(30), 'VN', null) ->> 'enforced'));
 select public.t_s('A14', 'capabilities', 'server API gate: precheck of an adult in Nigeria says allow', 'allow', public.policy_precheck_server(public.t_sec(), public.t_dobyo(30), 'NG', null) ->> 'decision');
 
+-- ---------- 7b. the main RLS gate (age_policy_gate) on its own ----------
+-- These tables have NO capability policy. The restrictive age_policy_gate policy is the only thing that stops a blocked
+-- user reading their own rows. If someone removes that gate, X01 to X04 fail (run.sh proves this with a mutation build).
+insert into public.feedback (user_id) values ('22222222-2222-2222-2222-222222222222'), ('11111111-1111-1111-1111-111111111111');
+insert into public.memory_settings (user_id) values ('22222222-2222-2222-2222-222222222222'), ('11111111-1111-1111-1111-111111111111');
+insert into public.proactive_settings (user_id) values ('22222222-2222-2222-2222-222222222222'), ('11111111-1111-1111-1111-111111111111');
+insert into public.scheduled_messages (user_id, status) values ('22222222-2222-2222-2222-222222222222', 'pending'), ('11111111-1111-1111-1111-111111111111', 'pending');
+select public.t_s('X01', 'main RLS gate', 'blocked user cannot read their own feedback row', '0', public.t_cnt('22222222-2222-2222-2222-222222222222', 'authenticated', 'select user_id from public.feedback'));
+select public.t_s('X02', 'main RLS gate', 'blocked user cannot read their own memory settings', '0', public.t_cnt('22222222-2222-2222-2222-222222222222', 'authenticated', 'select user_id from public.memory_settings'));
+select public.t_s('X03', 'main RLS gate', 'blocked user cannot read their own proactive settings', '0', public.t_cnt('22222222-2222-2222-2222-222222222222', 'authenticated', 'select user_id from public.proactive_settings'));
+select public.t_s('X04', 'main RLS gate', 'blocked user cannot read their own scheduled messages', '0', public.t_cnt('22222222-2222-2222-2222-222222222222', 'authenticated', 'select user_id from public.scheduled_messages'));
+select public.t_s('X05', 'main RLS gate', 'control: the eligible adult still reads their own rows in all four tables', '1/1/1/1',
+  public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.feedback where user_id = auth.uid()') || '/' ||
+  public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.memory_settings where user_id = auth.uid()') || '/' ||
+  public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.proactive_settings where user_id = auth.uid()') || '/' ||
+  public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.scheduled_messages where user_id = auth.uid()'));
+select public.t_s('X06', 'main RLS gate', 'the restrictive age_policy_gate exists on every protected table', '13',
+  (select count(*)::text from pg_policies where policyname = 'age_policy_gate' and permissive = 'RESTRICTIVE'));
+
 -- ---------- 8. provider restrictions ----------
 select public.t_s('V01', 'providers', 'adult providers are those marked allowed for adults', 'cartesia,gemini,groq',
   (select string_agg(x, ',' order by x) from jsonb_array_elements_text(public.t_dec(public.t_id('r01@test')) -> 'providers') x));

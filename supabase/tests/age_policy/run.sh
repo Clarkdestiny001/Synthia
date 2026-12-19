@@ -51,5 +51,29 @@ STOT=$($Q -c "select count(*) from public.t_scn")
 SFAIL=$($Q -c "select count(*) from public.t_scn where expected is distinct from actual")
 echo
 echo "scenarios: $STOT run, $SFAIL failed"
-echo "TOTAL: $((TOTAL + STOT)) checks, $((FAILS + SFAIL)) failures"
-[ "$((FAILS + SFAIL))" = "0" ] && [ "$STOT" -gt 0 ]
+
+echo
+echo "== build 3: mutation proof (the main RLS gate is REMOVED from a copy of the migration) =="
+# The harness must notice. We strip every "create policy age_policy_gate" statement from a temporary copy of the
+# enforcement migration and rebuild. Scenarios X01 to X04 must FAIL. The real migration files are never edited.
+MUT=$(mktemp -d)
+cp "$MIG"/20261218100000_age_policy_foundation.sql "$MUT"/
+python3 - "$MIG/20261218100100_age_policy_enforcement.sql" "$MUT/20261218100100_age_policy_enforcement.sql" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+n = len(re.findall(r"create policy age_policy_gate on [^;]*;", s))
+open(sys.argv[2], "w").write(re.sub(r"create policy age_policy_gate on [^;]*;", "", s))
+print("removed %d gate policies from the temporary copy" % n)
+PY
+MIG_REAL="$MIG"; MIG="$MUT"; build; MIG="$MIG_REAL"
+psql -d $DB -q -o /dev/null -f 70_scenarios.sql 2>/dev/null
+MFAIL=$($Q -c "select count(*) from public.t_scn where id in ('X01','X02','X03','X04') and expected is distinct from actual")
+$Q -c "select id || ' | expected ' || expected || ' | actual ' || actual || ' | ' || case when expected = actual then 'PASS' else 'FAIL (gate removal detected)' end from public.t_scn where id like 'X0%' order by n"
+rm -rf "$MUT"
+MUT_OK=0; [ "$MFAIL" = "4" ] && MUT_OK=1
+echo "mutation check: gate removal made $MFAIL of 4 gate scenarios fail (need 4): $([ $MUT_OK = 1 ] && echo PASS || echo FAIL)"
+MUT_FAILS=$((1 - MUT_OK))
+
+echo
+echo "TOTAL: $((TOTAL + STOT + 1)) checks (regression $TOTAL, scenarios $STOT, mutation proof 1), $((FAILS + SFAIL + MUT_FAILS)) failures"
+[ "$((FAILS + SFAIL + MUT_FAILS))" = "0" ] && [ "$STOT" -gt 0 ]

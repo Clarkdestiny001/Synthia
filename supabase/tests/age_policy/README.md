@@ -29,9 +29,9 @@ To test an edited migration copy, set `MIG=/path/to/migrations`.
 
 | File | What it does |
 |---|---|
-| run.sh | builds the disposable database twice (regression suites, then the scenario matrix) and prints the report |
+| run.sh | builds the disposable database three times (regression suites, scenario matrix, then a mutation build that removes the main RLS gate and must make X01 to X04 fail) and prints the report |
 | 20 to 60 `*_tests_*.sql` | 155 regression checks (age maths, country decisions, registration trigger, OAuth gate, appeals, RLS, scheduler, fail closed, teen switches) |
-| 70_scenarios.sql | 102 scenarios, each with an EXPECTED and an ACTUAL column |
+| 70_scenarios.sql | 108 scenarios, each with an EXPECTED and an ACTUAL column |
 | live_readonly_checks.sql | read only production verification |
 | RESULTS.md | the last recorded run |
 

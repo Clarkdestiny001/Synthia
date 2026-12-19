@@ -1,8 +1,9 @@
-# Last recorded run
+# Last recorded run (2026-12-19)
 
 Environment: local Postgres 16, disposable database age_policy_test. Production was not written to.
 
-Regression suites: 155 checks, 0 failures. Scenario matrix: 102 scenarios, 0 failures.
+Regression suites: 155 checks, 0 failures. Scenario matrix: 108 scenarios, 0 failures. Mutation proof: 1 check, passed (removing the main RLS gate made X01 to X04 fail).
+Total: 264 checks, 0 failures.
 
 | ID | Area | Scenario | Expected | Actual | Result |
 |---|---|---|---|---|---|
@@ -96,6 +97,12 @@ Regression suites: 155 checks, 0 failures. Scenario matrix: 102 scenarios, 0 fai
 | A12 | capabilities | server API gate: precheck refuses without the secret | blocked | blocked | PASS |
 | A13 | capabilities | server API gate: precheck of Vietnam says blocked_region and enforced | blocked_region/true | blocked_region/true | PASS |
 | A14 | capabilities | server API gate: precheck of an adult in Nigeria says allow | allow | allow | PASS |
+| X01 | main RLS gate | blocked user cannot read their own feedback row | 0 | 0 | PASS |
+| X02 | main RLS gate | blocked user cannot read their own memory settings | 0 | 0 | PASS |
+| X03 | main RLS gate | blocked user cannot read their own proactive settings | 0 | 0 | PASS |
+| X04 | main RLS gate | blocked user cannot read their own scheduled messages | 0 | 0 | PASS |
+| X05 | main RLS gate | control: the eligible adult still reads their own rows in all four tables | 1/1/1/1 | 1/1/1/1 | PASS |
+| X06 | main RLS gate | the restrictive age_policy_gate exists on every protected table | 13 | 13 | PASS |
 | V01 | providers | adult providers are those marked allowed for adults | cartesia,gemini,groq | cartesia,gemini,groq | PASS |
 | V02 | providers | blocked user gets no provider | 0 | 0 | PASS |
 | V03 | providers | shipped provider terms: none confirmed for minors | 0 | 0 | PASS |
