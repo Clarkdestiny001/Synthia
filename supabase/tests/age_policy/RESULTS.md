@@ -2,8 +2,9 @@
 
 Environment: local Postgres 16, disposable database age_policy_test. Production was not written to.
 
-Regression suites: 155 checks, 0 failures. Scenario matrix: 108 scenarios, 0 failures. Mutation proof: 1 check, passed (removing the main RLS gate made X01 to X04 fail).
-Total: 264 checks, 0 failures.
+Regression suites: 155 checks, 0 failures. Scenario matrix: 108 scenarios, 0 failures. Mutation proof: 4 of 4 gate scenarios (X01 to X04) failed as expected when all 13 gate policies were removed from a temporary copy; control X05 passed.
+Total: 267 checks (regression 155, scenarios 108, mutation proof 4), 0 failures.
+Runner self test: 27 passed, 0 failed (selftest.sh).
 
 | ID | Area | Scenario | Expected | Actual | Result |
 |---|---|---|---|---|---|

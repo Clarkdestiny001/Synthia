@@ -4,7 +4,7 @@ Purpose: prove the registration and enforcement flow works without creating real
 
 ## Two parts
 
-1. `run.sh` runs entirely on a throwaway LOCAL Postgres (14 or newer). It refuses to run against any host that is not local.
+1. `run.sh` runs entirely on a throwaway LOCAL Postgres (14 or newer). It refuses to run against anything except a dedicated local Unix socket directory (no TCP at all).
    It builds a database called `age_policy_test` from:
    - `00_stub.sql`: stand-ins for the Supabase pieces (auth.users, auth.uid, roles, the app tables and their existing policies)
    - `original_defs/`: the original function bodies as they were before the age policy
@@ -39,3 +39,20 @@ To test an edited migration copy, set `MIG=/path/to/migrations`.
 
 Country approvals in the test database use references like `TEST-FIXTURE-NG` and a made up country code `ZZ`. Vietnam is never approved.
 These exist only in the disposable database. Production approvals must come from real legal review.
+
+## Safety rules in run.sh
+
+1. PGHOST must be an absolute Unix socket directory. Hostnames, localhost, 127.0.0.1 and ::1 are refused, because a TCP port can be an SSH tunnel to a hosted database. Shared directories (/tmp, /var/run/postgresql and similar) are refused, and the socket file must exist.
+2. PGHOSTADDR, PGSERVICE, PGSERVICEFILE, PGSYSCONFDIR and any hosted looking PG*, DATABASE_URL or SUPABASE_DB_URL value are refused.
+3. The server is verified with a read-only query before anything is dropped or created: Unix socket connection, version 14 or newer, no Supabase platform roles, socket directory matches. An existing age_policy_test database must carry the comment marker age_policy_harness_disposable.
+4. Every psql call uses ON_ERROR_STOP=1. A SQL file that fails stops the run (exit 4).
+5. Counts are asserted: regression 155, scenarios 108, mutation proof 4 (X01 to X04 must fail on gate removal, control X05 must pass). A wrong count exits 5.
+6. The two migrations are pinned by migrations.sha256 (exit 6 on mismatch). Overriding MIG needs HARNESS_ALLOW_CUSTOM_MIG=1 and skips the checksum.
+
+Exit codes: 0 pass, 1 check failed, 2 safety refusal, 3 build failed, 4 SQL file failed to execute, 5 wrong number of checks, 6 checksum mismatch, 7 missing tool.
+
+## Self test
+
+    PGHOST=/tmp/pgtest PGPORT=54329 PGUSER=postgres ./selftest.sh
+
+Proves, on a temporary copy, that an injected SQL error stops the runner, that missing checks are detected, that TCP and unsafe targets are refused without dropping anything, and that a tampered migration is caught.
