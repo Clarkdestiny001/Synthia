@@ -9,7 +9,24 @@
 set -u -o pipefail
 cd "$(dirname "$0")"
 HERE=$(pwd)
+selfrefuse() { echo "SELFTEST REFUSING: $*" >&2; exit 2; }
+# Independent safety validation. This runs BEFORE any database connection is attempted (no psql call exists above this block).
+for v in PGHOSTADDR PGSERVICE PGSERVICEFILE PGSYSCONFDIR; do
+  [ -z "${!v:-}" ] || selfrefuse "$v is set. Only an explicit Unix socket directory is allowed."
+done
+while IFS='=' read -r name value; do
+  case "$name" in PG*|DATABASE_URL|SUPABASE_DB_URL)
+    if printf '%s' "$value" | grep -qiE 'supabase|pooler|amazonaws|\.co(m)?($|[:/])'; then selfrefuse "$name looks like a hosted database"; fi;;
+  esac
+done < <(env)
 export PGHOST="${PGHOST:-/tmp/pgtest}" PGPORT="${PGPORT:-54329}" PGUSER="${PGUSER:-postgres}"
+case "$PGHOST" in /*) ;; *) selfrefuse "PGHOST=$PGHOST is not an absolute Unix socket directory (TCP, localhost and 127.0.0.1 are never allowed)";; esac
+case "$PGHOST" in *..*|*\ *|*,*|*\'*|*\"*|*\;*) selfrefuse "PGHOST contains a character that is not allowed";; esac
+case "$PGPORT" in ''|*[!0-9]*) selfrefuse "PGPORT must be a number";; esac
+case "${PGHOST%/}" in ""|/tmp|/var/tmp|/var/run|/run|/var/run/postgresql|/run/postgresql|/var/lib/postgresql) selfrefuse "PGHOST=$PGHOST is a shared system directory";; esac
+[ -d "$PGHOST" ] || selfrefuse "socket directory $PGHOST does not exist"
+[ -S "$PGHOST/.s.PGSQL.$PGPORT" ] || selfrefuse "no Unix socket $PGHOST/.s.PGSQL.$PGPORT"
+command -v psql >/dev/null 2>&1 || { echo "psql not found" >&2; exit 7; }
 PASS=0; FAIL=0; OUT=$(mktemp); WORK=$(mktemp -d)
 trap 'rm -f "$OUT"; rm -rf "$WORK"' EXIT
 
@@ -18,14 +35,40 @@ check() { # name expected_exit message_regex
   if [ "$got" = "$want" ] && grep -qE "$re" "$OUT" && ! grep -q '^TOTAL:' "$OUT"; then PASS=$((PASS + 1)); echo "PASS  $name (exit $got)"
   else FAIL=$((FAIL + 1)); echo "FAIL  $name: exit $got, wanted $want, message pattern '$re'"; sed -n '1,6p' "$OUT"; fi
 }
-psqlq() { psql -X -w -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -At -v ON_ERROR_STOP=1 "$@"; }
 
+MARK=age_policy_harness_disposable
+psqlq() { psql -X -w -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -At -v ON_ERROR_STOP=1 "$@"; }
+# Never create or change anything inside an existing database unless it carries the exact disposable marker.
+dbmark() { psqlq -d postgres -c "select coalesce(shobj_description(oid, 'pg_database'), '<no comment>') from pg_database where datname = 'age_policy_test'"; }
+existing=$(psqlq -d postgres -c "select count(*) from pg_database where datname = 'age_policy_test'") || exit 7
+if [ "$existing" = "1" ]; then
+  [ "$(dbmark)" = "$MARK" ] || selfrefuse "existing database age_policy_test does not carry the exact marker $MARK. Nothing was created or changed in it."
+else
+  "$HERE/run.sh" >/dev/null 2>&1 || { echo "setup run failed" >&2; exit 7; }
+  [ "$(dbmark)" = "$MARK" ] || selfrefuse "age_policy_test was created without the marker"
+fi
 # A canary inside the disposable database. If any refused run reached a destructive command, the canary would be gone.
-psqlq -d postgres -c "select 1 from pg_database where datname = 'age_policy_test'" | grep -q 1 \
-  || { "$HERE/run.sh" >/dev/null 2>&1 || { echo "setup run failed"; exit 7; }; }
 psqlq -d age_policy_test -c "drop table if exists public.selftest_canary; create table public.selftest_canary (id int)" >/dev/null
 canary() { psqlq -d age_policy_test -c "select count(*) from information_schema.tables where table_name = 'selftest_canary'"; }
 
+echo "== selftest.sh validates its own target before any connection =="
+for h in 127.0.0.1 localhost db.abcdefgh.supabase.co /tmp relative/dir; do
+  PGHOST="$h" "$HERE/selftest.sh" >"$OUT" 2>&1; check "selftest.sh itself rejects PGHOST=$h before connecting" 2 'SELFTEST REFUSING' $?
+done
+PGHOSTADDR=127.0.0.1 "$HERE/selftest.sh" >"$OUT" 2>&1; check "selftest.sh itself rejects PGHOSTADDR" 2 'SELFTEST REFUSING' $?
+PGSERVICE=prod "$HERE/selftest.sh" >"$OUT" 2>&1; check "selftest.sh itself rejects PGSERVICE" 2 'SELFTEST REFUSING' $?
+echo "== an unmarked existing database is never touched =="
+psqlq -d age_policy_test -c "drop table if exists public.selftest_canary" >/dev/null
+psqlq -d postgres -c "comment on database age_policy_test is 'not the marker'" >/dev/null
+PGOID_BEFORE=$(psqlq -d postgres -c "select oid from pg_database where datname='age_policy_test'")
+"$HERE/selftest.sh" >"$OUT" 2>&1; got=$?
+psqlq -d postgres -c "comment on database age_policy_test is '$MARK'" >/dev/null
+check "selftest.sh refuses an existing database without the exact marker" 2 'does not carry the exact marker' $got
+[ "$(psqlq -d age_policy_test -c "select count(*) from information_schema.tables where table_name='selftest_canary'")" = "0" ] \
+  && [ "$(psqlq -d postgres -c "select oid from pg_database where datname='age_policy_test'")" = "$PGOID_BEFORE" ] \
+  && { PASS=$((PASS + 1)); echo "PASS  nothing was created in, and the database was not recreated by, the unmarked-database run"; } \
+  || { FAIL=$((FAIL + 1)); echo "FAIL  an unmarked database was modified"; }
+psqlq -d age_policy_test -c "drop table if exists public.selftest_canary; create table public.selftest_canary (id int)" >/dev/null
 echo "== refusals (nothing may be dropped or created) =="
 for h in 127.0.0.1 localhost ::1 db.abcdefgh.supabase.co aws-0-eu.pooler.supabase.com relative/dir; do
   PGHOST="$h" "$HERE/run.sh" >"$OUT" 2>&1; check "PGHOST=$h is rejected" 2 'REFUSING' $?

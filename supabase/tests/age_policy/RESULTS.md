@@ -4,7 +4,7 @@ Environment: local Postgres 16, disposable database age_policy_test. Production 
 
 Regression suites: 155 checks, 0 failures. Scenario matrix: 108 scenarios, 0 failures. Mutation proof: 4 of 4 gate scenarios (X01 to X04) failed as expected when all 13 gate policies were removed from a temporary copy; control X05 passed.
 Total: 267 checks (regression 155, scenarios 108, mutation proof 4), 0 failures.
-Runner self test: 27 passed, 0 failed (selftest.sh).
+Runner self test: 36 passed, 0 failed (selftest.sh).
 
 | ID | Area | Scenario | Expected | Actual | Result |
 |---|---|---|---|---|---|
@@ -38,7 +38,7 @@ Runner self test: 27 passed, 0 failed (selftest.sh).
 | P03 | persistence | assurance and source | declared/registration | declared/registration | PASS |
 | P04 | persistence | country stored | NG | NG | PASS |
 | P05 | persistence | terms and privacy acceptances with version 1 | privacy:1,terms:1 | privacy:1,terms:1 | PASS |
-| P06 | persistence | an audit record exists for the registration | true | true | PASS |
+| P06 | persistence | exactly one registration audit record for this user: dob_submitted, actor user, reason registration, subject_ref is the sha256 of the user id | 1 | 1 | PASS |
 | P07 | persistence | residence history starts with the country | 1 | 1 | PASS |
 | P08 | persistence | registered adult resolves to allow, adult tier | allow/adult | allow/adult | PASS |
 | P09 | persistence | resolver output never contains a date of birth | false | false | PASS |
@@ -103,7 +103,7 @@ Runner self test: 27 passed, 0 failed (selftest.sh).
 | X03 | main RLS gate | blocked user cannot read their own proactive settings | 0 | 0 | PASS |
 | X04 | main RLS gate | blocked user cannot read their own scheduled messages | 0 | 0 | PASS |
 | X05 | main RLS gate | control: the eligible adult still reads their own rows in all four tables | 1/1/1/1 | 1/1/1/1 | PASS |
-| X06 | main RLS gate | the restrictive age_policy_gate exists on every protected table | 13 | 13 | PASS |
+| X06 | main RLS gate | a restrictive age_policy_gate (for all commands, RLS enabled) exists on each of the 13 intended protected tables | character_drafts,character_memories,characters,conversation_summaries,feedback,memory_settings,memory_shares,messages,proactive_character_settings,proactive_settings,reports,scheduled_messages,sessions | character_drafts,character_memories,characters,conversation_summaries,feedback,memory_settings,memory_shares,messages,proactive_character_settings,proactive_settings,reports,scheduled_messages,sessions | PASS |
 | V01 | providers | adult providers are those marked allowed for adults | cartesia,gemini,groq | cartesia,gemini,groq | PASS |
 | V02 | providers | blocked user gets no provider | 0 | 0 | PASS |
 | V03 | providers | shipped provider terms: none confirmed for minors | 0 | 0 | PASS |

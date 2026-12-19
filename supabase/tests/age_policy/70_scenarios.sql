@@ -79,7 +79,9 @@ select public.t_s('P03', 'persistence', 'assurance and source', 'declared/regist
 select public.t_s('P04', 'persistence', 'country stored', 'NG', (select declared_country from public.user_jurisdiction where user_id = public.t_id('r01@test')));
 select public.t_s('P05', 'persistence', 'terms and privacy acceptances with version 1', 'privacy:1,terms:1',
   (select string_agg(document || ':' || version, ',' order by document) from public.legal_acceptances where user_id = public.t_id('r01@test')));
-select public.t_s('P06', 'persistence', 'an audit record exists for the registration', 'true', (select (count(*) >= 1)::text from public.age_audit));
+select public.t_s('P06', 'persistence', 'exactly one registration audit record for this user: dob_submitted, actor user, reason registration, subject_ref is the sha256 of the user id', '1',
+  (select count(*)::text from public.age_audit w where w.user_id = (public.t_id('r01@test'))::text::uuid and w.event = 'dob_submitted' and w.actor = 'user' and w.reason = 'registration'
+     and w.subject_ref = encode(extensions.digest((public.t_id('r01@test'))::text, 'sha256'), 'hex')));
 select public.t_s('P07', 'persistence', 'residence history starts with the country', '1', (select count(*)::text from public.residence_history where user_id = public.t_id('r01@test')));
 select public.t_s('P08', 'persistence', 'registered adult resolves to allow, adult tier', 'allow/adult', public.t_dec(public.t_id('r01@test')) ->> 'decision' || '/' || (public.t_dec(public.t_id('r01@test')) ->> 'tier'));
 select public.t_s('P09', 'persistence', 'resolver output never contains a date of birth', 'false', (public.t_dec(public.t_id('r01@test'))::text ~ '\d{4}-\d{2}-\d{2}')::text);
@@ -173,8 +175,10 @@ select public.t_s('X05', 'main RLS gate', 'control: the eligible adult still rea
   public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.memory_settings where user_id = auth.uid()') || '/' ||
   public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.proactive_settings where user_id = auth.uid()') || '/' ||
   public.t_cnt('11111111-1111-1111-1111-111111111111', 'authenticated', 'select user_id from public.scheduled_messages where user_id = auth.uid()'));
-select public.t_s('X06', 'main RLS gate', 'the restrictive age_policy_gate exists on every protected table', '13',
-  (select count(*)::text from pg_policies where policyname = 'age_policy_gate' and permissive = 'RESTRICTIVE'));
+select public.t_s('X06', 'main RLS gate', 'a restrictive age_policy_gate (for all commands, RLS enabled) exists on each of the 13 intended protected tables', 'character_drafts,character_memories,characters,conversation_summaries,feedback,memory_settings,memory_shares,messages,proactive_character_settings,proactive_settings,reports,scheduled_messages,sessions',
+  (select coalesce(string_agg(p.tablename, ',' order by p.tablename collate "C"), '') from pg_policies p
+     join pg_class c on c.relname = p.tablename and c.relnamespace = 'public'::regnamespace
+    where p.schemaname = 'public' and p.policyname = 'age_policy_gate' and p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL' and c.relrowsecurity));
 
 -- ---------- 8. provider restrictions ----------
 select public.t_s('V01', 'providers', 'adult providers are those marked allowed for adults', 'cartesia,gemini,groq',

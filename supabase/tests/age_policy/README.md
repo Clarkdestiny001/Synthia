@@ -56,3 +56,5 @@ Exit codes: 0 pass, 1 check failed, 2 safety refusal, 3 build failed, 4 SQL file
     PGHOST=/tmp/pgtest PGPORT=54329 PGUSER=postgres ./selftest.sh
 
 Proves, on a temporary copy, that an injected SQL error stops the runner, that missing checks are detected, that TCP and unsafe targets are refused without dropping anything, and that a tampered migration is caught.
+
+selftest.sh validates its own target (same rules as run.sh) before it makes any connection, and it refuses to create anything inside an existing age_policy_test database that does not carry the exact comment marker age_policy_harness_disposable.
