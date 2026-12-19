@@ -5,6 +5,8 @@ import { useT } from "../i18n";
 import { useAuth } from "./AuthProvider";
 import { AuthShell, LogoTile, OpeningEnvelope } from "./AuthParts";
 import { AppleIcon, EyeIcon, GoogleIcon, LockOutlineIcon, MailOutlineIcon } from "./authIcons";
+import { ConsentChecks, CountryField, DobFields, useDobFields } from "./AgeFields";
+import { PRIVACY_VERSION, TERMS_VERSION, isPlausibleDob, precheckRegistration } from "../lib/agePolicy";
 
 interface SignInScreenProps {
   onBack: () => void;
@@ -83,6 +85,10 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const dobFields = useDobFields();
+  const [country, setCountry] = useState("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -188,7 +194,36 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       if (signInError) setError(signInError);
       // On success the session updates and the app moves on.
     } else {
-      const { error: signUpError, needsConfirmation } = await signUpWithPassword(trimmedEmail, password);
+      const dob = dobFields.dob;
+      if (!dob || !isPlausibleDob(dob)) {
+        setError(t("age.val.dob"));
+        setSubmitting(false);
+        return;
+      }
+      if (!country) {
+        setError(t("age.val.country"));
+        setSubmitting(false);
+        return;
+      }
+      if (!acceptTerms || !acceptPrivacy) {
+        setError(t("age.val.terms"));
+        setSubmitting(false);
+        return;
+      }
+      // Ask first, so someone who cannot register is told clearly before an account is even attempted.
+      // If this check cannot be reached, the database still refuses an ineligible sign up.
+      const verdict = await precheckRegistration(dob, country);
+      if (verdict === "age" || verdict === "region" || verdict === "review") {
+        setError(t(verdict === "age" ? "age.inline.age" : verdict === "region" ? "age.inline.region" : "age.inline.review"));
+        setSubmitting(false);
+        return;
+      }
+      const { error: signUpError, needsConfirmation } = await signUpWithPassword(trimmedEmail, password, {
+        dateOfBirth: dob,
+        country,
+        termsVersion: TERMS_VERSION,
+        privacyVersion: PRIVACY_VERSION,
+      });
       if (signUpError) setError(signUpError);
       else if (needsConfirmation) openVerify(false);
     }
@@ -436,6 +471,13 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                 <EyeIcon off={!showPassword} className="h-5 w-5" />
               </button>
             </Field>
+            {isSignup && (
+              <>
+                <DobFields fields={dobFields} />
+                <CountryField value={country} onChange={setCountry} />
+                <ConsentChecks terms={acceptTerms} privacy={acceptPrivacy} onTerms={setAcceptTerms} onPrivacy={setAcceptPrivacy} />
+              </>
+            )}
             {!isSignup && (
               <button
                 type="button"

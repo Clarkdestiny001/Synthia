@@ -1,48 +1,15 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { BackIcon, CheckIcon, ChevronRightIcon, UserIcon } from "../components/icons";
 import { SynthiaMark } from "../components/SynthiaMark";
 import { useSystemAppearance } from "../theme/ThemeProvider";
 import { cleanName, validateSignUpProfile, type Gender } from "../lib/userProfile";
-import { useT, formatDate } from "../i18n";
+import { useT } from "../i18n";
 import { useAuth } from "./AuthProvider";
 
 const fieldShell =
   "w-full rounded-2xl border border-[var(--glass-1-border)] bg-[var(--glass-1-bg-fallback)] text-[1rem] text-text-primary shadow-[inset_0_1px_3px_var(--shadow-color)] transition focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--accent)_55%,transparent)]    ";
 
 const labelClass = "px-1 text-[0.72rem] font-bold uppercase tracking-[0.08em] text-text-secondary ";
-
-function daysIn(month: number, year: number): number {
-  if (!month) return 31;
-  return new Date(year || 2000, month, 0).getDate();
-}
-
-function DateSelect({
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <label className={`${fieldShell} relative flex items-center`}>
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={`w-full cursor-pointer appearance-none rounded-2xl bg-transparent py-3.5 ps-4 pe-8 text-[1rem] focus:outline-none dark:[color-scheme:dark] ${
-          value ? "" : "text-text-tertiary "
-        }`}
-      >
-        {children}
-      </select>
-      <ChevronRightIcon className="pointer-events-none absolute end-3 h-4 w-4 rotate-90 rtl:-rotate-90 text-text-tertiary" />
-    </label>
-  );
-}
 
 function GenderGlyph({ kind }: { kind: Gender }) {
   return kind === "male" ? (
@@ -62,52 +29,30 @@ function GenderGlyph({ kind }: { kind: Gender }) {
  * Second step of making an account. Shown once, right after the email is
  * verified (and to older accounts that never gave these details).
  */
-/** Name, date of birth and gender. Opened from Account details, whenever the person chooses to add them. */
+/** Name and gender. Opened from Account details, whenever the person chooses to add them. */
 export function ProfileSetupScreen({ onClose }: { onClose?: () => void } = {}) {
   // Part of creating an account, so it also looks like the phone.
   useSystemAppearance();
-  const { t, language } = useT();
+  const { t } = useT();
   const { saveProfile, signOut } = useAuth();
   const [name, setName] = useState("");
-  const [month, setMonth] = useState("");
-  const [day, setDay] = useState("");
-  const [year, setYear] = useState("");
   const [gender, setGender] = useState<Gender | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const monthNames = useMemo(
-    () => Array.from({ length: 12 }, (_, index) => formatDate(new Date(2000, index, 1), { month: "long" })),
-    [language]
-  );
-  const thisYear = new Date().getFullYear();
-  const years = useMemo(() => Array.from({ length: 100 }, (_, index) => thisYear - 5 - index), [thisYear]);
-  const dayCount = daysIn(Number(month), Number(year));
-
-  const dateOfBirth = month && day && year ? `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`: "";
   const first = cleanName(name).split(" ")[0] ?? "";
-  const ready = validateSignUpProfile({ name, dateOfBirth, gender }) === null;
-
-  function changeMonth(next: string) {
-    setMonth(next);
-    if (day && Number(day) > daysIn(Number(next), Number(year))) setDay("");
-  }
-
-  function changeYear(next: string) {
-    setYear(next);
-    if (day && Number(day) > daysIn(Number(month), Number(next))) setDay("");
-  }
+  const ready = validateSignUpProfile({ name, gender }) === null;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const problem = validateSignUpProfile({ name, dateOfBirth, gender });
+    const problem = validateSignUpProfile({ name, gender });
     if (problem || !gender) {
       setError(problem ?? t("auth.val.gender"));
       return;
     }
     setError(null);
     setSubmitting(true);
-    const { error: saveError } = await saveProfile({ name: cleanName(name), dateOfBirth, gender });
+    const { error: saveError } = await saveProfile({ name: cleanName(name), gender });
     if (saveError) setError(saveError);
     else onClose?.();
     setSubmitting(false);
@@ -189,42 +134,6 @@ export function ProfileSetupScreen({ onClose }: { onClose?: () => void } = {}) {
               )}
             </div>
           </div>
-
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className={`${labelClass} mb-1.5`}>{t("auth.setup.dob")}</legend>
-            <div className="grid grid-cols-[1.6fr_1fr_1.2fr] gap-2">
-              <DateSelect label={t("auth.setup.month")} value={month} onChange={changeMonth}>
-                <option value="" disabled>
-                  {t("auth.setup.month")}
-                </option>
-                {monthNames.map((label, index) => (
-                  <option key={index} value={String(index + 1)}>
-                    {label}
-                  </option>
-                ))}
-              </DateSelect>
-              <DateSelect label={t("auth.setup.day")} value={day} onChange={setDay}>
-                <option value="" disabled>
-                  {t("auth.setup.day")}
-                </option>
-                {Array.from({ length: dayCount }, (_, index) => (
-                  <option key={index + 1} value={String(index + 1)}>
-                    {index + 1}
-                  </option>
-                ))}
-              </DateSelect>
-              <DateSelect label={t("auth.setup.year")} value={year} onChange={changeYear}>
-                <option value="" disabled>
-                  {t("auth.setup.year")}
-                </option>
-                {years.map((option) => (
-                  <option key={option} value={String(option)}>
-                    {option}
-                  </option>
-                ))}
-              </DateSelect>
-            </div>
-          </fieldset>
 
           <div className="flex flex-col gap-1.5">
             <span id="ps-gender" className={labelClass}>

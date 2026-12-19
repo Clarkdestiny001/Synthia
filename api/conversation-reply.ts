@@ -23,6 +23,7 @@ import {
 } from "./_lib/longform";
 import { formatContinuity, formatMemories, queryTerms, type ContinuityRow, type RetrievedMemory } from "./_lib/memory";
 import { analyzeConversation } from "./_lib/adaptive";
+import { requireEligible, providerPermitted, type PolicyResult } from "./_lib/policy";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
   DEFAULT_CAPABILITIES,
@@ -262,23 +263,13 @@ async function loadContext(user: AuthedUser, sessionId: string, userMessageId: s
 }
 
 /** Name, gender and an age band from the account. Never the date of birth. */
-function userForPrompt(metadata: Record<string, unknown>): PromptUser {
+function userForPrompt(metadata: Record<string, unknown>, policy: PolicyResult): PromptUser {
   const rawName = typeof metadata.full_name === "string" ? metadata.full_name : typeof metadata.name === "string" ? metadata.name : "";
   const name = rawName.replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
   const gender = metadata.gender === "male" || metadata.gender === "female" ? metadata.gender : undefined;
 
-  let isMinor = false;
-  const dob = typeof metadata.date_of_birth === "string" ? metadata.date_of_birth : "";
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
-  if (parts) {
-    const now = new Date();
-    let age = now.getUTCFullYear() - Number(parts[1]);
-    const beforeBirthday =
-      now.getUTCMonth() + 1 < Number(parts[2]) ||
-      (now.getUTCMonth() + 1 === Number(parts[2]) && now.getUTCDate() < Number(parts[3]));
-    if (beforeBirthday) age -= 1;
-    isMinor = age >= 0 && age < 18;
-  }
+  // The age band comes from the database decision, never from editable account metadata.
+  const isMinor = policy.tier === "teen" || policy.age_result === "teen" || policy.age_result === "under_min";
   return { name, gender, isMinor };
 }
 
@@ -758,6 +749,9 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "Unauthorized" }, 401);
   }
 
+  const gate = await requireEligible(req, user.id, "chat", "chat");
+  if (!gate.ok) return gate.response;
+
   console.log("[api/conversation-reply] config check", { groq: hasProvider("groq"), gemini: hasProvider("gemini") });
   if (!hasProvider("groq") && !hasProvider("gemini")) {
     return json({ error: "not_configured" }, 503);
@@ -832,7 +826,7 @@ async function handlePost(req: Request): Promise<Response> {
     continuity: memory.continuity,
     memoryPaused: memory.paused,
     character: context.character,
-    user: userForPrompt(user.metadata),
+    user: userForPrompt(user.metadata, gate.policy),
     now: new Date(),
     timeZone,
     capabilities,
@@ -855,11 +849,11 @@ async function handlePost(req: Request): Promise<Response> {
   const generate = async (): Promise<Response> => {
     const modelStarted = Date.now();
     let result: UpstreamResult | null = null;
-    if (hasProvider("groq")) {
+    if (hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
       result = await callGroq(prompts, history, context.userMessage, tier, hasTools ? toolKit : null, deadlineAt);
     }
     // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
-    if ((!result || !result.ok) && hasProvider("gemini")) {
+    if ((!result || !result.ok) && hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
       if (result) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
       result = await callGemini(prompts.plain, history, context.userMessage, tier, deadlineAt);
     }

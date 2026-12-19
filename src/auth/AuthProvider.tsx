@@ -3,11 +3,24 @@ import type { Session, User } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured, INITIAL_URL } from "../lib/supabase";
 import type { Gender } from "../lib/userProfile";
 import { tr } from "../i18n/store";
+import { callPolicyApi, parsePolicy, type PolicyState } from "../lib/agePolicy";
+
+export interface SignUpAge {
+  dateOfBirth: string;
+  country: string;
+  termsVersion: string;
+  privacyVersion: string;
+}
+
+/** What the age gate answered after a submission. `ended` means the account was removed because of age. */
+export interface GateOutcome {
+  error: string | null;
+  ended: boolean;
+}
 
 /** The details asked for on the page after the email is verified. */
 export interface ProfileDetails {
   name: string;
-  dateOfBirth: string;
   gender: Gender;
 }
 
@@ -20,7 +33,7 @@ interface AuthContextValue {
   signInWithEmail: (email: string) => Promise<{ error: string | null }>;
   signInWithPassword: (email: string, password: string) => Promise<{ error: string | null }>;
   /** `needsConfirmation` is true when Supabase requires email confirmation before a session exists. */
-  signUpWithPassword: (email: string, password: string) => Promise<{ error: string | null; needsConfirmation: boolean }>;
+  signUpWithPassword: (email: string, password: string, age: SignUpAge) => Promise<{ error: string | null; needsConfirmation: boolean }>;
   /** Saves name, date of birth and gender on the account. */
   saveProfile: (details: ProfileDetails) => Promise<{ error: string | null }>;
   /** Saves the address of the profile picture on the account, or removes it with null. */
@@ -42,6 +55,15 @@ interface AuthContextValue {
   linkError: string | null;
   clearLinkError: () => void;
   signOut: () => Promise<void>;
+  /** The server's current age and country decision for the signed-in person. Null until it has answered. */
+  policy: PolicyState | null;
+  /** "loading" while asking, "error" when the policy service did not answer. Never treated as permission. */
+  policyStatus: "idle" | "loading" | "ready" | "error";
+  refreshPolicy: () => Promise<void>;
+  /** Sends date of birth, country and the accepted document versions for the signed-in account. */
+  submitAgeGate: (details: { dateOfBirth: string | null; country: string | null; termsVersion: string; privacyVersion: string }) => Promise<GateOutcome>;
+  /** Asks for a human review (country or age). Goes to the Service Center queue. */
+  requestReview: (reason: string) => Promise<{ error: string | null }>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -101,6 +123,12 @@ function notConfiguredError(): string {
 function mapAuthError(message: string): string {
   const lower = message.toLowerCase();
 
+  if (lower.includes("database error saving new user") || lower.includes("age_policy")) {
+    return tr("age.err.signupRefused");
+  }
+  if (lower.includes("signups not allowed") || lower.includes("not allowed for otp")) {
+    return tr("age.err.noAccount");
+  }
   if (lower.includes("invalid login credentials")) {
     return tr("auth.err.badCredentials");
   }
@@ -132,6 +160,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pendingEmail, setPendingEmail] = useState(readPending);
   // Arriving from the sign-up link shows the welcome page. So does the page that was waiting for that link.
   const [welcomePending, setWelcomePending] = useState(openedFromSignupLink);
+  const [policy, setPolicy] = useState<PolicyState | null>(null);
+  const [policyStatus, setPolicyStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const awaiting = useRef(Boolean(readPending()));
   const welcomeHandled = useRef(false);
 
@@ -178,7 +208,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isSupabaseConfigured) return { error: notConfiguredError() };
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: siteUrl() },
+      // A sign in link must never create an account: new accounts go through the form that asks for age and country.
+      options: { emailRedirectTo: siteUrl(), shouldCreateUser: false },
     });
     return { error: error ? mapAuthError(error.message) : null };
   }
@@ -191,7 +222,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signUpWithPassword(
     email: string,
-    password: string
+    password: string,
+    age: SignUpAge
   ): Promise<{ error: string | null; needsConfirmation: boolean }> {
     if (!isSupabaseConfigured) return { error: notConfiguredError(), needsConfirmation: false };
 
@@ -202,6 +234,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       options: {
         emailRedirectTo: siteUrl(),
+        // The database checks these before the account exists. They are not used for anything after that.
+        data: { date_of_birth: age.dateOfBirth, country: age.country, terms_version: age.termsVersion, privacy_version: age.privacyVersion },
       },
     });
     if (error) {
@@ -279,7 +313,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function saveProfile(details: ProfileDetails): Promise<{ error: string | null }> {
     if (!isSupabaseConfigured) return { error: notConfiguredError() };
     // Saved on the account so every device and every character sees it.
-    const payload = { data: { full_name: details.name, date_of_birth: details.dateOfBirth, gender: details.gender } };
+    // The date of birth is never written here: age is held in the protected age records, not in editable account data.
+    const payload = { data: { full_name: details.name, gender: details.gender } };
     let result = await supabase.auth.updateUser(payload);
     if (result.error) {
       // Right after an email link the stored sign-in can be stale. Refresh it once and try again.
@@ -330,6 +365,77 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   }
 
+  const userId = session?.user.id ?? null;
+  const accessToken = session?.access_token ?? null;
+
+  async function refreshPolicy(): Promise<void> {
+    if (!isSupabaseConfigured || !accessToken) return;
+    setPolicyStatus("loading");
+    try {
+      const { status, data } = await callPolicyApi("check", accessToken);
+      const parsed = status === 200 ? parsePolicy(data) : null;
+      if (parsed) {
+        setPolicy(parsed);
+        setPolicyStatus("ready");
+      } else {
+        // A failed refresh keeps the last answer on screen. The server still refuses every request on its own.
+        setPolicyStatus((current) => (current === "ready" ? "ready" : "error"));
+      }
+    } catch {
+      setPolicyStatus((current) => (current === "ready" ? "ready" : "error"));
+    }
+  }
+
+  // Asked again whenever a different person signs in, and when the tab is restored from the background.
+  useEffect(() => {
+    if (!userId) {
+      setPolicy(null);
+      setPolicyStatus("idle");
+      return;
+    }
+    void refreshPolicy();
+    function onVisible() {
+      if (!document.hidden) void refreshPolicy();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  async function submitAgeGate(details: { dateOfBirth: string | null; country: string | null; termsVersion: string; privacyVersion: string }): Promise<GateOutcome> {
+    if (!accessToken) return { error: tr("auth.err.sessionExpired"), ended: false };
+    try {
+      const { status, data } = await callPolicyApi("submit", accessToken, {
+        dob: details.dateOfBirth,
+        country: details.country,
+        termsVersion: details.termsVersion,
+        privacyVersion: details.privacyVersion,
+      });
+      if (status !== 200) return { error: tr("age.err.unavailable"), ended: false };
+      const ended = Boolean(data && typeof data === "object" && (data as { deleted?: unknown }).deleted === true);
+      if (ended) {
+        await supabase.auth.signOut();
+        return { error: null, ended: true };
+      }
+      await refreshPolicy();
+      return { error: null, ended: false };
+    } catch {
+      return { error: tr("age.err.unavailable"), ended: false };
+    }
+  }
+
+  async function requestReview(reason: string): Promise<{ error: string | null }> {
+    const { error } = await supabase.rpc("submit_eligibility_request", {
+      p_kind: "eligibility_review",
+      p_requested_dob: null,
+      p_requested_country: null,
+      p_reason: reason,
+    });
+    if (error) return { error: tr("age.err.unavailable") };
+    await refreshPolicy();
+    return { error: null };
+  }
+
   async function signOut() {
     if (!isSupabaseConfigured) return;
     await supabase.auth.signOut();
@@ -354,6 +460,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     linkError,
     clearLinkError: () => setLinkError(null),
     signOut,
+    policy,
+    policyStatus,
+    refreshPolicy,
+    submitAgeGate,
+    requestReview,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

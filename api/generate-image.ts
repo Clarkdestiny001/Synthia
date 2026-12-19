@@ -7,6 +7,8 @@
 // GET  -> { configured: boolean }  (no call to Google, no secrets)
 // POST -> { prompt } with the person's Supabase token -> { mime, data } (base64 picture)
 
+import { requireEligible, providerPermitted } from "./_lib/policy";
+
 export const config = { runtime: "edge" };
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
@@ -22,19 +24,19 @@ export function imageConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_IMAGE_MODEL);
 }
 
-async function verifyUser(req: Request): Promise<boolean> {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
+async function verifyUser(req: Request): Promise<string | null> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   const match = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
-  if (!match) return false;
+  if (!match) return null;
   try {
     const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
       headers: { authorization: `Bearer ${match[1]}`, apikey: SUPABASE_ANON_KEY },
     });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const data = (await response.json()) as { id?: unknown };
-    return typeof data.id === "string";
+    return typeof data.id === "string" ? data.id : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -61,7 +63,11 @@ export default async function handler(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
-    if (!(await verifyUser(req))) return json({ error: "Unauthorized" }, 401);
+    const userId = await verifyUser(req);
+    if (!userId) return json({ error: "Unauthorized" }, 401);
+    const gate = await requireEligible(req, userId, "image", "image_generation");
+    if (!gate.ok) return gate.response;
+    if (!providerPermitted(gate.policy, "gemini")) return json({ error: "age_policy", decision: "provider_restricted" }, 403);
     if (!imageConfigured()) return json({ error: "not_configured" }, 503);
 
     let body: { prompt?: unknown };

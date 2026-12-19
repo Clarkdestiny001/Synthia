@@ -3,6 +3,7 @@
 // conversation-reply.ts — every file directly under /api is treated as its
 // own function route.
 declare const process: { env: Record<string, string | undefined> };
+import { requireEligible, providerPermitted } from "./_lib/policy";
 
 // Vercel Edge Function — server-side only. Extracts durable, worth-
 // remembering facts from a stretch of conversation. Like
@@ -113,6 +114,11 @@ async function handlePost(req: Request): Promise<Response> {
   if (!userId) {
     return json({ error: "Unauthorized" }, 401);
   }
+
+  const gate = await requireEligible(req, userId, "memory", "memory");
+  if (!gate.ok) return gate.response;
+  // Memory notes are written by Gemini here. Do not send anyone's chat to a provider the policy does not allow.
+  if (!providerPermitted(gate.policy, "gemini")) return json({ error: "age_policy", decision: "provider_restricted" }, 403);
 
   const apiKey = process.env.GEMINI_API_KEY;
   console.log("[api/memory-extract] config check", { hasGeminiKey: Boolean(apiKey), model: GEMINI_MODEL });

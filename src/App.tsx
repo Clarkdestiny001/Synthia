@@ -20,6 +20,8 @@ import { ProactiveBanner } from "./components/ProactiveBanner";
 import { displayFirstName } from "./lib/userProfile";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { WelcomeScreen } from "./auth/WelcomeScreen";
+import { AgeGateScreen } from "./auth/AgeGateScreen";
+import { policyKind } from "./lib/agePolicy";
 import { canGoBack, currentState, goBack, handleOverlayPop, inAuth, initHistory, leaveAuth, parsePath, pushAuthEntry, pushScreen } from "./navigation/appHistory";
 
 interface CharacterView {
@@ -47,7 +49,7 @@ function CenteredMessage({ label }: { label: string }) {
 
 function AppShell() {
   const { t } = useT();
-  const { user, loading: authLoading, linkError, clearLinkError, welcomePending, dismissWelcome } = useAuth();
+  const { user, loading: authLoading, linkError, clearLinkError, welcomePending, dismissWelcome, policy, policyStatus } = useAuth();
 
   const [route, setRoute] = useState<RouteKey>("home");
   const [showProfile, setShowProfile] = useState(() =>
@@ -252,6 +254,18 @@ function AppShell() {
   function renderScreen(): ReactElement {
     // Right after an email is verified: one welcome page, no questions. Profile details are added later, inside the app.
     if (!authLoading && user && welcomePending) return <WelcomeScreen onEnter={dismissWelcome} />;
+    // Signed in, but the server has not cleared this person yet: missing age or country, not eligible, not available
+    // where they live, or waiting for a review. Nothing from the app shows until the server says yes.
+    if (!authLoading && user && !welcomePending) {
+      if (policyStatus === "idle" || policyStatus === "loading") {
+        if (!policy) return <CenteredMessage label={t("common.loading")} />;
+      } else if (policyStatus === "error") {
+        // While developing without the API running there is nothing to ask. A production build never skips this.
+        if (!import.meta.env.DEV) return <AgeGateScreen kind="unavailable" />;
+      }
+      const kind = policyKind(policy);
+      if (policyStatus !== "error" && kind !== "ready") return <AgeGateScreen kind={kind} />;
+    }
     // A sign-up link that expired or was already used, opened with nobody signed in: ask for a new one.
     if (!authLoading && !user && linkError) return <SignInScreen onBack={clearLinkError} />;
 

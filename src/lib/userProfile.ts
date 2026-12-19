@@ -8,9 +8,6 @@ import { tr } from "../i18n/store";
 
 export type Gender = "male" | "female";
 
-/** Youngest age that can create an account. */
-export const MIN_AGE = 13;
-
 export interface UserProfile {
   name?: string;
   gender?: Gender;
@@ -41,12 +38,8 @@ export function ageFromDateOfBirth(dateOfBirth: string, now: Date = new Date()):
 }
 
 /** Returns a friendly message if something is wrong, or null when all is fine. */
-export function validateSignUpProfile(input: { name: string; dateOfBirth: string; gender: Gender | null }): string | null {
+export function validateSignUpProfile(input: { name: string; gender: Gender | null }): string | null {
   if (cleanName(input.name).length < 2) return tr("auth.val.name");
-  if (!input.dateOfBirth) return tr("auth.val.dob");
-  const age = ageFromDateOfBirth(input.dateOfBirth);
-  if (age === undefined || age < 0 || age > 120) return tr("auth.val.dobInvalid");
-  if (age < MIN_AGE) return tr("auth.val.minAge", { age: MIN_AGE });
   if (!input.gender) return tr("auth.val.gender");
   return null;
 }
@@ -69,8 +62,8 @@ export function displayFirstName(user: UserLike): string | undefined {
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : undefined;
 }
 
-/** True once the person has given their name, date of birth and gender. */
+/** True once the person has given their name and gender. The date of birth lives in the protected age records. */
 export function isProfileComplete(user: UserLike): boolean {
   const profile = readUserProfile(user);
-  return Boolean(profile.name && profile.gender && profile.dateOfBirth);
+  return Boolean(profile.name && profile.gender);
 }

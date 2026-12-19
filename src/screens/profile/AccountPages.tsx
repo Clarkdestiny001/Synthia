@@ -29,14 +29,14 @@ export function AccountDetailsPage() {
 
   const cleaned = cleanName(name);
   const changed = cleaned !== (profile.name ?? "");
-  const canSave = changed && cleaned.length >= 2 && !!profile.dateOfBirth && !!profile.gender && !saving;
+  const canSave = changed && cleaned.length >= 2 && !!profile.gender && !saving;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!canSave || !profile.dateOfBirth || !profile.gender) return;
+    if (!canSave || !profile.gender) return;
     setSaving(true);
     setMessage(null);
-    const { error } = await saveProfile({ name: cleaned, dateOfBirth: profile.dateOfBirth, gender: profile.gender });
+    const { error } = await saveProfile({ name: cleaned, gender: profile.gender });
     setSaving(false);
     if (error) setMessage({ ok: false, text: error });
     else {
@@ -69,7 +69,7 @@ export function AccountDetailsPage() {
       )}
       <Field id="acct-name" label={t("profile.account.name")} value={name} onChange={setName} autoComplete="name" maxLength={40} />
       <Field id="acct-email" label={t("profile.account.email")} value={user?.email ?? ""} readOnly />
-      <Field id="acct-dob" label={t("profile.account.dob")} value={formatBirthDate(profile.dateOfBirth)} readOnly />
+      {profile.dateOfBirth && <Field id="acct-dob" label={t("profile.account.dob")} value={formatBirthDate(profile.dateOfBirth)} readOnly />}
       <Field
         id="acct-gender"
         label={t("profile.account.gender")}

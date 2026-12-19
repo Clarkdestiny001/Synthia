@@ -7,6 +7,7 @@
 // Everything else (viewing, editing, deleting, sharing, pausing) is done by the app straight against the
 // database, where row level security is the rule. This function reads and writes with the PERSON'S OWN login,
 // never a service key, so it can only ever touch that person's own rows. It never logs memory text.
+import { requireEligible } from "./_lib/policy";
 import {
   buildImportSystem,
   buildLearnSystem,
@@ -98,6 +99,8 @@ export default async function handler(req: Request): Promise<Response> {
   try {
     const user = await getToken(req);
     if (!user) return json({ error: "Unauthorized" }, 401);
+    const gate = await requireEligible(req, user.id, "memory", "memory");
+    if (!gate.ok) return gate.response;
 
     let body: Record<string, unknown>;
     try {
