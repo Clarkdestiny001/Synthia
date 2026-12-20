@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { useT } from "../i18n";
-import { splitSources } from "../lib/webSearchMode";
+import { splitSources } from "../lib/replySources";
 import { planReply } from "../lib/fileDelivery";
 import { CodeBlock } from "./CodeBlock";
 import { FileCards } from "./FileCards";

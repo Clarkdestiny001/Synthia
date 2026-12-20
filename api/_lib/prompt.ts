@@ -48,6 +48,9 @@ export interface PromptInput {
   longOutput?: boolean;
   /** Web search state for this message. Left out by the scheduler, so reminders and check-ins are unchanged. */
   webSearch?: SearchPromptState;
+  /** The thing to look up, in the person's own words, for a lookup that follows an earlier request. */
+  webSearchSubject?: string;
+  webSearchFollowUp?: boolean;
   /** The person asked to continue a reply that was cut off. The server tells the model exactly where it stopped. */
   continuing?: { language: string };
   /** Set only by the scheduler: this message is being written because a confirmed schedule came due. */
@@ -378,7 +381,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   }
 
   sections.push(describeNow(input.now, input.timeZone));
-  if (input.webSearch) sections.push(webSearchPromptLines(input.webSearch).join("\n"));
+  if (input.webSearch) sections.push(webSearchPromptLines(input.webSearch, input.webSearchSubject, input.webSearchFollowUp).join("\n"));
   sections.push(`How you talk:\n${HOW_YOU_TALK.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
 
   if (input.continuing) {

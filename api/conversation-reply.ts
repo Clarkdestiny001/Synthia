@@ -28,8 +28,10 @@ import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes"
 import {
   evidenceFromGemini,
   evidenceFromGroq,
-  finishReplyText,
-  parseWebSearchMode,
+  detectLookup,
+  finishFailureText,
+  finishSearchedText,
+  guardSearchClaims,
   planSearch,
   searchSlotFree,
   stripSourcesBlock,
@@ -39,6 +41,7 @@ import {
   type SearchEvidence,
   type SearchPromptState,
   type SearchStore,
+  type Turn,
 } from "./_lib/websearch";
 import {
   DEFAULT_CAPABILITIES,
@@ -792,7 +795,7 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "not_configured" }, 503);
   }
 
-  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown; webSearch?: unknown };
+  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -802,9 +805,8 @@ async function handlePost(req: Request): Promise<Response> {
   if (typeof body.sessionId !== "string" || !UUID.test(body.sessionId)) return json({ error: "Invalid request." }, 400);
   if (typeof body.userMessageId !== "string" || !UUID.test(body.userMessageId)) return json({ error: "Invalid request." }, 400);
   const timeZone = typeof body.timeZone === "string" ? body.timeZone : undefined;
-  // The flag is validated like every other field. Missing means off, so an old copy of the app never searches.
-  const searchMode = parseWebSearchMode(body.webSearch);
-  if (searchMode === null) return json({ error: "Invalid request." }, 400);
+  // Web search is never a setting the person manages. An old copy of the app may still send a webSearch field, and
+  // it is ignored: the server decides from the conversation.
 
   const contextStarted = Date.now();
   const context = await loadContext(user, body.sessionId, body.userMessageId);
@@ -857,37 +859,39 @@ async function handlePost(req: Request): Promise<Response> {
   if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
   if (continuing) tier = "code";
 
-  // Web search. The frontend toggle is a request, never the permission: the adult check below is made here, from
-  // the database's own decision for this signed in person.
+  // Automatic web browsing. The server reads the whole recent conversation, not only the latest message, so a
+  // follow up like "try again" keeps the lookup intent of the earlier request. Eligibility is checked here, from the
+  // database's own decision for this signed in person.
   const eligibility = webSearchEligible(gate.policy);
   const killSwitch = process.env.WEB_SEARCH_DISABLED === "1" || process.env.WEB_SEARCH_DISABLED === "true";
+  // The raw history still carries the notes and Sources blocks this server wrote, which show an earlier lookup.
+  const rawTurns: Turn[] = cleanHistoryForModel(context.history).map((turn) => ({ role: turn.role, content: turn.content }));
+  const intent = continuing ? ({ needed: false } as const) : detectLookup(rawTurns, context.userMessage);
   let plan = planSearch({
-    mode: searchMode,
-    message: context.userMessage,
+    intent,
     eligible: eligibility.ok,
     killSwitch,
     slotAvailable: () => searchSlotFree(searchStore, user.id, Date.now()),
   });
-  if (plan.search && !takeSearchSlot(searchStore, user.id, Date.now())) plan = { search: false, why: "limit" };
+  // Retries consume slots too, so "try again" cannot be used to get around the limit.
+  if (plan.lookup && plan.search && !takeSearchSlot(searchStore, user.id, Date.now())) {
+    plan = { lookup: true, search: false, why: "limit", kind: plan.kind, subject: plan.subject };
+  }
+  const searchNow = plan.lookup && plan.search;
   // A short reply budget is too small for a search answer. The tier only widens, it never narrows.
-  if (plan.search && tier === "light") tier = "standard";
-  // A note is added when a search was wanted but could not run. A person who never asked is not told about a feature
-  // their account does not have.
-  const skipNote: "limit" | "disabled" | "notEligible" | undefined = plan.search
-    ? undefined
-    : plan.why === "limit"
-      ? "limit"
-      : plan.why === "disabled"
-        ? "disabled"
-        : plan.why === "not_eligible" && searchMode === "on"
-          ? "notEligible"
-          : undefined;
-  const searchState: SearchPromptState = plan.search ? "searching" : eligibility.ok && !killSwitch ? "available" : "unavailable";
+  if (searchNow && tier === "light") tier = "standard";
+  const searchState: SearchPromptState = plan.lookup
+    ? plan.search
+      ? "searching"
+      : "blocked"
+    : eligibility.ok && !killSwitch
+      ? "ready"
+      : "unavailable";
   console.log("[api/conversation-reply] web search", {
-    mode: searchMode,
-    searching: plan.search,
-    trigger: plan.search ? plan.trigger : null,
-    why: plan.search ? null : plan.why,
+    lookup: plan.lookup,
+    searching: searchNow,
+    kind: plan.lookup ? plan.kind : null,
+    blocked: plan.lookup && !plan.search ? plan.why : null,
     eligible: eligibility.ok,
     reason: eligibility.ok ? null : eligibility.reason,
   });
@@ -915,11 +919,13 @@ async function handlePost(req: Request): Promise<Response> {
   };
   // Versions: one that mentions the action tools, one for models or backups that cannot use them, and one for a
   // model that cannot browse when a search was planned (it is told the truth: no live search in this reply).
-  const searchTools = hasTools && !plan.search;
+  const searchTools = hasTools && !searchNow;
+  const lookupSubject = plan.lookup ? plan.subject : undefined;
+  const lookupFollowUp = plan.lookup && plan.kind === "followup";
   const prompts = {
-    withTools: buildSystemPrompt({ ...promptInput, webSearch: searchState, toolsAvailable: searchTools, scheduleTool: scheduleOn && searchTools }),
-    plain: buildSystemPrompt({ ...promptInput, webSearch: searchState, toolsAvailable: false, scheduleTool: false }),
-    noSearch: buildSystemPrompt({ ...promptInput, webSearch: plan.search ? "unavailable" : searchState, toolsAvailable: false, scheduleTool: false }),
+    withTools: buildSystemPrompt({ ...promptInput, webSearch: searchState, webSearchSubject: lookupSubject, webSearchFollowUp: lookupFollowUp, toolsAvailable: searchTools, scheduleTool: scheduleOn && searchTools }),
+    plain: buildSystemPrompt({ ...promptInput, webSearch: searchState, webSearchSubject: lookupSubject, webSearchFollowUp: lookupFollowUp, toolsAvailable: false, scheduleTool: false }),
+    noSearch: buildSystemPrompt({ ...promptInput, webSearch: searchNow ? "failed" : searchState, toolsAvailable: false, scheduleTool: false }),
   };
   console.log("[api/conversation-reply] request shape", { historyLength: history.length, tier, tools: hasTools, continuing: Boolean(continuing) });
 
@@ -944,12 +950,38 @@ async function handlePost(req: Request): Promise<Response> {
       }
       return out;
     };
-    let result = await runChain(plan.search ? { timeoutMs: searchTimeoutMs() } : undefined, prompts);
-    // Every provider failed while searching (a timeout, for example): answer without search rather than with an error.
-    if (plan.search && (!result || !result.ok)) {
-      console.log("[api/conversation-reply] search attempt failed on every provider, answering without search");
-      const plainPrompts = { withTools: prompts.noSearch, plain: prompts.noSearch, noSearch: prompts.noSearch };
-      result = await runChain(undefined, plainPrompts);
+    // A lookup that was needed and could not run. Nothing is answered from memory: the character only says, in its
+    // own voice, that it could not check. See finishFailureText for how facts are kept out of that sentence.
+    const failureReply = async (reason: "failed" | "limit" | "notEligible" | "disabled"): Promise<Response> => {
+      const failurePrompt = buildSystemPrompt({
+        ...promptInput,
+        webSearch: reason === "failed" || reason === "limit" ? "failed" : "blocked",
+        toolsAvailable: false,
+        scheduleTool: false,
+      });
+      let generated: string | null = null;
+      try {
+        const said = await generateText(failurePrompt, history, context.userMessage, "light");
+        generated = said.ok ? said.text : null;
+      } catch {
+        generated = null;
+      }
+      console.log("[api/conversation-reply] lookup not done", { reason, totalMs: Date.now() - startedAt });
+      return json({ text: finishFailureText({ generated, reason }), webSearch: { searched: false, failed: reason } });
+    };
+    if (plan.lookup && !plan.search) {
+      const why = plan.why === "not_eligible" ? "notEligible" : plan.why;
+      return failureReply(why);
+    }
+
+    let result = await runChain(searchNow ? { timeoutMs: searchTimeoutMs() } : undefined, prompts);
+    // A needed lookup counts only if a provider really ran its search. A reply written without it is thrown away.
+    if (searchNow) {
+      const searched = Boolean(result && result.ok && result.evidence && result.evidence.searched);
+      if (!searched) {
+        console.log("[api/conversation-reply] live search did not run on any provider", { ok: Boolean(result && result.ok) });
+        return failureReply("failed");
+      }
     }
     if (!result) return json({ error: "not_configured" }, 503);
     console.log("[api/conversation-reply] timing", {
@@ -968,26 +1000,22 @@ async function handlePost(req: Request): Promise<Response> {
     let text = result.text;
     if (continuing) text = shapeManualContinuation(continuing, text);
     text = isSynthia ? guardClaims(text, Boolean(result.toolOk)) : guardScheduleClaims(text, Boolean(result.toolOk));
-    // Sources and honesty notes come only from what the provider really did. See finishReplyText.
-    const finished = finishReplyText({
-      text,
-      planned: plan.search,
-      evidence: result.evidence ?? null,
-      note: skipNote,
-      truncated: result.truncated,
-    });
-    text = finished.text;
+    // Sources come only from what the provider really did.
+    const evidence = searchNow && result.evidence ? result.evidence : null;
+    if (evidence) text = finishSearchedText({ text, evidence, truncated: result.truncated });
+    else text = guardSearchClaims(stripSourcesBlock(text), false);
+    const outcome = { searched: Boolean(evidence), sources: evidence ? evidence.sources.length : 0 };
     if (result.truncated) {
       // Never passed off as finished: the saved text itself says it stopped, and the next "continue" resumes it.
-      return json({ text: markTruncated(text, { backup: result.backup }), truncated: true, webSearch: finished.outcome });
+      return json({ text: markTruncated(text, { backup: result.backup }), truncated: true, webSearch: outcome });
     }
     // A continuation is saved as its own message, so a code block it reopened must be closed.
     if (continuing && hasOpenFence(text)) text += "\n```";
-    return json({ text, webSearch: finished.outcome });
+    return json({ text, webSearch: outcome });
   };
 
   // A long code reply can outlast Vercel's 25 second wait for a first byte. Code replies and searches are kept alive.
-  return tier === "code" || plan.search ? keepAliveResponse(generate()) : generate();
+  return tier === "code" || plan.lookup ? keepAliveResponse(generate()) : generate();
 }
 
 /** Turns an upstream failure status into a code the app can explain. */
@@ -1063,8 +1091,10 @@ export async function callGroq(
   // Large coding tasks always start with the strongest model, even if a smaller one answered last time.
   // A search always starts from the configured order, so a Llama model that answered last time cannot keep every
   // search from running.
-  const candidates =
-    lastWorkingGroqModel && tier !== "code" && !search
+  // A needed lookup only goes to the models that can really browse. A model that cannot would answer from memory.
+  const candidates = search
+    ? ordered.filter(supportsGroqBrowserSearch)
+    : lastWorkingGroqModel && tier !== "code"
       ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
       : ordered;
   const callTimeout = () =>

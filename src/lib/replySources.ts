@@ -1,34 +1,7 @@
 /**
- * Client side of web search. The server decides who may search and whether a search runs; this file only keeps the
- * person's choice and reads the sources block the server writes under a searched reply.
+ * Reads the sources block the server writes under a reply that used a live lookup. Nothing here decides whether a
+ * lookup happens: that is automatic and made on the server.
  */
-
-export type WebSearchMode = "auto" | "on" | "off";
-
-const KEY = "synthia-web-search";
-
-/** Auto is the default: Synthia searches only when a message clearly needs current information. */
-export function readWebSearchMode(): WebSearchMode {
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    return raw === "on" || raw === "off" || raw === "auto" ? raw : "auto";
-  } catch {
-    return "auto";
-  }
-}
-
-export function writeWebSearchMode(mode: WebSearchMode): void {
-  try {
-    window.localStorage.setItem(KEY, mode);
-  } catch {
-    // Not remembered is fine, the choice still applies until the page is closed.
-  }
-}
-
-/** The menu row cycles: Auto, On, Off, then Auto again. */
-export function nextWebSearchMode(mode: WebSearchMode): WebSearchMode {
-  return mode === "auto" ? "on" : mode === "on" ? "off" : "auto";
-}
 
 export interface ReplySource {
   title: string;

@@ -16,7 +16,6 @@ import { proactiveRepository, type Schedule } from "../proactive/proactive.repos
 import { conversationRepository } from "../conversation/conversation.repository";
 import type { CharacterPreview } from "../data/characters";
 import { useAuth } from "../auth/AuthProvider";
-import { readWebSearchMode, writeWebSearchMode, type WebSearchMode } from "../lib/webSearchMode";
 import { UserAvatar } from "../components/UserAvatar";
 import { readUserProfile } from "../lib/userProfile";
 import { getTypingLabel } from "../conversation/mockConversation";
@@ -99,16 +98,8 @@ export function ConversationScreen({
   onSessionChange,
   onDraftUsed,
 }: ConversationScreenProps) {
-  const { user, policy } = useAuth();
+  const { user } = useAuth();
   const { t, tn } = useT();
-  // Web search: adults only. This only decides whether the row is shown; the server checks the account again.
-  const canWebSearch = Boolean(policy && policy.allowed && policy.tier === "adult");
-  const [searchChoice, setSearchChoice] = useState<WebSearchMode>(() => readWebSearchMode());
-  const webSearchMode: WebSearchMode = canWebSearch ? searchChoice : "off";
-  function changeWebSearch(mode: WebSearchMode) {
-    setSearchChoice(mode);
-    writeWebSearchMode(mode);
-  }
   // The person's own picture, shown beside their messages. Without one the chat looks exactly as before.
   const myProfile = readUserProfile(user);
   const myPictureUrl = myProfile.avatarUrl;
@@ -544,7 +535,6 @@ export function ConversationScreen({
         files: sending.map((item) => item.file),
         history: historyBeforeSend,
         provider: useGemini ? geminiProvider : undefined,
-        webSearch: webSearchMode,
       });
       if (activeSessionRef.current !== session.id) return;
       setMessages((prev) => [
@@ -660,7 +650,6 @@ export function ConversationScreen({
         character,
         messages: snapshot,
         provider: useGemini ? geminiProvider : undefined,
-        webSearch: webSearchMode,
       });
       if (activeSessionRef.current !== session.id) return;
       setMessages([...snapshot.slice(0, -1), fresh]);
@@ -971,7 +960,6 @@ export function ConversationScreen({
         busy={isTyping}
         error={sendError}
         keyboardOpen={keyboardOpen}
-        webSearch={canWebSearch ? { mode: searchChoice, onChange: changeWebSearch } : undefined}
       />
 
       {historyOpen && user && (

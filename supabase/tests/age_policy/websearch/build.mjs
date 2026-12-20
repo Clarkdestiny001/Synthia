@@ -13,7 +13,7 @@ const entries = {
   websearch: "api/_lib/websearch.ts",
   prompt: "api/_lib/prompt.ts",
   handler: "api/conversation-reply.ts",
-  clientsources: "src/lib/webSearchMode.ts",
+  clientsources: "src/lib/replySources.ts",
 };
 for (const [name, file] of Object.entries(entries)) {
   await build({
