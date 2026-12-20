@@ -984,6 +984,7 @@ async function handlePost(req: Request): Promise<Response> {
       const searched = Boolean(result && result.ok && result.evidence && result.evidence.searched);
       if (!searched) {
         console.log("[api/conversation-reply] live search did not run on any provider", { ok: Boolean(result && result.ok) });
+        diag({ note: "lookup_failed_final", providerReturnedAnswer: Boolean(result && result.ok), evidenceSearched: Boolean(result && result.ok && result.evidence && result.evidence.searched), totalMs: Date.now() - startedAt });
         return failureReply("failed");
       }
     }
@@ -1022,10 +1023,95 @@ async function handlePost(req: Request): Promise<Response> {
   return tier === "code" || plan.lookup ? keepAliveResponse(generate()) : generate();
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Safe diagnostics for live lookups. These lines carry only: provider, model, whether a search was asked for, HTTP
+// status, the provider's own error code, key NAMES of the response (never values), counts, and yes/no flags. Never
+// an API key, message text, reply text, a link or anything about the person.
+// ---------------------------------------------------------------------------------------------------------------
+type DiagValue = string | number | boolean | null;
+
+function diag(fields: Record<string, DiagValue>): void {
+  console.log("[api/conversation-reply] search diag", fields);
+}
+
+/** Short lowercase token only, so a log line cannot carry free text by accident. */
+function token(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(value) ? value : typeof value === "number" ? String(value) : null;
+}
+
+/** The provider's own error code, taken from its JSON error object. */
+export function providerErrorCode(detail: string): { code: string | null; type: string | null; status: string | null } {
+  try {
+    const parsed = JSON.parse(detail) as { error?: { code?: unknown; type?: unknown; status?: unknown } };
+    const err = parsed && typeof parsed === "object" ? parsed.error : undefined;
+    return { code: token(err?.code), type: token(err?.type), status: token(err?.status) };
+  } catch {
+    return { code: null, type: null, status: null };
+  }
+}
+
+function keyNames(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  return Object.keys(value as Record<string, unknown>)
+    .filter((k) => /^[A-Za-z0-9_]{1,32}$/.test(k))
+    .slice(0, 20)
+    .join(",");
+}
+
+function groqDiag(model: string, data: unknown, evidence: { searched: boolean; sources: unknown[] }, finishReason: string | null, text: string): void {
+  const choice = (data as { choices?: { message?: Record<string, unknown> }[] })?.choices?.[0];
+  const message = choice?.message;
+  const executed = message && Array.isArray(message.executed_tools) ? (message.executed_tools as unknown[]) : null;
+  const toolTypes = executed
+    ? executed.map((t) => token((t as { type?: unknown })?.type) ?? "?").slice(0, 6).join(",")
+    : "";
+  diag({
+    provider: "groq",
+    model,
+    searchAsked: true,
+    httpStatus: 200,
+    messageKeys: keyNames(message),
+    executedToolsPresent: executed !== null,
+    executedToolsCount: executed ? executed.length : 0,
+    executedToolTypes: toolTypes,
+    contentChars: text.length,
+    contentHasCitationMarks: /\u3010\d+\u2020/.test(text),
+    finishReason: token(finishReason),
+    evidenceSearched: evidence.searched,
+    sourcesExtracted: evidence.sources.length,
+  });
+}
+
+function geminiDiag(model: string, data: unknown, evidence: { searched: boolean; sources: unknown[] }, finishReason: unknown, text: string): void {
+  const cand = (data as { candidates?: { groundingMetadata?: Record<string, unknown> }[] })?.candidates?.[0];
+  const meta = cand?.groundingMetadata;
+  diag({
+    provider: "gemini",
+    model,
+    searchAsked: true,
+    httpStatus: 200,
+    groundingMetadataPresent: Boolean(meta),
+    groundingKeys: keyNames(meta),
+    queriesCount: Array.isArray(meta?.webSearchQueries) ? (meta?.webSearchQueries as unknown[]).length : 0,
+    chunksCount: Array.isArray(meta?.groundingChunks) ? (meta?.groundingChunks as unknown[]).length : 0,
+    contentChars: text.length,
+    finishReason: token(finishReason),
+    evidenceSearched: evidence.searched,
+    sourcesExtracted: evidence.sources.length,
+  });
+}
+
+function errorDiag(provider: "groq" | "gemini", model: string, search: boolean, status: number, detail: string, note: string): void {
+  const info = providerErrorCode(detail);
+  diag({ provider, model, searchAsked: search, httpStatus: status, errorCode: info.code, errorType: info.type, errorStatus: info.status, note });
+}
+
 /** Turns an upstream failure status into a code the app can explain. */
 function upstreamFailure(provider: string, status: number, detail: string): UpstreamResult {
-  // Log the detail server-side; never forward the provider's own error body.
-  console.error(`[api/conversation-reply] ${provider} responded with an error`, status, detail);
+  // Logged server-side as status and error code only; the provider's error body is never forwarded or printed whole.
+  const info = providerErrorCode(detail);
+  console.error(`[api/conversation-reply] ${provider} responded with an error`, { status, code: info.code, type: info.type, errorStatus: info.status });
   // 401/402/403: bad key, billing, or access problem. 429: rate limit.
   if (status === 401 || status === 402 || status === 403) {
     return { ok: false, response: json({ error: "ai_unavailable" }, 503) };
@@ -1042,7 +1128,8 @@ function networkFailure(provider: string, error: unknown): UpstreamResult {
 }
 
 function emptyFailure(provider: string, data: unknown): UpstreamResult {
-  console.error(`[api/conversation-reply] ${provider} response had no usable text`, JSON.stringify(data));
+  // Shape only. The response itself can hold the reply text, which is not logged.
+  console.error(`[api/conversation-reply] ${provider} response had no usable text`, { topLevelKeys: keyNames(data) });
   return { ok: false, response: json({ error: "The character didn't say anything back." }, 502) };
 }
 
@@ -1304,6 +1391,7 @@ async function groqCallInner(
       }),
     });
   } catch (error) {
+    if (search) diag({ provider: "groq", model, searchAsked: true, httpStatus: null, note: "network_or_timeout", errorName: token((error as { name?: unknown })?.name) });
     return { kind: "network", error };
   }
 
@@ -1318,8 +1406,10 @@ async function groqCallInner(
     }
     // The search tool itself was refused (not enabled for the account, or not valid for this model).
     if (search && (response.status === 400 || response.status === 403 || response.status === 422) && /tool|browser|search/i.test(detail)) {
+      errorDiag("groq", model, true, response.status, detail, "search_tool_rejected");
       return { kind: "search_rejected" };
     }
+    if (search) errorDiag("groq", model, true, response.status, detail, "search_call_failed");
     return { kind: "error", status: response.status, detail };
   }
 
@@ -1327,6 +1417,7 @@ async function groqCallInner(
   try {
     data = await response.json();
   } catch {
+    if (search) diag({ provider: "groq", model, searchAsked: true, httpStatus: response.status, note: "response_not_json" });
     return { kind: "empty", data: null };
   }
 
@@ -1337,8 +1428,11 @@ async function groqCallInner(
 
   const parsed = extractGroq(data);
   if (!parsed.text) {
+    if (search) diag({ provider: "groq", model, searchAsked: true, httpStatus: 200, messageKeys: keyNames((data as { choices?: { message?: unknown }[] })?.choices?.[0]?.message), contentChars: 0, finishReason: token(parsed.finishReason), note: "no_text" });
     return parsed.finishReason === "length" ? { kind: "empty_length" } : { kind: "empty", data };
   }
+  const groqEvidence = search ? evidenceFromGroq((data as { choices?: { message?: unknown }[] }).choices?.[0]?.message) : null;
+  if (groqEvidence) groqDiag(model, data, groqEvidence, parsed.finishReason, parsed.text);
   const cutOff = parsed.finishReason === "length";
   // The text is returned whole. What to do with a cut off reply is decided by the caller, which can continue it.
   return {
@@ -1348,7 +1442,7 @@ async function groqCallInner(
     finishReason: parsed.finishReason,
     usage: parsed.usage,
     cutOff,
-    ...(search ? { evidence: evidenceFromGroq((data as { choices?: { message?: unknown }[] }).choices?.[0]?.message) } : {}),
+    ...(groqEvidence ? { evidence: groqEvidence } : {}),
   };
 }
 
@@ -1472,6 +1566,7 @@ async function geminiRequest(
       body: JSON.stringify(requestBody),
     });
   } catch (error) {
+    if (useSearch) diag({ provider: "gemini", model, searchAsked: true, httpStatus: null, note: "network_or_timeout", errorName: token((error as { name?: unknown })?.name) });
     return { kind: "network", error };
   }
 
@@ -1482,8 +1577,10 @@ async function geminiRequest(
     }
     // This model does not accept the search tool (or the account has no search quota for it).
     if (useSearch && (response.status === 400 || response.status === 404 || response.status === 403) && /tool|search|ground/i.test(detail)) {
+      errorDiag("gemini", model, true, response.status, detail, "search_tool_rejected");
       return { kind: "search_rejected" };
     }
+    if (useSearch) errorDiag("gemini", model, true, response.status, detail, "search_call_failed");
     return { kind: "error", status: response.status, detail };
   }
 
@@ -1491,15 +1588,18 @@ async function geminiRequest(
   try {
     data = await response.json();
   } catch {
+    if (useSearch) diag({ provider: "gemini", model, searchAsked: true, httpStatus: response.status, note: "response_not_json" });
     return { kind: "empty", data: null };
   }
 
   const text = extractGeminiText(data, useSearch);
   const finish = (data as { candidates?: { finishReason?: unknown }[] })?.candidates?.[0]?.finishReason;
   const usage = (data as { usageMetadata?: unknown })?.usageMetadata ?? null;
+  if (!text && useSearch) diag({ provider: "gemini", model, searchAsked: true, httpStatus: 200, finishReason: token(finish), note: "no_text" });
   if (!text) return finish === "MAX_TOKENS" ? { kind: "empty_length" } : { kind: "empty", data };
   const cutOff = finish === "MAX_TOKENS";
   const evidence = useSearch ? evidenceFromGemini((data as { candidates?: unknown[] })?.candidates?.[0]) : undefined;
+  if (evidence) geminiDiag(model, data, evidence, finish, text);
   return { kind: "ok", text, raw: text, cutOff, usage, ...(evidence ? { evidence } : {}) };
 }
 

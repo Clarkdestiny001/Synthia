@@ -564,3 +564,73 @@ test("a search turn gets a wider budget than a light chat reply", async () => {
   await send(handler, light);
   assert.ok((w.groq[0].max_completion_tokens ?? w.groq[0].max_tokens) > (light.groq[0].max_completion_tokens ?? light.groq[0].max_tokens));
 });
+
+// ------------------------------------------------------------------ diagnostics are safe and useful
+async function captureLogs(fn) {
+  const lines = [];
+  const grab = (...a) => lines.push(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  const saved = { log: console.log, error: console.error };
+  console.log = grab; console.error = grab;
+  try { await fn(); } finally { console.log = saved.log; console.error = saved.error; }
+  return lines.join("\n");
+}
+
+test("diagnostics: shape and counts are logged, never the message, the reply, links or keys", async () => {
+  const handler = await freshHandler();
+  const secretQuestion = "Is there a current BTS concert in Singapore on the secret-code-7731?";
+  const w = world({
+    userText: secretQuestion,
+    groq: () => groqOk("The hidden reply text zebra-4412 is here 【1†L1-L2】.", searchResults([{ title: "Ticket page", url: "https://tickets.example/private-path" }])),
+  });
+  const out = await captureLogs(() => send(handler, w));
+  assert.match(out, /search diag/);
+  assert.match(out, /"provider":"groq"/);
+  assert.match(out, /"executedToolsPresent":true/);
+  assert.match(out, /"contentHasCitationMarks":true/);
+  assert.match(out, /"evidenceSearched":true/);
+  assert.match(out, /"sourcesExtracted":1/);
+  for (const forbidden of ["secret-code-7731", "zebra-4412", "tickets.example", "private-path", "Ticket page", "groq-test", "gemini-test"]) {
+    assert.ok(!out.includes(forbidden), "log must not contain: " + forbidden);
+  }
+});
+
+test("diagnostics: a Groq answer with no executed_tools is visible as such in the log", async () => {
+  const handler = await freshHandler();
+  const w = world({ userText: BTS, groq: (b) => (hasBrowser(b) ? groqOk("There is a show 【1†L1-L2】.") : groqOk("Sorry.")), gemini: () => json({}, 500) });
+  const out = await captureLogs(() => send(handler, w));
+  assert.match(out, /"executedToolsPresent":false/);
+  assert.match(out, /"messageKeys":"role,content"/);
+  assert.match(out, /"contentHasCitationMarks":true/);
+  assert.match(out, /lookup_failed_final/);
+});
+
+test("diagnostics: provider error code and status are logged without the error text", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: BTS,
+    groq: (b) => (hasBrowser(b) ? json({ error: { message: "Request too large for secret-code-7731", type: "tokens", code: "rate_limit_exceeded" } }, 413) : groqOk("Sorry.")),
+    gemini: () => json({ error: { code: 400, status: "INVALID_ARGUMENT", message: "Search Grounding is not supported for secret-code-7731" } }, 400),
+  });
+  const out = await captureLogs(() => send(handler, w));
+  assert.match(out, /"httpStatus":413/);
+  assert.match(out, /"errorCode":"rate_limit_exceeded"/);
+  assert.match(out, /"provider":"gemini"/);
+  assert.match(out, /"errorStatus":"INVALID_ARGUMENT"/);
+  assert.match(out, /search_tool_rejected/);
+  assert.ok(!out.includes("secret-code-7731"));
+});
+
+test("diagnostics: Gemini grounding shape is logged by key names and counts only", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: "who won the match last night?",
+    groq: () => json({}, 500),
+    gemini: () => geminiOk("zebra-4412 home side won.", { webSearchQueries: ["private query text"], groundingChunks: [{ web: { uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/z", title: "bbc.com" } }] }),
+  });
+  const out = await captureLogs(() => send(handler, w));
+  assert.match(out, /"groundingMetadataPresent":true/);
+  assert.match(out, /"groundingKeys":"webSearchQueries,groundingChunks"/);
+  assert.match(out, /"queriesCount":1/);
+  assert.match(out, /"chunksCount":1/);
+  for (const forbidden of ["zebra-4412", "private query text", "bbc.com", "vertexaisearch"]) assert.ok(!out.includes(forbidden), forbidden);
+});
