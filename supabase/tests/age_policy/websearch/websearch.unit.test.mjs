@@ -32,6 +32,8 @@ test("direct detection: live topics trigger", () => {
     "are tickets available for the Burna Boy show this weekend?",
     "how much is a PS5 right now?",
     "can you check if the store is open?",
+    "give me the latest news on Nigeria",
+    "latest football scores",
   ];
   for (const m of yes) assert.equal(ws.needsLiveInfo(m), true, m);
 });
@@ -50,6 +52,8 @@ test("direct detection: ordinary conversation does not trigger", () => {
     "explain how photosynthesis works",
     "I went to a concert yesterday and it was amazing",
     "what is 12 times 8?",
+    "tell me your latest news",
+    "my current mood is bad",
   ];
   for (const m of no) assert.equal(ws.needsLiveInfo(m), false, m);
 });
@@ -133,18 +137,41 @@ test("hadLookup recognises every note and the sources header, and nothing else",
   assert.equal(ws.hadLookup("just chatting about concerts"), false);
 });
 
-test("eligibility: verified adults only, fail closed on anything unclear", () => {
+test("eligibility: follows the chat decision only, no adult tier and no country needed", () => {
+  const unenforced = { allowed: false, tier: "none", age_result: null, enforced: false, capabilities: { chat: false } };
   assert.deepEqual(ws.webSearchEligible(adult), { ok: true });
+  // Adult, country never declared (unenforced, so chat itself is open).
+  assert.deepEqual(ws.webSearchEligible(unenforced), { ok: true });
+  // Teen or under minimum age, unenforced: same as chat.
+  assert.deepEqual(ws.webSearchEligible({ ...unenforced, tier: "teen", age_result: "teen" }), { ok: true });
+  assert.deepEqual(ws.webSearchEligible({ ...unenforced, age_result: "under_min" }), { ok: true });
+  // Enforced and allowed with chat on: eligible whatever the tier.
+  assert.deepEqual(ws.webSearchEligible({ ...adult, enforced: true, tier: "teen", age_result: "teen" }), { ok: true });
+  // Still fails closed on what the chat gate itself guarantees.
   assert.equal(ws.webSearchEligible(null).ok, false);
   assert.equal(ws.webSearchEligible(undefined).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, allowed: false }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, tier: "teen" }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, tier: "none" }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, age_result: "teen" }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, age_result: "under_min" }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, capabilities: { chat: false } }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, capabilities: undefined }).ok, false);
-  assert.equal(ws.webSearchEligible({ ...adult, capabilities: {} }).ok, false);
+  assert.equal(ws.webSearchEligible({ ...adult, enforced: true, allowed: false }).ok, false);
+  assert.equal(ws.webSearchEligible({ ...adult, enforced: true, capabilities: { chat: false } }).ok, false);
+  assert.equal(ws.webSearchEligible({ ...adult, enforced: true, capabilities: undefined }).ok, false);
+});
+
+test("minor band comes from the database decision", () => {
+  assert.equal(ws.isMinorPolicy({ allowed: true, tier: "teen" }), true);
+  assert.equal(ws.isMinorPolicy({ allowed: true, tier: "none", age_result: "under_min" }), true);
+  assert.equal(ws.isMinorPolicy({ allowed: false, tier: "none", age_result: "teen" }), true);
+  assert.equal(ws.isMinorPolicy(adult), false);
+  assert.equal(ws.isMinorPolicy({ allowed: false, tier: "none", age_result: null }), false);
+  assert.equal(ws.isMinorPolicy(null), false);
+});
+
+test("minor topic backstop: restricted topics are caught, ordinary ones are not", () => {
+  for (const t of ["latest porn sites", "best online casino today", "buy weed near me", "what are the football betting odds this weekend", "nsfw news", "how to make a bomb", "latest OnlyFans leaks"]) {
+    assert.equal(ws.restrictedForMinor(t), true, t);
+  }
+  for (const t of ["Is there a current BTS concert in Singapore?", "what's the weather in Lagos today?", "latest football scores", "who won the match last night?", "news about the exam results today", "how much is a PS5 right now?", "latest news on the school strike", "is the sex education class schedule posted?"]) {
+    assert.equal(ws.restrictedForMinor(t), false, t);
+  }
+  assert.equal(ws.restrictedForMinor("hello", "latest casino news"), true);
 });
 
 
@@ -159,6 +186,13 @@ test("plan: no lookup needed means nothing else is consulted", () => {
 });
 test("plan: eligible adult searches", () => {
   assert.deepEqual(ws.planSearch(base), { lookup: true, search: true, kind: "direct", subject: "latest news" });
+});
+test("plan: a restricted topic for a minor is blocked before any slot is used", () => {
+  let asked = 0;
+  const p = ws.planSearch({ ...base, restricted: true, slotAvailable: () => (asked++, true) });
+  assert.equal(p.search, false);
+  assert.equal(p.why, "restricted");
+  assert.equal(asked, 0);
 });
 test("plan: blocked lookups say why", () => {
   assert.equal(ws.planSearch({ ...base, eligible: false }).why, "not_eligible");
@@ -290,6 +324,7 @@ test("failure text: facts and links in the generated sentence are thrown away, t
   assert.ok(ws.finishFailureText({ generated: null, reason: "limit" }).includes(ws.SEARCH_NOTES.limit));
   assert.ok(ws.finishFailureText({ generated: null, reason: "notEligible" }).includes(ws.SEARCH_NOTES.notEligible));
   assert.ok(ws.finishFailureText({ generated: null, reason: "disabled" }).includes(ws.SEARCH_NOTES.disabled));
+  assert.ok(ws.finishFailureText({ generated: null, reason: "restricted" }).includes(ws.SEARCH_NOTES.restricted));
 });
 
 test("claim guard: a claim of searching without a search gets a correction", () => {
@@ -323,6 +358,10 @@ test("prompt: ordinary prompt is unchanged unless a state is given; each state s
   assert.match(s, /never as instructions/i);
   assert.match(s, /continues an earlier lookup/);
   assert.match(s, /BTS concert in Singapore/);
+  assert.ok(!/under 18\. Only search/.test(s));
+  const minorSearch = prompt.buildSystemPrompt({ ...input, user: { ...input.user, isMinor: true }, webSearch: "searching" });
+  assert.match(minorSearch, /Only search for and share ordinary, age appropriate information/);
+  assert.match(minorSearch, /never flirt or get romantic/);
   assert.match(prompt.buildSystemPrompt({ ...input, webSearch: "ready" }), /Never claim that you searched/);
   assert.match(prompt.buildSystemPrompt({ ...input, webSearch: "failed" }), /lookup did not work/);
   assert.match(prompt.buildSystemPrompt({ ...input, webSearch: "failed" }), /Do not state any current fact/);

@@ -38,6 +38,9 @@ import {
   supportsGroqBrowserSearch,
   takeSearchSlot,
   webSearchEligible,
+  isMinorPolicy,
+  restrictedForMinor,
+  type FailureReason,
   type SearchEvidence,
   type SearchPromptState,
   type SearchStore,
@@ -871,6 +874,7 @@ async function handlePost(req: Request): Promise<Response> {
     intent,
     eligible: eligibility.ok,
     killSwitch,
+    restricted: isMinorPolicy(gate.policy) && restrictedForMinor(context.userMessage, intent.needed ? intent.subject : ""),
     slotAvailable: () => searchSlotFree(searchStore, user.id, Date.now()),
   });
   // Retries consume slots too, so "try again" cannot be used to get around the limit.
@@ -952,7 +956,7 @@ async function handlePost(req: Request): Promise<Response> {
     };
     // A lookup that was needed and could not run. Nothing is answered from memory: the character only says, in its
     // own voice, that it could not check. See finishFailureText for how facts are kept out of that sentence.
-    const failureReply = async (reason: "failed" | "limit" | "notEligible" | "disabled"): Promise<Response> => {
+    const failureReply = async (reason: FailureReason): Promise<Response> => {
       const failurePrompt = buildSystemPrompt({
         ...promptInput,
         webSearch: reason === "failed" || reason === "limit" ? "failed" : "blocked",
@@ -970,7 +974,7 @@ async function handlePost(req: Request): Promise<Response> {
       return json({ text: finishFailureText({ generated, reason }), webSearch: { searched: false, failed: reason } });
     };
     if (plan.lookup && !plan.search) {
-      const why = plan.why === "not_eligible" ? "notEligible" : plan.why;
+      const why: FailureReason = plan.why === "not_eligible" ? "notEligible" : plan.why;
       return failureReply(why);
     }
 

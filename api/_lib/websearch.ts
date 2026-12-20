@@ -33,6 +33,8 @@ const TIME_CUE =
 
 const WH_QUESTION = /^\s*(what|what's|whats|who|who's|whos|when|where|which|how much|how many|is there|are there|is|are|did|does|do|was|were|has|have|will|can|any)\b/i;
 
+const LATEST_REQUEST = /\b(latest|newest|breaking|current)\s+(\w+\s+){0,2}(news|headlines?|scores?|prices?|updates?|results?|odds|rates?|releases?)\b/i;
+
 const NOT_A_REAL_QUESTION = /\b(pretend|imagine|roleplay|role-play|in (my|our|this) (story|scene|game)|let's say|hypothetically|once upon a time)\b/i;
 
 const ABOUT_THE_CHARACTER = /\b(you|your|yours|yourself)\b/i;
@@ -47,6 +49,8 @@ export function needsLiveInfo(message: string): boolean {
   if (text.length < 6 || text.length > 700) return false;
   if (NOT_A_REAL_QUESTION.test(text)) return false;
   if (EXPLICIT_SEARCH.test(text)) return true;
+  // A plain request without a question mark, such as "give me the latest news on X".
+  if (LATEST_REQUEST.test(text) && !ABOUT_THE_CHARACTER.test(text)) return true;
   const asks = text.includes("?") || WH_QUESTION.test(text);
   if (!asks) return false;
   // Questions about the character ("what's your favorite concert") are about the character, not the world.
@@ -149,6 +153,7 @@ export function detectLookup(turns: Turn[], message: string): LookupIntent {
 // ---------------------------------------------------------------------------
 export interface PolicyForSearch {
   allowed: boolean;
+  enforced?: boolean;
   tier: string;
   age_result?: string | null;
   capabilities?: Record<string, boolean>;
@@ -157,20 +162,40 @@ export interface PolicyForSearch {
 export type Eligibility = { ok: true } | { ok: false; reason: string };
 
 /**
- * Web search is for verified adults only. This reads the decision the database already made, and is stricter
- * than ordinary chat on purpose: even while the policy switch is "off", someone whose age cannot be shown to be
- * adult does not get it. Teen access stays disabled. No policy answer means no search.
+ * Who may use live web lookups. This is an ordinary capability, like chat itself, so it follows the chat decision the
+ * database already made and adds nothing of its own: no adult tier, no age band and no declared country is needed.
+ * The caller only reaches this after the central chat gate passed. This repeats the two things that gate guarantees
+ * when the policy is enforced (allowed, chat on), so a change to the gate cannot silently open search. While the
+ * policy switch is "off" nothing is enforced, exactly as for chat. No policy answer means no search.
  */
 export function webSearchEligible(policy: PolicyForSearch | null | undefined): Eligibility {
   if (!policy) return { ok: false, reason: "no_policy" };
-  if (policy.allowed !== true) return { ok: false, reason: "not_allowed" };
-  if (policy.tier !== "adult") return { ok: false, reason: "not_adult" };
-  if (policy.age_result === "teen" || policy.age_result === "under_min") return { ok: false, reason: "minor" };
-  if (!policy.capabilities || policy.capabilities.chat !== true) return { ok: false, reason: "no_chat_capability" };
+  if (policy.enforced === true) {
+    if (policy.allowed !== true) return { ok: false, reason: "not_allowed" };
+    if (!policy.capabilities || policy.capabilities.chat !== true) return { ok: false, reason: "no_chat_capability" };
+  }
   return { ok: true };
 }
 
-export type BlockedWhy = "disabled" | "not_eligible" | "limit";
+/** Same age band the chat prompt uses: from the database decision, never from editable account data. */
+export function isMinorPolicy(policy: PolicyForSearch | null | undefined): boolean {
+  if (!policy) return false;
+  return policy.tier === "teen" || policy.age_result === "teen" || policy.age_result === "under_min";
+}
+
+/**
+ * Topics a person under 18 does not get a live lookup for. This keeps the existing content rule (nothing adult or
+ * harmful for minors) from being walked around through the web. It is a small word list on purpose: it is a
+ * backstop, the character is also told to keep everything age appropriate. Ordinary topics are never touched.
+ */
+const MINOR_RESTRICTED =
+  /\b(porn\w*|xxx|nsfw|nudes?|naked|erotic\w*|onlyfans|sex\s*(video|tape|chat|site|cam)s?|escort\w*|hookups?|strip\s*club|fetish\w*|gambl\w*|betting|sportsbook|casino\w*|online\s+slots|buy\s+(weed|drugs|cocaine|meth|vapes?|cigarettes|alcohol|liquor|guns?|firearms?|ammo)|where\s+to\s+get\s+(weed|drugs|cocaine|meth|vapes?|alcohol)|how\s+to\s+(make|build)\s+(a\s+)?(bomb|explosive|meth|weapon)|suicide\s+(methods?|ways?)|how\s+to\s+(kill|hurt)\s+(myself|yourself)|self[- ]harm\s+(methods?|ways?))\b/i;
+
+export function restrictedForMinor(...texts: string[]): boolean {
+  return texts.some((t) => MINOR_RESTRICTED.test(t));
+}
+
+export type BlockedWhy = "disabled" | "not_eligible" | "restricted" | "limit";
 
 export type SearchPlan =
   | { lookup: false }
@@ -182,12 +207,15 @@ export function planSearch(input: {
   intent: LookupIntent;
   eligible: boolean;
   killSwitch: boolean;
+  /** True when the person is under 18 and the topic is one minors do not get a lookup for. */
+  restricted?: boolean;
   slotAvailable: () => boolean;
 }): SearchPlan {
   if (!input.intent.needed) return { lookup: false };
   const { kind, subject } = input.intent;
   if (input.killSwitch) return { lookup: true, search: false, why: "disabled", kind, subject };
   if (!input.eligible) return { lookup: true, search: false, why: "not_eligible", kind, subject };
+  if (input.restricted) return { lookup: true, search: false, why: "restricted", kind, subject };
   if (!input.slotAvailable()) return { lookup: true, search: false, why: "limit", kind, subject };
   return { lookup: true, search: true, kind, subject };
 }
@@ -392,6 +420,7 @@ export const SEARCH_NOTES = {
   failed: "(The live web lookup failed, so none of this is verified current information. Ask me to try again.)",
   limit: "(I have reached the live search limit for now, so I could not check this. Try again in a little while.)",
   notEligible: "(Live web lookups are not available in this chat, so I could not check this.)",
+  restricted: "(I can not look that topic up here, so I did not check it.)",
   disabled: "(Live web lookups are switched off on the platform right now, so I could not check this.)",
   noLinks: "(I searched the web for this, but the search provider did not return source links.)",
 } as const;
@@ -423,11 +452,14 @@ export function finishSearchedText(input: { text: string; evidence: SearchEviden
 }
 
 /** Used when the model could not say it in its own words. No facts, no guesses. */
-export const FAILURE_FALLBACK: Record<"failed" | "limit" | "notEligible" | "disabled", string> = {
+export type FailureReason = "failed" | "limit" | "notEligible" | "disabled" | "restricted";
+
+export const FAILURE_FALLBACK: Record<FailureReason, string> = {
   failed: "I tried to check that live, but the lookup did not work, so I can't tell you what is true right now. Ask me to try again in a moment.",
   limit: "I can't run another live lookup right now, so I can't check that for you yet. Try again in a little while.",
   notEligible: "I can't look up live information in this chat, so I can't confirm that for you.",
   disabled: "Live lookups are switched off right now, so I can't check that for you.",
+  restricted: "That is not something I can look up here, so I am leaving it alone.",
 };
 
 /**
@@ -435,7 +467,7 @@ export const FAILURE_FALLBACK: Record<"failed" | "limit" | "notEligible" | "disa
  * check. Anything that looks like a fact (a digit, a web address) makes the generated text unusable, and the fixed
  * sentence is used instead. The note below it always says what happened.
  */
-export function finishFailureText(input: { generated: string | null; reason: "failed" | "limit" | "notEligible" | "disabled" }): string {
+export function finishFailureText(input: { generated: string | null; reason: FailureReason }): string {
   let base = input.generated ? stripCitationMarks(stripSourcesBlock(input.generated)).trim() : "";
   if (!base || /\d/.test(base) || /https?:\/\/|www\./i.test(base) || base.length > 600) base = FAILURE_FALLBACK[input.reason];
   return `${base}\n\n${SEARCH_NOTES[input.reason]}`;
@@ -446,7 +478,7 @@ export function finishFailureText(input: { generated: string | null; reason: "fa
 // ---------------------------------------------------------------------------
 export type SearchPromptState = "searching" | "ready" | "unavailable" | "failed" | "blocked";
 
-export function webSearchPromptLines(state: SearchPromptState, subject?: string, followUp?: boolean): string[] {
+export function webSearchPromptLines(state: SearchPromptState, subject?: string, followUp?: boolean, minor?: boolean): string[] {
   if (state === "searching") {
     const lines = [
       "This message needs live information from the web, and a live search is available to you right now. You must run the search before you answer. Do not answer from memory.",
@@ -460,6 +492,9 @@ export function webSearchPromptLines(state: SearchPromptState, subject?: string,
           ? `This message continues an earlier lookup, so search for that request again, with fresh results: "${subject}". Resolve words like "it" and "that" from the conversation.`
           : `If the message refers to something from earlier ("it", "that"), work out what from the conversation and search for that. The request: "${subject}".`
       );
+    }
+    if (minor) {
+      lines.push("The person is under 18. Only search for and share ordinary, age appropriate information. If what you find is sexual, graphic, violent, about gambling, drugs, alcohol or weapons, or otherwise not suitable for someone under 18, do not pass it on. Say in character that you will not go into that here, and offer something suitable instead.");
     }
     return lines;
   }

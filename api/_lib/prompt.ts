@@ -381,7 +381,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   }
 
   sections.push(describeNow(input.now, input.timeZone));
-  if (input.webSearch) sections.push(webSearchPromptLines(input.webSearch, input.webSearchSubject, input.webSearchFollowUp).join("\n"));
+  if (input.webSearch) sections.push(webSearchPromptLines(input.webSearch, input.webSearchSubject, input.webSearchFollowUp, input.user.isMinor).join("\n"));
   sections.push(`How you talk:\n${HOW_YOU_TALK.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
 
   if (input.continuing) {

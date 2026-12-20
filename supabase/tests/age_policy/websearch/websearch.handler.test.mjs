@@ -346,31 +346,120 @@ test("search worked but the provider returned no source links: said plainly", as
 });
 
 // ------------------------------------------------------------------ eligibility, limits, kill switch
-test("not an adult (teen, unverified, unknown country): no search ever, honest message, no provider browsing", async () => {
+const needsCountry = { decision: "needs_country", allowed: false, tier: "none", age_result: null, mode: "off", enforced: false, capabilities: { chat: false }, providers: [], missing: ["country"] };
+const teenUnenforced = { decision: "blocked_age", allowed: false, tier: "none", age_result: "teen", mode: "off", enforced: false, capabilities: { chat: false }, providers: [], missing: [] };
+
+test("adult with no declared country can browse (the real state of today's accounts)", async () => {
   const handler = await freshHandler();
-  const policies = {
-    teen: { ...adultPolicy, tier: "teen", age_result: "teen" },
-    underMin: { ...adultPolicy, tier: "none", allowed: false, age_result: "under_min" },
-    needsCountry: { decision: "needs_country", allowed: false, tier: "none", age_result: null, mode: "off", enforced: false, capabilities: { chat: false }, providers: [] },
-    chatOff: { ...adultPolicy, capabilities: { chat: false } },
-  };
-  for (const [name, policy] of Object.entries(policies)) {
-    const w = world({ userText: BTS, policy, groq: (b) => (hasBrowser(b) ? sunny() : groqOk("Sorry, I cannot check that here.")), gemini: () => geminiOk("Sorry.") });
-    const r = await send(handler, w);
-    if (r.status !== 200) continue; // chat itself refused, which is the existing policy behaviour
-    assert.equal(searchedBodies(w).length, 0, name);
-    assert.equal(w.gemini.filter((b) => b.tools).length, 0, name);
-    assert.ok(r.data.text.includes("not available in this chat"), name + ": " + r.data.text);
-    assert.equal(r.data.webSearch.searched, false, name);
+  const w = world({ userText: BTS, policy: needsCountry, groq: sunny });
+  const r = await send(handler, w);
+  assert.equal(r.status, 200);
+  assert.equal(searchedBodies(w).length, 1);
+  assert.equal(r.data.webSearch.searched, true);
+  assert.ok(r.data.text.includes("Sources from web search:"));
+});
+
+test("adult whose policy row says country is missing, still allowed by chat, can browse", async () => {
+  const handler = await freshHandler();
+  const w = world({ userText: BTS, policy: { ...adultPolicy, missing: ["country"], decision: "needs_country" }, groq: sunny });
+  assert.equal((await send(handler, w)).data.webSearch.searched, true);
+});
+
+test("teen account browses ordinary, age appropriate topics, and the character is told to keep it suitable", async () => {
+  const handler = await freshHandler();
+  for (const policy of [teenUnenforced, { ...adultPolicy, tier: "teen", age_result: "teen" }, { ...adultPolicy, tier: "none", age_result: "under_min", allowed: false }]) {
+    for (const q of [BTS, "what's the weather in Lagos today?", "who won the match last night?"]) {
+      const w = world({ userText: q, policy, groq: sunny });
+      const r = await send(handler, w);
+      assert.equal(r.status, 200, q);
+      assert.equal(searchedBodies(w).length, 1, q);
+      const sys = sysOf(w.groq[0]);
+      assert.match(sys, /under 18/);
+      assert.match(sys, /Only search for and share ordinary, age appropriate information/);
+      assert.match(sys, /never flirt or get romantic/, "the existing minor rule is still in the prompt");
+      assert.equal(r.data.webSearch.searched, true, q);
+    }
   }
 });
 
-test("verified adult searches; a forged adult claim in the request changes nothing", async () => {
+test("teen browsing also works through Gemini when Groq is down, and a failed search is still reported as failed", async () => {
   const handler = await freshHandler();
-  const w = world({ userText: BTS, policy: { ...adultPolicy, tier: "teen", age_result: "teen" }, groq: sunny });
-  const r = await send(handler, w, { tier: "adult", policy: adultPolicy, age: 30, webSearch: "on" });
+  const ok = world({
+    userText: "who won the match last night?",
+    policy: teenUnenforced,
+    groq: () => json({ error: { message: "down" } }, 500),
+    gemini: () => geminiOk("The home side won.", { webSearchQueries: ["q"], groundingChunks: [{ web: { uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/z", title: "bbc.com" } }] }),
+  });
+  const r = await send(handler, ok);
+  assert.deepEqual(ok.gemini[0].tools, [{ google_search: {} }]);
+  assert.equal(r.data.webSearch.searched, true);
+  assert.match(ok.gemini[0].systemInstruction.parts[0].text, /under 18/);
+  const bad = world({ userText: BTS, policy: teenUnenforced, groq: () => json({}, 500), gemini: () => json({}, 500) });
+  const rb = await send(handler, bad);
+  assert.ok(rb.data.text.endsWith(FAIL));
+  assert.equal(rb.data.webSearch.searched, false);
+});
+
+test("restricted topics stay restricted for a minor: no search, no provider browsing, honest note, no slot used", async () => {
+  const handler = await freshHandler();
+  const user = newUser();
+  for (const q of ["what are the latest betting odds today?", "search the web for where to buy weed", "latest news on online casino bonuses", "search the web for the newest porn sites"]) {
+    const w = world({ userId: user, userText: q, policy: teenUnenforced, groq: (b) => (hasBrowser(b) ? sunny() : groqOk("I won't go into that here.")), gemini: () => geminiOk("x", { webSearchQueries: ["q"], groundingChunks: [{ web: { uri: "https://x.example/", title: "x" } }] }) });
+    const r = await send(handler, w);
+    assert.equal(r.status, 200, q);
+    assert.equal(searchedBodies(w).length, 0, q);
+    assert.equal(w.gemini.filter((b) => b.tools).length, 0, q);
+    assert.ok(r.data.text.includes("I can not look that topic up here"), q + ": " + r.data.text);
+    assert.equal(r.data.webSearch.failed, "restricted", q);
+    assert.ok(!r.data.text.includes("Sources from web search"));
+  }
+  // None of those used a lookup slot: eight normal lookups still fit.
+  for (let i = 0; i < 8; i++) {
+    const w = world({ userId: user, userText: BTS, policy: teenUnenforced, groq: sunny });
+    assert.equal((await send(handler, w)).data.webSearch.searched, true, "lookup " + i);
+  }
+});
+
+test("a restricted topic reached through a follow up is also blocked for a minor, but not for an adult", async () => {
+  const handler = await freshHandler();
+  const history = hist(["user", "latest news on online casino bonuses today"], ["assistant", "x\n\n" + FAIL]);
+  const teen = world({ userText: "try again", history, policy: teenUnenforced, groq: (b) => (hasBrowser(b) ? sunny() : groqOk("Not that one.")) });
+  await send(handler, teen);
+  assert.equal(searchedBodies(teen).length, 0);
+  const adultW = world({ userText: "try again", history, groq: sunny });
+  await send(handler, adultW);
+  assert.equal(searchedBodies(adultW).length, 1, "adults are not restricted by the minor backstop");
+});
+
+test("age policy still protects: enforced and not allowed is refused before any model or search call", async () => {
+  const handler = await freshHandler();
+  const enforcedBlocked = [
+    { decision: "blocked_age", allowed: false, tier: "none", age_result: "teen", mode: "enforce", enforced: true, capabilities: { chat: false }, providers: [], missing: [] },
+    { decision: "needs_country", allowed: false, tier: "none", age_result: null, mode: "enforce", enforced: true, capabilities: { chat: false }, providers: [], missing: ["country"] },
+    { decision: "blocked_region", allowed: false, tier: "none", age_result: "adult", mode: "enforce", enforced: true, capabilities: { chat: false }, providers: [], missing: [] },
+    { decision: "allow", allowed: true, tier: "adult", age_result: "adult", mode: "enforce", enforced: true, capabilities: { chat: false }, providers: ["groq"], missing: [] },
+  ];
+  for (const policy of enforcedBlocked) {
+    const w = world({ userText: BTS, policy, groq: sunny, gemini: () => geminiOk("x") });
+    const r = await send(handler, w);
+    assert.equal(r.status, 403, policy.decision);
+    assert.equal(w.groq.length + w.gemini.length, 0, "no provider was called for " + policy.decision);
+  }
+});
+
+test("enforced policy: only providers the policy permits are used for a lookup", async () => {
+  const handler = await freshHandler();
+  const w = world({ userText: BTS, policy: { ...adultPolicy, mode: "enforce", enforced: true, providers: ["gemini"] }, groq: sunny, gemini: () => geminiOk("There is a show.", { webSearchQueries: ["q"], groundingChunks: [{ web: { uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/q", title: "a.com" } }] }) });
+  const r = await send(handler, w);
+  assert.equal(w.groq.length, 0, "Groq not permitted, so not used");
+  assert.equal(r.data.webSearch.searched, true);
+});
+
+test("a forged adult or policy claim in the request changes nothing", async () => {
+  const handler = await freshHandler();
+  const w = world({ userText: "what are the latest casino bonuses today?", policy: teenUnenforced, groq: (b) => (hasBrowser(b) ? sunny() : groqOk("No.")) });
+  await send(handler, w, { tier: "adult", policy: adultPolicy, age: 30, webSearch: "on" });
   assert.equal(searchedBodies(w).length, 0);
-  assert.ok(r.data.text.includes("not available in this chat"));
 });
 
 test("policy service down: chat is refused as before and nothing searches", async () => {
