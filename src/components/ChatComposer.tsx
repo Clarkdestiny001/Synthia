@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { CameraIcon, CloseIcon, FileIcon, ImageIcon, PlusIcon, SendIcon } from "./icons";
+import { CameraIcon, CloseIcon, FileIcon, ImageIcon, PlusIcon, SearchIcon, SendIcon } from "./icons";
 import { useDismiss } from "../lib/useDismiss";
 import { useT } from "../i18n";
+import { nextWebSearchMode, type WebSearchMode } from "../lib/webSearchMode";
 
 export interface PendingAttachment {
   id: string;
@@ -25,6 +26,8 @@ interface ChatComposerProps {
   error: string | null;
   /** The iPhone keyboard is up, so the home bar space below is not needed. */
   keyboardOpen?: boolean;
+  /** Web search choice. The row is shown only when the person may use it; the server checks again on every message. */
+  webSearch?: { mode: WebSearchMode; onChange: (mode: WebSearchMode) => void };
 }
 
 /**
@@ -43,6 +46,7 @@ export function ChatComposer({
   busy,
   error,
   keyboardOpen = false,
+  webSearch,
 }: ChatComposerProps) {
   const { t } = useT();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -78,6 +82,13 @@ export function ChatComposer({
     if (canSend) onSend();
   };
   const attachOff = disabled;
+  const searchLabel = webSearch
+    ? webSearch.mode === "on"
+      ? t("chat.composer.webSearchOn")
+      : webSearch.mode === "off"
+        ? t("chat.composer.webSearchOff")
+        : t("chat.composer.webSearchAuto")
+    : "";
 
   const menuItems = [
     { id: "camera", label: t("chat.composer.camera"), Icon: CameraIcon, ref: cameraRef },
@@ -129,7 +140,7 @@ export function ChatComposer({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute bottom-full start-0 mb-3 w-48 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)] backdrop-blur-xl"
+                  className="absolute bottom-full start-0 mb-3 w-56 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-[0_12px_34px_var(--shadow-color-strong)] backdrop-blur-xl"
                 >
                   {menuItems.map(({ id, label, Icon, ref }) => (
                     <button
@@ -143,6 +154,28 @@ export function ChatComposer({
                       {label}
                     </button>
                   ))}
+                  {webSearch && (
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={webSearch.mode === "on"}
+                      aria-label={t("chat.composer.webSearchAria", { state: searchLabel })}
+                      onClick={() => webSearch.onChange(nextWebSearchMode(webSearch.mode))}
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-start text-body text-text-primary transition duration-fast ease-out active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]"
+                    >
+                      <SearchIcon className="h-5 w-5 text-accent" />
+                      <span className="min-w-0 flex-1 truncate">{t("chat.composer.webSearch")}</span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[0.7rem] font-semibold ${
+                          webSearch.mode === "on"
+                            ? "bg-accent-strong text-white"
+                            : "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-text-secondary"
+                        }`}
+                      >
+                        {searchLabel}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
               <button
@@ -151,11 +184,14 @@ export function ChatComposer({
                 disabled={attachOff}
                 aria-label={t("chat.composer.add")}
                 aria-expanded={menuOpen}
-                className={`flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out active:scale-95 disabled:opacity-40 ${
+                className={`relative flex h-10 w-10 items-center justify-center rounded-full text-text-secondary transition duration-fast ease-out active:scale-95 disabled:opacity-40 ${
                   menuOpen ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent" : ""
                 }`}
               >
                 <PlusIcon className={`h-5 w-5 transition-transform duration-fast ease-out ${menuOpen ? "rotate-45" : ""}`} />
+                {webSearch?.mode === "on" && (
+                  <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-accent-strong" data-testid="web-search-dot" aria-hidden="true" />
+                )}
               </button>
               <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handlePicked} />
               <input ref={photosRef} type="file" accept="image/*" multiple className="hidden" onChange={handlePicked} />

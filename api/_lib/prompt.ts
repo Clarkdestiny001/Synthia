@@ -1,4 +1,5 @@
 import type { Tier } from "./models";
+import { webSearchPromptLines, type SearchPromptState } from "./websearch";
 import { buildAdaptiveGuidance, countWords, type ConversationSignals } from "./adaptive";
 import { isCodeRequest } from "./longform";
 import { describeWrittenVoice } from "./writtenVoice";
@@ -45,6 +46,8 @@ export interface PromptInput {
   adaptive?: ConversationSignals | null;
   /** The request needs a long deliverable (code or a whole file). Adds a short, conditional output rule. */
   longOutput?: boolean;
+  /** Web search state for this message. Left out by the scheduler, so reminders and check-ins are unchanged. */
+  webSearch?: SearchPromptState;
   /** The person asked to continue a reply that was cut off. The server tells the model exactly where it stopped. */
   continuing?: { language: string };
   /** Set only by the scheduler: this message is being written because a confirmed schedule came due. */
@@ -375,6 +378,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   }
 
   sections.push(describeNow(input.now, input.timeZone));
+  if (input.webSearch) sections.push(webSearchPromptLines(input.webSearch).join("\n"));
   sections.push(`How you talk:\n${HOW_YOU_TALK.map((line, i) => `${i + 1}. ${line}`).join("\n")}`);
 
   if (input.continuing) {

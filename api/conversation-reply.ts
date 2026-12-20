@@ -26,6 +26,21 @@ import { analyzeConversation } from "./_lib/adaptive";
 import { requireEligible, providerPermitted, type PolicyResult } from "./_lib/policy";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
+  evidenceFromGemini,
+  evidenceFromGroq,
+  finishReplyText,
+  parseWebSearchMode,
+  planSearch,
+  searchSlotFree,
+  stripSourcesBlock,
+  supportsGroqBrowserSearch,
+  takeSearchSlot,
+  webSearchEligible,
+  type SearchEvidence,
+  type SearchPromptState,
+  type SearchStore,
+} from "./_lib/websearch";
+import {
   DEFAULT_CAPABILITIES,
   buildSystemPrompt,
   classifyTier,
@@ -91,8 +106,28 @@ export type UpstreamResult =
       truncated?: boolean;
       /** A model after the first choice answered. */
       backup?: boolean;
+      /** What the provider's own search did, when search was attached to the call that produced this text. */
+      evidence?: SearchEvidence;
     }
   | { ok: false; response: Response };
+
+/** Per request search settings handed to the provider calls. */
+interface SearchCall {
+  /** Upper limit for one search call, so a slow search never hangs the chat. */
+  timeoutMs: number;
+}
+
+// Web search limits live with this instance of the server. See the delivery report: this is a best effort
+// guard, not an exact count across all instances.
+const searchStore: SearchStore = new Map();
+/**
+ * One search call is abandoned after this long. A normal reply then follows, so the person is not left waiting.
+ * WEB_SEARCH_TIMEOUT_MS is optional and only exists so tests do not wait 35 seconds. Production needs no setting.
+ */
+function searchTimeoutMs(): number {
+  const raw = Number(process.env.WEB_SEARCH_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 200 && raw <= 60_000 ? raw : 35_000;
+}
 
 interface AuthedUser {
   id: string;
@@ -757,7 +792,7 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: "not_configured" }, 503);
   }
 
-  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown };
+  let body: { sessionId?: unknown; userMessageId?: unknown; timeZone?: unknown; webSearch?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -767,6 +802,9 @@ async function handlePost(req: Request): Promise<Response> {
   if (typeof body.sessionId !== "string" || !UUID.test(body.sessionId)) return json({ error: "Invalid request." }, 400);
   if (typeof body.userMessageId !== "string" || !UUID.test(body.userMessageId)) return json({ error: "Invalid request." }, 400);
   const timeZone = typeof body.timeZone === "string" ? body.timeZone : undefined;
+  // The flag is validated like every other field. Missing means off, so an old copy of the app never searches.
+  const searchMode = parseWebSearchMode(body.webSearch);
+  if (searchMode === null) return json({ error: "Invalid request." }, 400);
 
   const contextStarted = Date.now();
   const context = await loadContext(user, body.sessionId, body.userMessageId);
@@ -779,7 +817,10 @@ async function handlePost(req: Request): Promise<Response> {
   // the person asks to continue, it is shown the earlier text exactly as it stood when it was stopped.
   const previousCut = previousCutOff(context.history);
   const continuing = previousCut && isContinueRequest(context.userMessage) ? previousCut : null;
-  const history = cleanHistoryForModel(context.history);
+  // Earlier replies may carry a "Sources" block written by this server. The model never needs to read it back.
+  const history = cleanHistoryForModel(context.history).map((turn) =>
+    turn.role === "assistant" ? { ...turn, content: stripSourcesBlock(turn.content) } : turn
+  );
   if (continuing) history[history.length - 1] = { role: "assistant", content: continuing.partial };
 
   const isSynthia = context.character.isSystem;
@@ -816,6 +857,41 @@ async function handlePost(req: Request): Promise<Response> {
   if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
   if (continuing) tier = "code";
 
+  // Web search. The frontend toggle is a request, never the permission: the adult check below is made here, from
+  // the database's own decision for this signed in person.
+  const eligibility = webSearchEligible(gate.policy);
+  const killSwitch = process.env.WEB_SEARCH_DISABLED === "1" || process.env.WEB_SEARCH_DISABLED === "true";
+  let plan = planSearch({
+    mode: searchMode,
+    message: context.userMessage,
+    eligible: eligibility.ok,
+    killSwitch,
+    slotAvailable: () => searchSlotFree(searchStore, user.id, Date.now()),
+  });
+  if (plan.search && !takeSearchSlot(searchStore, user.id, Date.now())) plan = { search: false, why: "limit" };
+  // A short reply budget is too small for a search answer. The tier only widens, it never narrows.
+  if (plan.search && tier === "light") tier = "standard";
+  // A note is added when a search was wanted but could not run. A person who never asked is not told about a feature
+  // their account does not have.
+  const skipNote: "limit" | "disabled" | "notEligible" | undefined = plan.search
+    ? undefined
+    : plan.why === "limit"
+      ? "limit"
+      : plan.why === "disabled"
+        ? "disabled"
+        : plan.why === "not_eligible" && searchMode === "on"
+          ? "notEligible"
+          : undefined;
+  const searchState: SearchPromptState = plan.search ? "searching" : eligibility.ok && !killSwitch ? "available" : "unavailable";
+  console.log("[api/conversation-reply] web search", {
+    mode: searchMode,
+    searching: plan.search,
+    trigger: plan.search ? plan.trigger : null,
+    why: plan.search ? null : plan.why,
+    eligible: eligibility.ok,
+    reason: eligibility.ok ? null : eligibility.reason,
+  });
+
   // Memory is read after the cheap checks above, and only for ordinary chat (reminders written by the scheduler
   // build their own prompt). A failure here never blocks the reply.
   const memory = await loadMemoryContext(user, context.characterId, body.sessionId, history, context.userMessage);
@@ -837,10 +913,13 @@ async function handlePost(req: Request): Promise<Response> {
     longOutput: tier === "code" && !continuing,
     continuing: continuing ? { language: continuing.language } : undefined,
   };
-  // Two versions: one that mentions the action tools, one for models or backups that cannot use them.
+  // Versions: one that mentions the action tools, one for models or backups that cannot use them, and one for a
+  // model that cannot browse when a search was planned (it is told the truth: no live search in this reply).
+  const searchTools = hasTools && !plan.search;
   const prompts = {
-    withTools: buildSystemPrompt({ ...promptInput, toolsAvailable: hasTools, scheduleTool: scheduleOn && hasTools }),
-    plain: buildSystemPrompt({ ...promptInput, toolsAvailable: false, scheduleTool: false }),
+    withTools: buildSystemPrompt({ ...promptInput, webSearch: searchState, toolsAvailable: searchTools, scheduleTool: scheduleOn && searchTools }),
+    plain: buildSystemPrompt({ ...promptInput, webSearch: searchState, toolsAvailable: false, scheduleTool: false }),
+    noSearch: buildSystemPrompt({ ...promptInput, webSearch: plan.search ? "unavailable" : searchState, toolsAvailable: false, scheduleTool: false }),
   };
   console.log("[api/conversation-reply] request shape", { historyLength: history.length, tier, tools: hasTools, continuing: Boolean(continuing) });
 
@@ -848,14 +927,29 @@ async function handlePost(req: Request): Promise<Response> {
 
   const generate = async (): Promise<Response> => {
     const modelStarted = Date.now();
-    let result: UpstreamResult | null = null;
-    if (hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
-      result = await callGroq(prompts, history, context.userMessage, tier, hasTools ? toolKit : null, deadlineAt);
-    }
-    // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
-    if ((!result || !result.ok) && hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
-      if (result) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
-      result = await callGemini(prompts.plain, history, context.userMessage, tier, deadlineAt);
+    // One pass over the providers. With a search call the function tools are never attached: web pages are untrusted,
+    // so nothing a page says can reach the report, escalation or schedule actions.
+    const runChain = async (
+      search: SearchCall | undefined,
+      promptSet: { withTools: string; plain: string; noSearch: string }
+    ): Promise<UpstreamResult | null> => {
+      let out: UpstreamResult | null = null;
+      if (hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
+        out = await callGroq(promptSet, history, context.userMessage, tier, !search && hasTools ? toolKit : null, deadlineAt, search);
+      }
+      // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
+      if ((!out || !out.ok) && hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
+        if (out) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
+        out = await callGemini(promptSet.plain, history, context.userMessage, tier, deadlineAt, search, promptSet.noSearch);
+      }
+      return out;
+    };
+    let result = await runChain(plan.search ? { timeoutMs: searchTimeoutMs() } : undefined, prompts);
+    // Every provider failed while searching (a timeout, for example): answer without search rather than with an error.
+    if (plan.search && (!result || !result.ok)) {
+      console.log("[api/conversation-reply] search attempt failed on every provider, answering without search");
+      const plainPrompts = { withTools: prompts.noSearch, plain: prompts.noSearch, noSearch: prompts.noSearch };
+      result = await runChain(undefined, plainPrompts);
     }
     if (!result) return json({ error: "not_configured" }, 503);
     console.log("[api/conversation-reply] timing", {
@@ -874,17 +968,26 @@ async function handlePost(req: Request): Promise<Response> {
     let text = result.text;
     if (continuing) text = shapeManualContinuation(continuing, text);
     text = isSynthia ? guardClaims(text, Boolean(result.toolOk)) : guardScheduleClaims(text, Boolean(result.toolOk));
+    // Sources and honesty notes come only from what the provider really did. See finishReplyText.
+    const finished = finishReplyText({
+      text,
+      planned: plan.search,
+      evidence: result.evidence ?? null,
+      note: skipNote,
+      truncated: result.truncated,
+    });
+    text = finished.text;
     if (result.truncated) {
       // Never passed off as finished: the saved text itself says it stopped, and the next "continue" resumes it.
-      return json({ text: markTruncated(text, { backup: result.backup }), truncated: true });
+      return json({ text: markTruncated(text, { backup: result.backup }), truncated: true, webSearch: finished.outcome });
     }
     // A continuation is saved as its own message, so a code block it reopened must be closed.
     if (continuing && hasOpenFence(text)) text += "\n```";
-    return json({ text });
+    return json({ text, webSearch: finished.outcome });
   };
 
-  // A long code reply can outlast Vercel's 25 second wait for a first byte. Only code replies are kept alive.
-  return tier === "code" ? keepAliveResponse(generate()) : generate();
+  // A long code reply can outlast Vercel's 25 second wait for a first byte. Code replies and searches are kept alive.
+  return tier === "code" || plan.search ? keepAliveResponse(generate()) : generate();
 }
 
 /** Turns an upstream failure status into a code the app can explain. */
@@ -928,7 +1031,8 @@ interface ToolCall {
 }
 
 type GroqOutcome =
-  | { kind: "ok"; text: string; raw: string; finishReason: string | null; usage: unknown; cutOff: boolean }
+  | { kind: "ok"; text: string; raw: string; finishReason: string | null; usage: unknown; cutOff: boolean; evidence?: SearchEvidence }
+  | { kind: "search_rejected" }
   | { kind: "tool_calls"; calls: ToolCall[]; raw: unknown }
   | { kind: "unavailable" }
   | { kind: "bad_param" }
@@ -946,18 +1050,21 @@ function groqMessages(systemPrompt: string, history: HistoryTurn[], userMessage:
 }
 
 export async function callGroq(
-  prompts: { withTools: string; plain: string },
+  prompts: { withTools: string; plain: string; noSearch?: string },
   history: HistoryTurn[],
   userMessage: string,
   tier: Tier,
   tools: ToolKit | null,
-  deadlineAt?: number
+  deadlineAt?: number,
+  search?: SearchCall
 ): Promise<UpstreamResult> {
   const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
   const ordered = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
   // Large coding tasks always start with the strongest model, even if a smaller one answered last time.
+  // A search always starts from the configured order, so a Llama model that answered last time cannot keep every
+  // search from running.
   const candidates =
-    lastWorkingGroqModel && tier !== "code"
+    lastWorkingGroqModel && tier !== "code" && !search
       ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
       : ordered;
   const callTimeout = () =>
@@ -970,13 +1077,25 @@ export async function callGroq(
   for (const model of candidates) {
     // A code reply must finish inside the platform's time limit, so no new model is tried when time is nearly gone.
     if (deadlineAt !== undefined && model !== candidates[0] && Date.now() > deadlineAt - 20_000) break;
-    // Tool calling is only used on the gpt-oss models. Others get the plain prompt.
-    const useTools = Boolean(tools) && model.toLowerCase().includes("gpt-oss");
-    const messages = groqMessages(useTools ? prompts.withTools : prompts.plain, history, userMessage);
+    // Native browser search only goes to the models Groq lists for it. Any other model in the chain (the Llama
+    // fallback) gets no search tool at all and is told plainly that it cannot look things up.
+    let searching = Boolean(search) && supportsGroqBrowserSearch(model);
+    // Tool calling is only used on the gpt-oss models. Others get the plain prompt. A search call never carries them.
+    const useTools = !search && Boolean(tools) && model.toLowerCase().includes("gpt-oss");
+    const promptFor = () => (searching ? prompts.plain : search ? prompts.noSearch ?? prompts.plain : useTools ? prompts.withTools : prompts.plain);
+    const messages = groqMessages(promptFor(), history, userMessage);
+    const timeoutFor = () => (searching && search ? Math.min(search.timeoutMs, callTimeout() ?? search.timeoutMs) : callTimeout());
 
     let toolOk = false;
     let rounds = 0;
-    let outcome = await runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined, callTimeout());
+    let outcome = await runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined, timeoutFor(), searching);
+    if (outcome.kind === "search_rejected") {
+      // The account or model refused the search tool. Same model again, without it, and no claim of searching.
+      console.log("[api/conversation-reply] Groq refused the search tool, answering this model without it", { model });
+      searching = false;
+      messages[0] = { role: "system", content: prompts.noSearch ?? prompts.plain };
+      outcome = await runGroqModel(model, messages, tier, undefined, callTimeout(), false);
+    }
     // The model may ask for a tool, see the real result, then write its reply. At most two rounds.
     while (outcome.kind === "tool_calls" && tools && rounds < 2) {
       rounds += 1;
@@ -996,7 +1115,7 @@ export async function callGroq(
         messages.push({ role: "tool", tool_call_id: call.id, content: result.message });
       }
       // After the second round, no more tools: the model has to answer.
-      outcome = await runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined, callTimeout());
+      outcome = await runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined, callTimeout(), false);
     }
     if (outcome.kind === "tool_calls") outcome = { kind: "empty", data: "too many tool rounds" };
 
@@ -1017,7 +1136,8 @@ export async function callGroq(
             [...messages, { role: "assistant", content: partial }, { role: "user", content: continuationInstruction(partial) }],
             "code",
             undefined,
-            timeoutMs
+            timeoutMs,
+            false
           );
           return more.kind === "ok" ? { raw: more.raw, cutOff: more.cutOff } : null;
         },
@@ -1032,7 +1152,15 @@ export async function callGroq(
           usage: firstOutcome.usage,
         });
       }
-      return { ok: true, text: finished.text, model, toolOk, truncated: finished.truncated, backup: model !== candidates[0] && model !== ordered[0] };
+      return {
+        ok: true,
+        text: finished.text,
+        model,
+        toolOk,
+        truncated: finished.truncated,
+        backup: model !== candidates[0] && model !== ordered[0],
+        evidence: searching ? firstOutcome.evidence : undefined,
+      };
     }
     if (outcome.kind === "network") {
       last = networkFailure("Groq", outcome.error);
@@ -1060,15 +1188,19 @@ async function runGroqModel(
   messages: GroqMessage[],
   tier: Tier,
   toolDefs?: unknown[],
-  timeoutMs?: number
+  timeoutMs?: number,
+  search = false
 ): Promise<GroqOutcome> {
   const profile = profileFor(model);
   let cap = profile.maxTokens[tier];
   let effort: "low" | "medium" | "high" | null =
     supportsReasoningEffort(model) && profile.reasoningEffort ? profile.reasoningEffort[tier] : null;
+  // Groq advises low reasoning effort for browsing: higher levels make longer sessions and burn far more tokens.
+  if (search && effort) effort = "low";
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs, timeoutMs);
+  // A search can be slow and costs money, so it gets one retry at most.
+  for (let attempt = 0; attempt < (search ? 2 : 3); attempt += 1) {
+    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs, timeoutMs, search);
     if (outcome.kind === "bad_param" && effort) {
       effort = null;
       continue;
@@ -1091,12 +1223,13 @@ async function groqCall(
   maxTokens: number,
   effort: "low" | "medium" | "high" | null,
   toolDefs?: unknown[],
-  timeoutMs?: number
+  timeoutMs?: number,
+  search = false
 ): Promise<GroqOutcome> {
   const controller = timeoutMs ? new AbortController() : null;
   const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    return await groqCallInner(model, messages, temperature, maxTokens, effort, toolDefs, controller ? controller.signal : undefined);
+    return await groqCallInner(model, messages, temperature, maxTokens, effort, toolDefs, controller ? controller.signal : undefined, search);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -1109,10 +1242,11 @@ async function groqCallInner(
   maxTokens: number,
   effort: "low" | "medium" | "high" | null,
   toolDefs?: unknown[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  search = false
 ): Promise<GroqOutcome> {
   const apiKey = process.env.GROQ_API_KEY as string;
-  console.log("[api/conversation-reply] calling Groq", { model, maxTokens, effort });
+  console.log("[api/conversation-reply] calling Groq", { model, maxTokens, effort, search });
 
   let response: Response;
   try {
@@ -1126,7 +1260,13 @@ async function groqCallInner(
         temperature,
         max_completion_tokens: maxTokens,
         ...(effort ? { reasoning_effort: effort } : {}),
-        ...(toolDefs && toolDefs.length > 0 ? { tools: toolDefs, tool_choice: "auto" } : {}),
+        // Request format from Groq's browser search page: tools [{ type: "browser_search" }]. Groq runs the search on
+        // its side, so nothing is fetched here. "required" because a search was already decided on for this message.
+        ...(search
+          ? { tools: [{ type: "browser_search" }], tool_choice: "required" }
+          : toolDefs && toolDefs.length > 0
+            ? { tools: toolDefs, tool_choice: "auto" }
+            : {}),
       }),
     });
   } catch (error) {
@@ -1142,6 +1282,10 @@ async function groqCallInner(
     if (response.status === 400 && effort && detail.toLowerCase().includes("reasoning")) {
       return { kind: "bad_param" };
     }
+    // The search tool itself was refused (not enabled for the account, or not valid for this model).
+    if (search && (response.status === 400 || response.status === 403 || response.status === 422) && /tool|browser|search/i.test(detail)) {
+      return { kind: "search_rejected" };
+    }
     return { kind: "error", status: response.status, detail };
   }
 
@@ -1152,7 +1296,9 @@ async function groqCallInner(
     return { kind: "empty", data: null };
   }
 
-  const calls = extractToolCalls(data);
+  // Function tool calls are read only on ordinary calls. On a search call Groq runs its own tool and returns the
+  // final answer, and nothing in the answer may be treated as a request to run one of our actions.
+  const calls = search ? [] : extractToolCalls(data);
   if (calls.length > 0) return { kind: "tool_calls", calls, raw: data };
 
   const parsed = extractGroq(data);
@@ -1168,6 +1314,7 @@ async function groqCallInner(
     finishReason: parsed.finishReason,
     usage: parsed.usage,
     cutOff,
+    ...(search ? { evidence: evidenceFromGroq((data as { choices?: { message?: unknown }[] }).choices?.[0]?.message) } : {}),
   };
 }
 
@@ -1218,7 +1365,8 @@ function extractGroq(data: unknown): { text: string | null; raw: string | null; 
 const GEMINI_TOKENS: Record<Tier, number> = { light: 250, standard: 700, deep: 1500, code: 8000 };
 
 type GeminiOutcome =
-  | { kind: "ok"; text: string; raw: string; cutOff: boolean; usage: unknown }
+  | { kind: "ok"; text: string; raw: string; cutOff: boolean; usage: unknown; evidence?: SearchEvidence }
+  | { kind: "search_rejected" }
   | { kind: "empty_length" }
   | { kind: "bad_param" }
   | { kind: "empty"; data: unknown }
@@ -1233,7 +1381,8 @@ async function geminiCall(
   maxTokens: number,
   minimalThinking: boolean,
   extra: HistoryTurn[] = [],
-  timeoutMs?: number
+  timeoutMs?: number,
+  useSearch = false
 ): Promise<GeminiOutcome> {
   const contents = [
     ...history.map((turn) => ({
@@ -1255,14 +1404,18 @@ async function geminiCall(
       // reply budget. Chat does not need it.
       ...(minimalThinking ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
     },
+    // Grounding with Google Search, format from Google's page: tools [{ google_search: {} }]. The model decides
+    // which queries to run. This request carries no function declarations, so the question of mixing the two does
+    // not arise. Not every Gemini model supports it, so a refusal is handled below, never assumed away.
+    ...(useSearch ? { tools: [{ google_search: {} }] } : {}),
   };
 
-  console.log("[api/conversation-reply] calling Gemini", { model, maxTokens });
+  console.log("[api/conversation-reply] calling Gemini", { model, maxTokens, search: useSearch });
 
   const controller = timeoutMs ? new AbortController() : null;
   const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    return await geminiRequest(model, requestBody, minimalThinking, controller ? controller.signal : undefined);
+    return await geminiRequest(model, requestBody, minimalThinking, controller ? controller.signal : undefined, useSearch);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -1272,7 +1425,8 @@ async function geminiRequest(
   model: string,
   requestBody: unknown,
   minimalThinking: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  useSearch = false
 ): Promise<GeminiOutcome> {
   const apiKey = process.env.GEMINI_API_KEY as string;
   let response: Response;
@@ -1292,6 +1446,10 @@ async function geminiRequest(
     if (response.status === 400 && minimalThinking && detail.toLowerCase().includes("thinking")) {
       return { kind: "bad_param" };
     }
+    // This model does not accept the search tool (or the account has no search quota for it).
+    if (useSearch && (response.status === 400 || response.status === 404 || response.status === 403) && /tool|search|ground/i.test(detail)) {
+      return { kind: "search_rejected" };
+    }
     return { kind: "error", status: response.status, detail };
   }
 
@@ -1302,12 +1460,13 @@ async function geminiRequest(
     return { kind: "empty", data: null };
   }
 
-  const text = extractGeminiText(data);
+  const text = extractGeminiText(data, useSearch);
   const finish = (data as { candidates?: { finishReason?: unknown }[] })?.candidates?.[0]?.finishReason;
   const usage = (data as { usageMetadata?: unknown })?.usageMetadata ?? null;
   if (!text) return finish === "MAX_TOKENS" ? { kind: "empty_length" } : { kind: "empty", data };
   const cutOff = finish === "MAX_TOKENS";
-  return { kind: "ok", text, raw: text, cutOff, usage };
+  const evidence = useSearch ? evidenceFromGemini((data as { candidates?: unknown[] })?.candidates?.[0]) : undefined;
+  return { kind: "ok", text, raw: text, cutOff, usage, ...(evidence ? { evidence } : {}) };
 }
 
 /** One Gemini model with the per message budget. Thinking models can use up the
@@ -1319,12 +1478,14 @@ async function runGeminiModel(
   userMessage: string,
   tier: Tier,
   extra: HistoryTurn[] = [],
-  timeoutMs?: number
+  timeoutMs?: number,
+  useSearch = false
 ): Promise<GeminiOutcome> {
   let cap = GEMINI_TOKENS[tier];
   let minimalThinking = true;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking, extra, timeoutMs);
+  // A search costs money and time, so it gets one retry at most.
+  for (let attempt = 0; attempt < (useSearch ? 2 : 3); attempt += 1) {
+    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking, extra, timeoutMs, useSearch);
     if (outcome.kind === "bad_param") {
       minimalThinking = false;
       continue;
@@ -1343,10 +1504,20 @@ export async function callGemini(
   history: HistoryTurn[],
   userMessage: string,
   tier: Tier,
-  deadlineAt?: number
+  deadlineAt?: number,
+  search?: SearchCall,
+  noSearchPrompt?: string
 ): Promise<UpstreamResult> {
-  const timeout = tier === "code" ? Math.max(15_000, Math.min(CODE_CALL_TIMEOUT_MS, (deadlineAt ?? Date.now() + CODE_CALL_TIMEOUT_MS) - Date.now() - 5000)) : undefined;
-  const outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier, [], timeout);
+  const codeTimeout = tier === "code" ? Math.max(15_000, Math.min(CODE_CALL_TIMEOUT_MS, (deadlineAt ?? Date.now() + CODE_CALL_TIMEOUT_MS) - Date.now() - 5000)) : undefined;
+  const timeout = search ? Math.min(search.timeoutMs, codeTimeout ?? search.timeoutMs) : codeTimeout;
+  let searching = Boolean(search);
+  let outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier, [], timeout, searching);
+  if (outcome.kind === "search_rejected") {
+    // This Gemini model refused Google Search. Answer without it, with the prompt that says search is unavailable.
+    console.log("[api/conversation-reply] Gemini refused the search tool, answering without it", { model: geminiModelName() });
+    searching = false;
+    outcome = await runGeminiModel(geminiModelName(), noSearchPrompt ?? systemPrompt, history, userMessage, tier, [], codeTimeout, false);
+  }
   if (outcome.kind === "ok") {
     const first = outcome;
     const finished = await completeCutOff(
@@ -1371,20 +1542,36 @@ export async function callGemini(
     if (first.cutOff) {
       console.log("[api/conversation-reply] Gemini reply hit the length limit", { continuations: finished.continuations, truncated: finished.truncated, usage: first.usage });
     }
-    return { ok: true, text: finished.text, model: geminiModelName(), truncated: finished.truncated, backup: hasProvider("groq") };
+    return {
+      ok: true,
+      text: finished.text,
+      model: geminiModelName(),
+      truncated: finished.truncated,
+      backup: hasProvider("groq"),
+      evidence: searching ? first.evidence : undefined,
+    };
   }
   if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
   if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
   return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);
 }
 
-function extractGeminiText(data: unknown): string | null {
+function extractGeminiText(data: unknown, joinParts = false): string | null {
   if (typeof data !== "object" || data === null) return null;
   const candidates = (data as { candidates?: unknown }).candidates;
   if (!Array.isArray(candidates) || candidates.length === 0) return null;
 
   const parts = (candidates[0] as { content?: { parts?: unknown } })?.content?.parts;
   if (!Array.isArray(parts) || parts.length === 0) return null;
+
+  // A grounded answer can arrive in several text parts. Thought parts are never shown.
+  if (joinParts) {
+    const joined = parts
+      .filter((part) => typeof (part as { text?: unknown })?.text === "string" && (part as { thought?: unknown }).thought !== true)
+      .map((part) => (part as { text: string }).text)
+      .join("");
+    return joined.trim().length > 0 ? joined : null;
+  }
 
   const text = (parts[0] as { text?: unknown })?.text;
   return typeof text === "string" && text.trim().length > 0 ? text : null;

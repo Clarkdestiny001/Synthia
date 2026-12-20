@@ -41,7 +41,7 @@ export function isGeminiConfigured(): Promise < boolean > {
  * all beyond this one fetch call.
  */
 export const geminiProvider: LLMProvider = {
-  async generateReply({ sessionId, userMessageId, timeZone }) {
+  async generateReply({ sessionId, userMessageId, timeZone, webSearch }) {
     // Same session AuthProvider already manages, the server verifies this
     // exact token, so an unauthenticated caller (no session, no token)
     // never gets past the endpoint's auth check.
@@ -56,7 +56,7 @@ export const geminiProvider: LLMProvider = {
           "content-type": "application/json",
           ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
         },
-        body: JSON.stringify({ sessionId, userMessageId, timeZone }),
+        body: JSON.stringify({ sessionId, userMessageId, timeZone, webSearch: webSearch ?? "off" }),
       });
     } catch {
       throw new ProviderError(tr("auth.err.network"));

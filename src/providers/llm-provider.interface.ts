@@ -15,5 +15,7 @@ export interface LLMProvider {
     userMessageId: string;
     /** The person's time zone, so "what time is it" gets the right answer. */
     timeZone?: string;
+    /** The person's web search choice. The server decides whether a search actually runs. */
+    webSearch?: "auto" | "on" | "off";
   }): Promise<{ text: string }>;
 }

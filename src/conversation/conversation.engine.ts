@@ -167,6 +167,8 @@ export interface SendMessageParams {
   history: Message[];
   /** Omitted until a real integration exists, the mock layer is used instead. */
   provider?: LLMProvider;
+  /** The person's web search choice for this message. */
+  webSearch?: "auto" | "on" | "off";
 }
 
 export interface SendMessageResult {
@@ -193,13 +195,15 @@ async function generateReplyText(
   character: CharacterPreview,
   history: Message[],
   userMessage: Message,
-  provider?: LLMProvider
+  provider?: LLMProvider,
+  webSearch?: "auto" | "on" | "off"
 ): Promise<string> {
   if (provider) {
     const { text } = await provider.generateReply({
       sessionId: session.id,
       userMessageId: userMessage.id,
       timeZone: localTimeZone(),
+      webSearch,
     });
     return stripDashes(text);
   }
@@ -214,7 +218,7 @@ async function generateReplyText(
  * removed again, so failed attempts never pile up in the history.
  */
 export async function sendMessage(params: SendMessageParams): Promise<SendMessageResult> {
-  const { session, character, content, history, provider, files = [] } = params;
+  const { session, character, content, history, provider, webSearch, files = [] } = params;
 
   // The greeting of a just-started chat is saved first, so it always sits before this message.
   const greeting = seeding.get(session.id);
@@ -232,7 +236,7 @@ export async function sendMessage(params: SendMessageParams): Promise<SendMessag
 
   let replyText: string;
   try {
-    replyText = await generateReplyText(session, character, history, userMessage, provider);
+    replyText = await generateReplyText(session, character, history, userMessage, provider, webSearch);
   } catch (error) {
     await conversationRepository.deleteMessage(userMessage.id).catch(() => undefined);
     await conversationRepository.removeAttachments(attachments);
@@ -254,6 +258,7 @@ export interface RegenerateReplyParams {
   /** The whole conversation as shown; its last message must be a character reply. */
   messages: Message[];
   provider?: LLMProvider;
+  webSearch?: "auto" | "on" | "off";
 }
 
 /**
@@ -262,7 +267,7 @@ export interface RegenerateReplyParams {
  * failure leaves the conversation exactly as it was.
  */
 export async function regenerateReply(params: RegenerateReplyParams): Promise<Message> {
-  const { session, character, messages, provider } = params;
+  const { session, character, messages, provider, webSearch } = params;
 
   const last = messages[messages.length - 1];
   if (!last || last.role !== "character") {
@@ -280,7 +285,7 @@ export async function regenerateReply(params: RegenerateReplyParams): Promise<Me
     throw new Error("Nothing to retry.");
   }
 
-  const replyText = await generateReplyText(session, character, messages.slice(0, userIndex), messages[userIndex], provider);
+  const replyText = await generateReplyText(session, character, messages.slice(0, userIndex), messages[userIndex], provider, webSearch);
 
   const fresh = await conversationRepository.addMessage(session.id, "character", replyText);
   await conversationRepository.deleteMessage(last.id).catch(() => undefined);
