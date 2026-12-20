@@ -118,7 +118,7 @@ export function MessageContent({ text }: { text: string }) {
                   href={source.url}
                   target="_blank"
                   rel="noopener noreferrer nofollow"
-                  className="break-all text-[0.85rem] text-accent underline underline-offset-2"
+                  className="break-words text-[0.85rem] text-accent underline underline-offset-2"
                 >
                   {source.title}
                 </a>

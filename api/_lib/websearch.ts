@@ -99,6 +99,20 @@ export interface LookupIntentYes {
 }
 export type LookupIntent = LookupIntentNo | LookupIntentYes;
 
+/** Thanks, reactions and other small talk that is not asking about the live topic. */
+const SMALL_TALK = /^(ok(ay)?[ ,.!]*)?(thanks|thank you|thx|ty|great|cool|nice|lol|lmao|haha+|wow|amazing|love (it|that|this)|got it|alright|sweet|perfect|good (one|job)|awesome)\b/i;
+const ABOUT_THE_CHARACTER_ASK = /^\s*(do|did|are|were|would|could|can|will|have|how are|how's|what's up|who are)\s+(you|u)\b/i;
+const TOPIC_MARKER = /\b(already|started|starts|starting|begins?|begun|today|tonight|tomorrow|now|still|yet|ended|over|finished|cancel+ed|postponed|sold out|available|happening|ongoing|live|latest|update[sd]?|news|results?|score|schedule|dates?|when|where|how much|price|tickets?|worth|real|true|confirmed|announced)\b/i;
+
+/** Does this message keep talking about the live topic of the reply before it? Looser than a search request on its own. */
+export function continuesLiveTopic(message: string): boolean {
+  const text = message.replace(/\s+/g, " ").trim();
+  if (text.length === 0 || text.length > 300) return false;
+  if (NOT_A_REAL_QUESTION.test(text) || ABOUT_THE_CHARACTER_ASK.test(text)) return false;
+  if (SMALL_TALK.test(text) && !text.includes("?")) return false;
+  return text.includes("?") || WH_QUESTION.test(text) || /^(what|how|and|so|but|then|wait|also)\b/i.test(text) || TOPIC_MARKER.test(text);
+}
+
 const POINTS_BACK = /\b(it|that|this|they|them|those|again)\b/i;
 
 /** How far back a follow up may reach: the last three exchanges. A "try again" ten messages later is not a retry. */
@@ -127,9 +141,19 @@ export function detectLookup(turns: Turn[], message: string): LookupIntent {
   if (needsLiveInfo(message) && !isFollowUp(message)) {
     return { needed: true, kind: "direct", subject: oneLine(message) };
   }
+  const recent = turns.slice(-LOOK_BACK_TURNS);
+  // The conversation is in the middle of a live topic: the last reply was written from a lookup (or says one failed)
+  // and the person keeps talking about it ("What about today's concert? They already started in Singapore").
+  // Nothing in that message needs to look like a search request, the topic is what makes it one.
+  const last = recent[recent.length - 1];
+  if (last && last.role === "assistant" && hadLookup(last.content) && continuesLiveTopic(message)) {
+    const before = recent[recent.length - 2];
+    const earlier = before && before.role === "user" ? oneLine(stripSourcesBlock(before.content), 160) : "";
+    const now = oneLine(message, 160);
+    return { needed: true, kind: "followup", subject: earlier ? oneLine(earlier + " Then the person said: " + now) : now };
+  }
   if (!isFollowUp(message)) return { needed: false };
 
-  const recent = turns.slice(-LOOK_BACK_TURNS);
   for (let i = recent.length - 1; i >= 0; i--) {
     const turn = recent[i];
     if (turn.role !== "user") continue;
@@ -296,9 +320,10 @@ export function cleanTitle(raw: unknown, fallback: string): string {
     .replace(/[\[\]()<>`*_#|]/g, "")
     .replace(/[\u2013\u2014\u2015]/g, "-")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 90);
-  return cleaned || fallback;
+    .trim();
+  // Cut at a word, never in the middle of one.
+  const short = cleaned.length > 100 ? cleaned.slice(0, 100).replace(/\s+\S*$/, "") + "..." : cleaned;
+  return short || fallback;
 }
 
 /** Accepts only a plain https link to a public host. Anything else is dropped, never repaired. */
@@ -500,7 +525,7 @@ export function webSearchPromptLines(state: SearchPromptState, subject?: string,
   }
   if (state === "ready") {
     return [
-      "You can look up live information, and this happens automatically when a question needs it. For this message no lookup was run, so you have no live information. Never claim that you searched or looked something up online. Do not state current facts such as today's news, prices, schedules or availability as if you knew them. If the person needs such facts, tell them in character to ask and you will look it up.",
+      "You can look up live information, and this happens automatically when a question needs it. For this message no lookup was run, so you have no live information. Never claim that you searched or looked something up online. Never say that you cannot browse, have no live updates or cannot check the web: you can, it just was not triggered for this message. Do not state current facts such as today's news, prices, schedules or availability as if you knew them. If the person needs such facts, tell them in character that you will check it live if they ask you directly, for example by offering to look that up, and do not guess.",
     ];
   }
   if (state === "failed") {

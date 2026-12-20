@@ -634,3 +634,25 @@ test("diagnostics: Gemini grounding shape is logged by key names and counts only
   assert.match(out, /"chunksCount":1/);
   for (const forbidden of ["zebra-4412", "private query text", "bbc.com", "vertexaisearch"]) assert.ok(!out.includes(forbidden), forbidden);
 });
+
+test("the chat that failed in the app: a follow up with no search words after a sourced reply searches again", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: "What about today's concert\nYou know they've already started in Singapore",
+    history: hist(["user", BTS], ["assistant", "Yes, a four night run.\n\nSources from web search:\n- [A](https://a.example/x)"]),
+    groq: sunny,
+  });
+  const r = await send(handler, w);
+  assert.equal(r.status, 200);
+  assert.deepEqual(w.groq[0].tools, [{ type: "browser_search" }]);
+  assert.match(sysOf(w.groq[0]), /BTS concert in Singapore/);
+  assert.equal(r.data.webSearch.searched, true);
+  assert.ok(!r.data.text.includes("don't have live updates"));
+});
+
+test("the no-lookup prompt never lets the character say it cannot browse", async () => {
+  const handler = await freshHandler();
+  const w = world({ userText: "hello there friend" });
+  await send(handler, w);
+  assert.match(sysOf(w.groq[0]), /Never say that you cannot browse/);
+});

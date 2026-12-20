@@ -394,3 +394,40 @@ test("server and client agree on the header text", () => {
   const block = ws.appendSources("x", [{ title: "T", url: "https://t.example/" }]);
   assert.equal(client.splitSources(block).sources.length, 1);
 });
+
+const SRC = ws.appendSources("Yes, there is a four night run.", [{ title: "A", url: "https://a.example/x" }]);
+
+test("live topic continuation: the real chat that failed (no question mark, 'You know they already started')", () => {
+  const turns = [T("user", "Is there a current BTS concert in Singapore?"), T("assistant", SRC)];
+  const msg = "What about today's concert\nYou know they've already started in Singapore";
+  const r = ws.detectLookup(turns, msg);
+  assert.equal(r.needed, true);
+  assert.equal(r.kind, "followup");
+  assert.match(r.subject, /BTS concert in Singapore/);
+  assert.match(r.subject, /already started/);
+});
+
+test("live topic continuation: more phrasings keep the topic, small talk does not", () => {
+  const turns = [T("user", "Is there a current BTS concert in Singapore?"), T("assistant", SRC)];
+  for (const m of ["are they sold out?", "when is the next one", "so it already began?", "what about tomorrow", "is that confirmed", "and the ticket price?", "they cancelled the second night I heard"]) {
+    assert.equal(ws.detectLookup(turns, m).needed, true, m);
+  }
+  for (const m of ["thanks!", "lol that is wild", "I love them so much", "do you like BTS?", "how are you today?", "tell me a joke", "ok thanks"]) {
+    assert.equal(ws.detectLookup(turns, m).needed, false, m);
+  }
+});
+
+test("live topic continuation only applies right after a lookup reply, not after ordinary chat or later on", () => {
+  const plain = [T("user", "I had a rough day"), T("assistant", "I'm here.")];
+  assert.equal(ws.detectLookup(plain, "what about today?").needed, false);
+  const later = [T("user", "latest news?"), T("assistant", SRC), T("user", "thanks"), T("assistant", "Anytime!")];
+  assert.equal(ws.detectLookup(later, "what about today's one, are they sold out?").needed, false);
+});
+
+test("source titles are cut at a word, never in the middle of one", () => {
+  const t = ws.cleanTitle("Singapore to host 4-night BTS performance in December 2026, the longest run in Asia, outside Korea and Japan this year", "x");
+  assert.ok(t.endsWith("..."));
+  assert.ok(t.length <= 103);
+  assert.ok(!/outsi\.\.\.$/.test(t));
+  assert.equal(ws.cleanTitle("Short title", "x"), "Short title");
+});
