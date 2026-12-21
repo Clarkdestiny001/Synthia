@@ -39,6 +39,8 @@ import {
   takeSearchSlot,
   webSearchEligible,
   isMinorPolicy,
+  isLiveToken,
+  stripLiveToken,
   restrictedForMinor,
   type FailureReason,
   type SearchEvidence,
@@ -82,6 +84,25 @@ const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 function geminiModelName(): string {
   return process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+}
+/**
+ * Models tried, in order, for a grounded (Google Search) call. Google's own list of grounding models does not include
+ * every Gemini model, so a model that refuses or does not exist is skipped and the next one is tried. GEMINI_SEARCH_MODEL
+ * can name the one to try first. The first model that really ran a search is remembered for the next lookup.
+ */
+let lastWorkingGeminiSearchModel: string | null = null;
+function geminiSearchModels(): string[] {
+  const configured = (process.env.GEMINI_SEARCH_MODEL || "").trim();
+  const list = [lastWorkingGeminiSearchModel, configured, "gemini-3.6-flash", "gemini-3.8-flash", "gemini-2.5-flash", geminiModelName()];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const name of list) {
+    if (name && /^[A-Za-z0-9._-]{1,64}$/.test(name) && !seen.has(name)) {
+      seen.add(name);
+      out.push(name);
+    }
+  }
+  return out;
 }
 function geminiUrl(model: string): string {
   return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -944,6 +965,21 @@ async function handlePost(req: Request): Promise<Response> {
       promptSet: { withTools: string; plain: string; noSearch: string }
     ): Promise<UpstreamResult | null> => {
       let out: UpstreamResult | null = null;
+      if (search) {
+        // A live lookup goes to Gemini (Google Search grounding) first. Groq's browser search is only the backup.
+        const began = Date.now();
+        const searched = (r: UpstreamResult | null) => Boolean(r && r.ok && r.evidence && r.evidence.searched);
+        if (hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
+          out = await callGeminiSearch(promptSet.plain, history, context.userMessage, tier, Math.round(search.timeoutMs * 0.65));
+        }
+        if (!searched(out) && hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
+          if (out) console.log("[api/conversation-reply] Gemini lookup did not run, trying Groq browser search");
+          const left = Math.max(8000, search.timeoutMs - (Date.now() - began));
+          const viaGroq = await callGroq(promptSet, history, context.userMessage, tier, null, deadlineAt, { timeoutMs: left });
+          if (searched(viaGroq) || !out) out = viaGroq;
+        }
+        return out;
+      }
       if (hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
         out = await callGroq(promptSet, history, context.userMessage, tier, !search && hasTools ? toolKit : null, deadlineAt, search);
       }
@@ -978,9 +1014,24 @@ async function handlePost(req: Request): Promise<Response> {
       return failureReply(why);
     }
 
+    let searchActive = searchNow;
     let result = await runChain(searchNow ? { timeoutMs: searchTimeoutMs() } : undefined, prompts);
+    // The character itself recognised a time sensitive question the rules missed and asked for a lookup. The lookup
+    // runs now, under the same checks as any other: eligibility, minor topic block and the rate limit.
+    if (!searchActive && !plan.lookup && eligibility.ok && !killSwitch && !continuing && result && result.ok && isLiveToken(result.text)) {
+      console.log("[api/conversation-reply] character asked for a live lookup");
+      if (isMinorPolicy(gate.policy) && restrictedForMinor(context.userMessage)) return failureReply("restricted");
+      if (!takeSearchSlot(searchStore, user.id, Date.now())) return failureReply("limit");
+      const subject = context.userMessage.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+      const lookupPrompt = buildSystemPrompt({ ...promptInput, webSearch: "searching", webSearchSubject: subject, webSearchFollowUp: false, toolsAvailable: false, scheduleTool: false });
+      const failedPrompt = buildSystemPrompt({ ...promptInput, webSearch: "failed", toolsAvailable: false, scheduleTool: false });
+      if (tier === "light") tier = "standard";
+      searchActive = true;
+      // Shorter than a message that was known to need a search, because the first answer already used some of the wait.
+      result = await runChain({ timeoutMs: Math.min(searchTimeoutMs(), 22_000) }, { withTools: lookupPrompt, plain: lookupPrompt, noSearch: failedPrompt });
+    }
     // A needed lookup counts only if a provider really ran its search. A reply written without it is thrown away.
-    if (searchNow) {
+    if (searchActive) {
       const searched = Boolean(result && result.ok && result.evidence && result.evidence.searched);
       if (!searched) {
         console.log("[api/conversation-reply] live search did not run on any provider", { ok: Boolean(result && result.ok) });
@@ -1006,9 +1057,12 @@ async function handlePost(req: Request): Promise<Response> {
     if (continuing) text = shapeManualContinuation(continuing, text);
     text = isSynthia ? guardClaims(text, Boolean(result.toolOk)) : guardScheduleClaims(text, Boolean(result.toolOk));
     // Sources come only from what the provider really did.
-    const evidence = searchNow && result.evidence ? result.evidence : null;
+    const evidence = searchActive && result.evidence ? result.evidence : null;
     if (evidence) text = finishSearchedText({ text, evidence, truncated: result.truncated });
     else text = guardSearchClaims(stripSourcesBlock(text), false);
+    // The lookup marker is an instruction to this server and never reaches the person.
+    text = stripLiveToken(text);
+    if (text.length === 0) return failureReply("failed");
     const outcome = { searched: Boolean(evidence), sources: evidence ? evidence.sources.length : 0 };
     if (result.truncated) {
       // Never passed off as finished: the saved text itself says it stopped, and the next "continue" resumes it.
@@ -1688,6 +1742,43 @@ export async function callGemini(
   if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
   if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
   return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);
+}
+
+/**
+ * A grounded Gemini call for a live lookup. Tries the models in geminiSearchModels() until one really ran a search.
+ * A model that refuses the tool, does not exist, answers without searching, times out or errors is skipped. Nothing
+ * here answers without a search: the caller throws away any reply that carries no search evidence.
+ */
+async function callGeminiSearch(
+  systemPrompt: string,
+  history: HistoryTurn[],
+  userMessage: string,
+  tier: Tier,
+  budgetMs: number
+): Promise<UpstreamResult> {
+  const began = Date.now();
+  let tried = 0;
+  let last: UpstreamResult = { ok: false, response: json({ error: "The character couldn't respond right now." }, 502) };
+  for (const model of geminiSearchModels()) {
+    const left = budgetMs - (Date.now() - began);
+    if (tried > 0 && left < Math.min(3000, budgetMs / 3)) break;
+    tried += 1;
+    const outcome = await runGeminiModel(model, systemPrompt, history, userMessage, tier, [], Math.max(left, 1000), true);
+    if (outcome.kind === "ok") {
+      if (outcome.evidence && outcome.evidence.searched) {
+        lastWorkingGeminiSearchModel = model;
+        return { ok: true, text: outcome.text, model, truncated: outcome.cutOff, backup: hasProvider("groq"), evidence: outcome.evidence };
+      }
+      diag({ provider: "gemini", model, searchAsked: true, note: "answered_without_search_trying_next" });
+      continue;
+    }
+    if (model === lastWorkingGeminiSearchModel) lastWorkingGeminiSearchModel = null;
+    if (outcome.kind === "network") last = networkFailure("Gemini", outcome.error);
+    else if (outcome.kind === "error") last = upstreamFailure("Gemini", outcome.status, outcome.detail);
+    // Quota or key problems will not change with another model.
+    if (outcome.kind === "error" && (outcome.status === 401 || outcome.status === 429)) break;
+  }
+  return last;
 }
 
 function extractGeminiText(data: unknown, joinParts = false): string | null {

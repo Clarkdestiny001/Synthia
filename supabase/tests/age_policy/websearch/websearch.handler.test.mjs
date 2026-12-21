@@ -656,3 +656,89 @@ test("the no-lookup prompt never lets the character say it cannot browse", async
   await send(handler, w);
   assert.match(sysOf(w.groq[0]), /Never say that you cannot browse/);
 });
+
+// ---- Gemini first, and the character asking for a lookup ----
+const grounded = (title = "bbc.com") => ({
+  webSearchQueries: ["q"],
+  groundingChunks: [{ web: { uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/z1", title } }],
+});
+
+test("Who is president of United States is a live question and is answered by Gemini first", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: "Who is president of United States",
+    gemini: () => geminiOk("Here is the current answer.", grounded()),
+    groq: () => groqOk("should not be used"),
+  });
+  const r = await send(handler, w);
+  assert.equal(r.data.webSearch.searched, true);
+  assert.deepEqual(w.gemini[0].tools, [{ google_search: {} }]);
+  assert.equal(w.groq.length, 0);
+  assert.ok(r.data.text.includes("Sources from web search"));
+});
+
+test("Gemini model loop: a model that refuses grounding is skipped and the next one is used", async () => {
+  const handler = await freshHandler();
+  let n = 0;
+  const w = world({
+    userText: "Who is president of United States",
+    gemini: () => (++n === 1 ? json({ error: { message: "no" } }, 404) : geminiOk("Answer.", grounded())),
+    groq: () => groqOk("should not be used"),
+  });
+  const r = await send(handler, w);
+  assert.equal(r.data.webSearch.searched, true);
+  assert.equal(w.groq.length, 0);
+  assert.ok(w.gemini.length >= 2);
+});
+
+test("Gemini cannot search at all: Groq browser search is the silent backup", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: "Who is president of United States",
+    gemini: () => json({ error: { message: "no" } }, 404),
+    groq: () => groqOk("From the web.", searchResults([{ title: "T", url: "https://example.com/a" }])),
+  });
+  const r = await send(handler, w);
+  assert.equal(r.data.webSearch.searched, true);
+  assert.ok(w.groq[0].tools);
+});
+
+test("the character asks for a lookup with the marker: the server searches and the marker never shows", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: "so how many followers does she have these days",
+    groq: (b) => (JSON.stringify(b.tools || []).includes("browser_search") ? groqOk("From the web.", searchResults([{ title: "T", url: "https://example.com/a" }])) : groqOk("[[LIVE_LOOKUP]]")),
+    gemini: (b) => (b.tools ? geminiOk("Searched answer.", grounded()) : geminiOk("[[LIVE_LOOKUP]]")),
+  });
+  const r = await send(handler, w);
+  assert.ok(!r.data.text.includes("LIVE_LOOKUP"));
+  assert.equal(r.data.webSearch?.searched, true);
+});
+
+test("the marker with no working search gives the honest failure, never the marker", async () => {
+  const handler = await freshHandler();
+  const w = world({
+    userText: "so how many followers does she have these days",
+    groq: (b) => (JSON.stringify(b.tools || []).includes("browser_search") ? json({}, 500) : groqOk("[[LIVE_LOOKUP]]")),
+    gemini: (b) => (b.tools ? json({}, 500) : geminiOk("[[LIVE_LOOKUP]]")),
+  });
+  const r = await send(handler, w);
+  assert.ok(!r.data.text.includes("LIVE_LOOKUP"));
+});
+
+test("the marker is ignored when the kill switch is on", async () => {
+  process.env.WEB_SEARCH_DISABLED = "1";
+  try {
+    const handler = await freshHandler();
+    const w = world({
+      userText: "so how many followers does she have these days",
+      groq: () => groqOk("[[LIVE_LOOKUP]]"),
+      gemini: () => geminiOk("[[LIVE_LOOKUP]]"),
+    });
+    const r = await send(handler, w);
+    assert.ok(!r.data.text.includes("LIVE_LOOKUP"));
+    assert.ok(!w.gemini.some((b) => JSON.stringify(b.tools || []).includes("google_search")) && !w.groq.some((b) => JSON.stringify(b.tools || []).includes("browser_search")));
+  } finally {
+    delete process.env.WEB_SEARCH_DISABLED;
+  }
+});

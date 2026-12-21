@@ -33,6 +33,8 @@ const TIME_CUE =
 
 const WH_QUESTION = /^\s*(what|what's|whats|who|who's|whos|when|where|which|how much|how many|is there|are there|is|are|did|does|do|was|were|has|have|will|can|any)\b/i;
 
+const OFFICE_HOLDER = /\bwho('s| is| are|s)\s+(the\s+|our\s+|their\s+)?(current\s+|new\s+|present\s+)?(president|vice president|prime minister|chancellor|ceo|governor|mayor|king|queen|pope|leader|speaker|secretary of \w+|minister of \w+|richest|champion|coach|manager)\b/i;
+
 const LATEST_REQUEST = /\b(latest|newest|breaking|current)\s+(\w+\s+){0,2}(news|headlines?|scores?|prices?|updates?|results?|odds|rates?|releases?)\b/i;
 
 const NOT_A_REAL_QUESTION = /\b(pretend|imagine|roleplay|role-play|in (my|our|this) (story|scene|game)|let's say|hypothetically|once upon a time)\b/i;
@@ -53,6 +55,8 @@ export function needsLiveInfo(message: string): boolean {
   if (LATEST_REQUEST.test(text) && !ABOUT_THE_CHARACTER.test(text)) return true;
   const asks = text.includes("?") || WH_QUESTION.test(text);
   if (!asks) return false;
+  // "Who is president of the United States": who holds a seat or title is a live fact even without the word "current".
+  if (OFFICE_HOLDER.test(text) && !ABOUT_THE_CHARACTER.test(text)) return true;
   // Questions about the character ("what's your favorite concert") are about the character, not the world.
   if (ABOUT_THE_CHARACTER.test(text)) return false;
   if (LIVE_TOPIC.test(text)) return true;
@@ -493,7 +497,7 @@ export const FAILURE_FALLBACK: Record<FailureReason, string> = {
  * sentence is used instead. The note below it always says what happened.
  */
 export function finishFailureText(input: { generated: string | null; reason: FailureReason }): string {
-  let base = input.generated ? stripCitationMarks(stripSourcesBlock(input.generated)).trim() : "";
+  let base = input.generated ? stripLiveToken(stripCitationMarks(stripSourcesBlock(input.generated))) : "";
   if (!base || /\d/.test(base) || /https?:\/\/|www\./i.test(base) || base.length > 600) base = FAILURE_FALLBACK[input.reason];
   return `${base}\n\n${SEARCH_NOTES[input.reason]}`;
 }
@@ -502,6 +506,20 @@ export function finishFailureText(input: { generated: string | null; reason: Fai
 // What the model is told
 // ---------------------------------------------------------------------------
 export type SearchPromptState = "searching" | "ready" | "unavailable" | "failed" | "blocked";
+
+/** What the character writes, alone, when a message needs live information that nothing triggered a lookup for. */
+export const LIVE_TOKEN = "[[LIVE_LOOKUP]]";
+const LIVE_TOKEN_RE = /\[\[\s*LIVE_LOOKUP\s*\]\]/gi;
+
+/** The whole reply is just the token (allowing stray punctuation or whitespace around it). */
+export function isLiveToken(text: string): boolean {
+  return text.replace(LIVE_TOKEN_RE, "").replace(/[\s\W_]+/g, "") === "" && /\[\[\s*LIVE_LOOKUP\s*\]\]/i.test(text);
+}
+
+/** The token is an instruction to the server. It must never reach the person. */
+export function stripLiveToken(text: string): string {
+  return text.replace(LIVE_TOKEN_RE, "").trim();
+}
 
 export function webSearchPromptLines(state: SearchPromptState, subject?: string, followUp?: boolean, minor?: boolean): string[] {
   if (state === "searching") {
@@ -525,7 +543,8 @@ export function webSearchPromptLines(state: SearchPromptState, subject?: string,
   }
   if (state === "ready") {
     return [
-      "You can look up live information, and this happens automatically when a question needs it. For this message no lookup was run, so you have no live information. Never claim that you searched or looked something up online. Never say that you cannot browse, have no live updates or cannot check the web: you can, it just was not triggered for this message. Do not state current facts such as today's news, prices, schedules or availability as if you knew them. If the person needs such facts, tell them in character that you will check it live if they ask you directly, for example by offering to look that up, and do not guess.",
+      "You can look up live information on the web, and the system runs the lookup for you. For this message no lookup was run, so you have no live information. Never claim that you searched or looked something up online. Never say that you cannot browse, have no live updates or cannot check the web.",
+      `If this message asks about anything that may have changed or that you cannot know for certain from memory, such as who currently holds an office or title, prices, exchange rates, news, scores, schedules, events, tickets, availability, weather, releases or anything "latest" or "current", do not answer from memory and do not offer to look it up. Reply with exactly ${LIVE_TOKEN} and nothing else, and a live lookup will run and answer for you. For everything else (chat, advice, stories, feelings, help, facts that do not change), answer normally and never write ${LIVE_TOKEN}.`,
     ];
   }
   if (state === "failed") {
