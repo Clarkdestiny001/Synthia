@@ -1,5 +1,4 @@
 import { useMemo, type ReactNode } from "react";
-import { useT } from "../i18n";
 import { splitSources } from "../lib/replySources";
 import { planReply } from "../lib/fileDelivery";
 import { CodeBlock } from "./CodeBlock";
@@ -97,9 +96,9 @@ function renderProse(text: string, keyPrefix: string): ReactNode[] {
 }
 
 export function MessageContent({ text }: { text: string }) {
-  const { t } = useT();
-  // Links appear only for the sources block the server writes after a real search. See splitSources.
-  const { body, sources } = useMemo(() => splitSources(text), [text]);
+  // The sources block the server writes after a real search is not shown in the bubble. It opens from the Sources
+  // button under the reply (see MessageActions and SourcesSheet).
+  const { body } = useMemo(() => splitSources(text), [text]);
   const segments = useMemo(() => planReply(body), [body]);
   return (
     <div className="flex min-w-0 flex-col gap-3 break-words">
@@ -108,25 +107,6 @@ export function MessageContent({ text }: { text: string }) {
         if (segment.kind === "files") return <FileCards key={`files${index}`} files={segment.files} />;
         return <CodeBlock key={`s${index}`} info={segment.info} code={segment.code} hint={segment.hint} />;
       })}
-      {sources.length > 0 && (
-        <div className="flex flex-col gap-1 border-t border-[var(--glass-1-border)] pt-2" data-testid="web-sources">
-          <p className="text-caption font-semibold text-text-tertiary">{t("chat.sources")}</p>
-          <ul className="flex flex-col gap-1">
-            {sources.map((source) => (
-              <li key={source.url} dir="auto" className="min-w-0">
-                <a
-                  href={source.url}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  className="break-words text-[0.85rem] text-accent underline underline-offset-2"
-                >
-                  {source.title}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }

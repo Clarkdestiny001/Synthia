@@ -10,6 +10,7 @@ import { AttachmentView } from "../components/AttachmentView";
 import { ImageViewer } from "../components/ImageViewer";
 import { MessageActions } from "../components/MessageActions";
 import { MessageContent } from "../components/MessageContent";
+import { splitSources } from "../lib/replySources";
 import { messageHasFiles } from "../lib/fileDelivery";
 import { ScheduleCards } from "../components/ScheduleCards";
 import { proactiveRepository, type Schedule } from "../proactive/proactive.repository";
@@ -264,7 +265,7 @@ export function ConversationScreen({
       setSpeakingId(null);
       return;
     }
-    speakMessage(message.id, message.content);
+    speakMessage(message.id, splitSources(message.content).body);
   }
 
   useEffect(() => {

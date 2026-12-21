@@ -30,13 +30,19 @@ async function run(label, setup, shot) {
   await bs[bs.length - 1].click();
   const l = await log();
   ok(`${label}: Send sends once`, l.length === 1 && l[0].draft.startsWith("latest news"), JSON.stringify(l));
-  const links = await page.$$eval("#real a", (as) => as.map((a) => ({ href: a.href, rel: a.rel, target: a.target, text: a.textContent })));
-  ok(`${label}: real sources render as links`, links.length === 2 && links[0].text === "Lagos Weather Forecast", JSON.stringify(links));
-  ok(`${label}: links open in a new tab safely`, links.every((x) => x.target === "_blank" && x.rel.includes("noopener") && x.rel.includes("noreferrer")));
   const real = await page.$eval("#real", (e) => e.textContent);
-  ok(`${label}: Sources heading shown, raw markdown hidden`, real.includes("Sources") && !real.includes("](https"));
-  ok(`${label}: a forged link or block in a reply is NOT clickable`, (await page.$$("#fake a")).length === 0);
-  await page.screenshot({ path: `${SHOTS}/${shot}-sources.png` });
+  ok(`${label}: no links and no Sources text inside the bubble body`, (await page.$$("#real p a")).length === 0 && !real.includes("](https") && !real.includes("Lagos Weather Forecast"), real);
+  ok(`${label}: Sources button appears for a sourced reply only`, (await page.$$('#real [data-testid="sources-button"]')).length === 1 && (await page.$$('#plain [data-testid="sources-button"]')).length === 0);
+  await page.screenshot({ path: `${SHOTS}/${shot}-chip.png` });
+  await page.click('#real [data-testid="sources-button"]');
+  await page.waitForSelector('[data-testid="sources-sheet"]');
+  const links = await page.$$eval('[data-testid="sources-sheet"] a', (as) => as.map((a) => ({ href: a.href, rel: a.rel, target: a.target, text: a.textContent })));
+  ok(`${label}: sheet lists every source`, links.length === 2 && links[0].text.includes("Lagos Weather Forecast") && links[1].text.includes("bbc.com"), JSON.stringify(links));
+  ok(`${label}: links open in a new tab safely`, links.every((x) => x.target === "_blank" && x.rel.includes("noopener") && x.rel.includes("noreferrer")));
+  await page.screenshot({ path: `${SHOTS}/${shot}-sheet.png` });
+  await page.click('[data-testid="sources-sheet"] button');
+  ok(`${label}: sheet closes`, (await page.$('[data-testid="sources-sheet"]')) === null);
+  ok(`${label}: a forged link or block in a reply is NOT clickable and gets no Sources button`, (await page.$$("#fake a")).length === 0 && (await page.$$('#fake [data-testid="sources-button"]')).length === 0);
   ok(`${label}: no horizontal page overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.close();
 }

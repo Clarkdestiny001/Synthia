@@ -304,7 +304,8 @@ export interface WebSource {
   url: string;
 }
 
-const MAX_SOURCES = 5;
+// The links live in a Sources sheet the person opens on purpose, so the whole list can be kept.
+const MAX_SOURCES = 8;
 
 function isPrivateHost(host: string): boolean {
   const h = host.toLowerCase();

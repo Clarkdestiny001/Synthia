@@ -270,7 +270,7 @@ test("groq evidence: reads real results, ignores junk, never reads model text", 
     assert.equal(e.searched, bad && Array.isArray(bad.executed_tools) && bad.executed_tools.some((x) => x && typeof x === "object") ? true : false);
   }
   const many = ws.evidenceFromGroq({ executed_tools: [{ search_results: { results: Array.from({ length: 12 }, (_, i) => ({ title: "t" + i, url: `https://s${i}.example/` })) } }] });
-  assert.equal(many.sources.length, 5);
+  assert.equal(many.sources.length, 8);
 });
 
 test("gemini evidence: needs real queries or chunks; links only from groundingChunks", () => {

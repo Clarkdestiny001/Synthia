@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckIcon, CopyIcon, PlayIcon, RetryIcon, ShareIcon, StopIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CheckIcon, CopyIcon, GlobeIcon, PlayIcon, RetryIcon, ShareIcon, StopIcon, ThumbDownIcon, ThumbUpIcon } from "./icons";
 import type { Message, MessageFeedback } from "../conversation/conversation.model";
 import { copyToClipboard, shareText } from "../lib/share";
+import { createPortal } from "react-dom";
 import { useT } from "../i18n";
+import { splitSources } from "../lib/replySources";
+import { SourcesSheet } from "./SourcesSheet";
 
 /* ---------------------------------------------------------------------------
  * The action row under every character reply: Copy, Read aloud, Like, Dislike,
@@ -74,6 +77,9 @@ export function MessageActions({
   const { t } = useT();
   // Briefly swaps the icon for a check mark after Copy or Share-by-copying.
   const [justCopied, setJustCopied] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  // Copy and Share carry the answer only. The sources open from their own button.
+  const { body, sources } = useMemo(() => splitSources(message.content), [message.content]);
   const resetTimer = useRef<number | null>(null);
 
   useEffect(
@@ -90,11 +96,11 @@ export function MessageActions({
   }
 
   async function handleCopy() {
-    if (await copyToClipboard(message.content)) flashCopied();
+    if (await copyToClipboard(body)) flashCopied();
   }
 
   async function handleShare() {
-    const outcome = await shareText(`${message.content}\n\n${t("chat.action.shareSuffix", { name: characterName })}`, characterName);
+    const outcome = await shareText(`${body}\n\n${t("chat.action.shareSuffix", { name: characterName })}`, characterName);
     if (outcome === "copied") flashCopied();
   }
 
@@ -135,6 +141,21 @@ export function MessageActions({
           <RetryIcon className={ICON} />
         </ActionButton>
       )}
+
+      {sources.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setSourcesOpen(true)}
+          aria-label={t("chat.sources")}
+          data-testid="sources-button"
+          className="ms-1 flex h-7 items-center gap-1.5 rounded-full border border-[var(--glass-1-border)] px-2.5 text-[0.72rem] font-semibold text-text-secondary active:scale-95"
+        >
+          <GlobeIcon className="h-3.5 w-3.5" />
+          {t("chat.sources")}
+        </button>
+      )}
+
+      {sourcesOpen && createPortal(<SourcesSheet sources={sources} onClose={() => setSourcesOpen(false)} />, document.body)}
 
       {speakError && (
         <span role="alert" className="ms-1.5 flex items-center gap-1.5 text-[0.72rem] text-coral">
