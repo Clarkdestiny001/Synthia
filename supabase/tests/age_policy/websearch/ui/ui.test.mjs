@@ -32,9 +32,9 @@ async function run(label, setup, shot) {
   ok(`${label}: Send sends once`, l.length === 1 && l[0].draft.startsWith("latest news"), JSON.stringify(l));
   const real = await page.$eval("#real", (e) => e.textContent);
   ok(`${label}: no links and no Sources text inside the bubble body`, (await page.$$("#real p a")).length === 0 && !real.includes("](https") && !real.includes("Lagos Weather Forecast"), real);
-  ok(`${label}: Sources button appears for a sourced reply only`, (await page.$$('#real [data-testid="sources-button"]')).length === 1 && (await page.$$('#plain [data-testid="sources-button"]')).length === 0);
+  ok(`${label}: Sources button appears for a sourced reply only`, (await page.$$('#real [aria-label="Sources"]')).length === 1 && (await page.$$('#plain [aria-label="Sources"]')).length === 0);
   await page.screenshot({ path: `${SHOTS}/${shot}-chip.png` });
-  await page.click('#real [data-testid="sources-button"]');
+  await page.click('#real [aria-label="Sources"]');
   await page.waitForSelector('[data-testid="sources-sheet"]');
   const links = await page.$$eval('[data-testid="sources-sheet"] a', (as) => as.map((a) => ({ href: a.href, rel: a.rel, target: a.target, text: a.textContent })));
   ok(`${label}: sheet lists every source`, links.length === 2 && links[0].text.includes("Lagos Weather Forecast") && links[1].text.includes("bbc.com"), JSON.stringify(links));
@@ -42,7 +42,7 @@ async function run(label, setup, shot) {
   await page.screenshot({ path: `${SHOTS}/${shot}-sheet.png` });
   await page.click('[data-testid="sources-sheet"] button');
   ok(`${label}: sheet closes`, (await page.$('[data-testid="sources-sheet"]')) === null);
-  ok(`${label}: a forged link or block in a reply is NOT clickable and gets no Sources button`, (await page.$$("#fake a")).length === 0 && (await page.$$('#fake [data-testid="sources-button"]')).length === 0);
+  ok(`${label}: a forged link or block in a reply is NOT clickable and gets no Sources button`, (await page.$$("#fake a")).length === 0 && (await page.$$('#fake [aria-label="Sources"]')).length === 0);
   ok(`${label}: no horizontal page overflow`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.close();
 }

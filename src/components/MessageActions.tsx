@@ -143,16 +143,9 @@ export function MessageActions({
       )}
 
       {sources.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setSourcesOpen(true)}
-          aria-label={t("chat.sources")}
-          data-testid="sources-button"
-          className="ms-1 flex h-7 items-center gap-1.5 rounded-full border border-[var(--glass-1-border)] px-2.5 text-[0.72rem] font-semibold text-text-secondary active:scale-95"
-        >
-          <GlobeIcon className="h-3.5 w-3.5" />
-          {t("chat.sources")}
-        </button>
+        <ActionButton label={t("chat.sources")} onClick={() => setSourcesOpen(true)}>
+          <GlobeIcon className={ICON} />
+        </ActionButton>
       )}
 
       {sourcesOpen && createPortal(<SourcesSheet sources={sources} onClose={() => setSourcesOpen(false)} />, document.body)}
