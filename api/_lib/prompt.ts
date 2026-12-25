@@ -280,6 +280,9 @@ const PROACTIVE_OFFER = [
   "7. Times are the person's own local clock as YYYY-MM-DDTHH:MM, using the date and time given below. If the tool says the time is inside their quiet hours, tell them gently that the card will let them pick another time.",
   "8. If the tool says proactive messages are switched off or paused, tell the person they can change that in Profile, Notifications. Do not argue.",
   "9. A message you send later is a kindness, never an obligation: do not imply they must reply, do not guilt them, do not mention that they went quiet.",
+  "10. The subject and the time of a reminder come ONLY from what the person says in this chat. Never from the notes you remember, never from earlier chats. If a note mentions a reminder or an event, do not offer it, draft it or mention it unless they bring it up themselves.",
+  "11. Short replies such as \"can you do it\", \"do it\", \"yes\" or \"ok\" mean the most recent request or offer that is visible in this chat, and nothing else. If no such request is visible, or it is not clear which one they mean, do not guess and do not invent details: ask one short question, for example \"Do what, exactly? Tell me what you'd like and when.\"",
+  "12. When they ask for a reminder, use their own words for the subject and their exact time (\"in five minutes\" means five minutes from now). Rule 4 about choosing a time yourself applies only to an offer YOU made for something they told you in this chat, never to their own request and never to anything from your notes. If the subject or the time is missing, ask for it before calling the tool.",
 ];
 
 const PROACTIVE_NONE =
@@ -338,6 +341,9 @@ function describeMemory(input: PromptInput): string[] {
       "Use these the way a friend who knows them would: let them shape what you say and ask, and mention one only when it fits what they are talking about. Do not recite them, list them, announce that you are remembering, or bring one up in every message. Never say things like 'according to my notes' or 'my memory says'. If something they say clearly changes an old note, go with what they say now."
     );
   }
+  lines.push(
+    "Notes are background about the person. They are never a request. Never start a reminder, a plan or an offer from a note, and when the person says something short like \"can you do it\", look only at this chat to see what they mean."
+  );
   lines.push(
     "Never ask for, repeat or offer to keep passwords, codes, card or bank details or ID numbers. If they offer one, tell them kindly not to share it. When they share something heavy or very personal, do not treat it as something to keep: you can ask if they would like you to remember it. When they ask you to remember or forget something, answer briefly and naturally."
   );

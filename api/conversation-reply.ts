@@ -23,6 +23,7 @@ import {
 } from "./_lib/longform";
 import { formatContinuity, formatMemories, queryTerms, type ContinuityRow, type RetrievedMemory } from "./_lib/memory";
 import { analyzeConversation } from "./_lib/adaptive";
+import { checkReminderAgainstChat, stripReminderSentences, withoutReminderNotes, isReminderNote, type ReminderChat } from "./_lib/reminderGuard";
 import { requireEligible, providerAccess, providerPermitted, type PolicyResult } from "./_lib/policy";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
@@ -662,7 +663,7 @@ const SCHEDULE_ERRORS: Record<string, string> = {
   too_many: "Nothing was prepared: there are already too many waiting. Tell them they can cancel some in Profile, Notifications.",
 };
 
-function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: string): ToolKit {
+function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: string, chat: ReminderChat): ToolKit {
   async function run(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (name !== "propose_schedule") return { ok: false, message: "That action is not available." };
     const kind = text(args.kind, 12);
@@ -673,6 +674,18 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
     if (!title) return { ok: false, message: "Nothing was prepared: the event needs a short name." };
     if (!LOCAL_TIME.test(due) || (event && !LOCAL_TIME.test(event))) {
       return { ok: false, message: "Nothing was prepared: the time was not in the right format. Ask the person for the time again." };
+    }
+    // The subject and the time must come from what the person said in this chat, never from a stored note.
+    const grounded = checkReminderAgainstChat(title, due, chat, new Date(), timeZone);
+    if (!grounded.ok) {
+      console.log("[api/conversation-reply] propose_schedule refused", { reason: grounded.reason });
+      return {
+        ok: false,
+        message:
+          grounded.reason === "subject_not_in_chat"
+            ? "Nothing was prepared: that subject is not something the person said in this chat. Never take a reminder's subject or time from your notes or from older chats. Ask the person ONE short question: what should the reminder be about, and when? Do not call the tool again until they answer."
+            : `Nothing was prepared: the person asked for a time counted from now, which is ${grounded.expectedLocal}. Call propose_schedule again with send_at_local exactly ${grounded.expectedLocal}.`,
+      };
     }
     try {
       const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/proactive_propose`, {
@@ -822,9 +835,19 @@ async function loadMemoryContext(
     rest<{ collection_paused: boolean }[]>(user.token, `memory_settings?user_id=eq.${user.id}&select=collection_paused`),
   ]);
   const now = new Date();
+  // A stored note about a reminder is old data. It must never become the subject or time of a new reminder, so
+  // those notes stay out of the prompt unless the person deliberately points back at an old reminder.
+  const keptRows = Array.isArray(rows) ? withoutReminderNotes(rows, userMessage) : [];
+  const keptNotes = Array.isArray(notes)
+    ? notes.map((row) => ({
+        ...row,
+        summary: stripReminderSentences(row.summary ?? ""),
+        open_threads: (row.open_threads ?? []).filter((thread) => !isReminderNote(thread)),
+      }))
+    : [];
   return {
-    memories: Array.isArray(rows) ? formatMemories(rows, now) : [],
-    continuity: Array.isArray(notes) ? formatContinuity(notes, now) : undefined,
+    memories: formatMemories(keptRows, now),
+    continuity: formatContinuity(keptNotes, now),
     paused: Boolean(settings?.[0]?.collection_paused),
   };
 }
@@ -900,7 +923,10 @@ async function handlePost(req: Request): Promise<Response> {
   const toolKit = isSynthia && capabilities
     ? makeToolKit(user, body.sessionId, capabilities, isOwner)
     : scheduleOn && timeZone
-      ? makeScheduleToolKit(user, body.sessionId, timeZone)
+      ? makeScheduleToolKit(user, body.sessionId, timeZone, {
+          recentUserMessages: [...history.filter((turn) => turn.role === "user").slice(-3).map((turn) => turn.content), context.userMessage],
+          lastCharacterMessage: [...history].reverse().find((turn) => turn.role === "assistant")?.content ?? null,
+        })
       : null;
   const hasTools = Boolean(toolKit && toolKit.defs.length > 0);
 

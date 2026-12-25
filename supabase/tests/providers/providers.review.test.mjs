@@ -682,3 +682,137 @@ test("no key, token, secret or private text is logged by any of the new paths", 
     assert.ok(!text.includes(needle), "found in logs: " + needle);
   }
 });
+
+// ============================================================================ reminder intent and memory handoff
+const NOW_MS = Date.parse("2026-12-26T12:00:00Z"); // 13:00 in Lagos
+const BTS_NOTE = { id: "m9", content: "User wants a reminder to check BTS concert schedule in Singapore.", kind: "upcoming", importance: 3, last_confirmed_at: "2026-12-20T10:00:00Z", expires_at: null, is_shared: false, matched: true };
+const PEANUT_NOTE = { id: "m1", content: "Ada is allergic to peanuts", kind: "fact", importance: 3, last_confirmed_at: "2026-12-20T10:00:00Z", expires_at: null, is_shared: false, matched: true };
+const toolCall = (args) => json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "propose_schedule", arguments: JSON.stringify(args) } }] }, finish_reason: "tool_calls" }] });
+const proposed = (w) => w.rpc.filter((r) => r.name === "proactive_propose").map((r) => r.args);
+const draftOk = (args) => json({ ok: true, due_local: args.p_due_local, title: args.p_title });
+const workChat = [
+  { id: OLD1, role: "user", content: "In five minutes time remind me to check on work", attachments: null },
+  { id: OLD2, role: "character", content: "Sure, I can set that up for you.", attachments: null },
+];
+
+async function reminderTurn({ history, userText, memories, args }) {
+  const { chatHandler } = await fresh();
+  mock.timers.enable({ apis: ["Date"], now: NOW_MS });
+  const w = world({
+    history, userText, memories,
+    rpc: { proactive_propose: (a) => draftOk(a) },
+    groq: (b, i) => (i === 1 && args ? toolCall(args) : groqOk("Okay, check the card.")),
+  });
+  const res = await chatHandler(chatReq());
+  await res.text();
+  return w;
+}
+
+test("reminder: 'In five minutes remind me to check on work' then 'Can you do it' keeps the work reminder, five minutes from now", async () => {
+  const w = await reminderTurn({
+    history: workChat, userText: "Can you do it", memories: [BTS_NOTE],
+    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-26T13:05" },
+  });
+  const saved = proposed(w);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].p_title, "Check on work");
+  assert.equal(saved[0].p_due_local, "2026-12-26T13:05");
+  assert.equal(saved[0].p_event_local, null);
+});
+
+test("reminder: an old BTS reminder note never reaches the prompt and cannot override a new work reminder", async () => {
+  const w = await reminderTurn({
+    history: workChat, userText: "Can you do it", memories: [BTS_NOTE, PEANUT_NOTE],
+    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-26T13:05" },
+  });
+  const system = systemOf(w.groq[0]);
+  assert.ok(!/BTS|Singapore/i.test(system), "the reminder note is kept out of the prompt");
+  assert.ok(system.includes("allergic to peanuts"), "other notes still work");
+  for (const call of proposed(w)) assert.ok(!/BTS|Singapore/i.test(JSON.stringify(call)));
+});
+
+test("reminder: even if the model reaches for the BTS subject, the draft is refused and nothing is saved", async () => {
+  const w = await reminderTurn({
+    history: workChat, userText: "Can you do it", memories: [BTS_NOTE],
+    args: { kind: "reminder", event_title: "Check BTS concert schedule in Singapore", send_at_local: "2026-12-27T09:00" },
+  });
+  assert.deepEqual(proposed(w), [], "no draft was created");
+  const toolMessage = JSON.stringify(w.groq[1]?.messages ?? []);
+  assert.ok(toolMessage.includes("Nothing was prepared") && toolMessage.includes("ONE short question"), "the model is told to ask");
+});
+
+test("reminder: a right subject with the wrong time is refused, and the exact local time is given back", async () => {
+  const w = await reminderTurn({
+    history: workChat, userText: "Can you do it", memories: [],
+    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-27T09:00" },
+  });
+  assert.deepEqual(proposed(w), []);
+  assert.ok(JSON.stringify(w.groq[1]?.messages ?? []).includes("2026-12-26T13:05"));
+});
+
+test("reminder: 'Can you do it' with no visible request gets no invented reminder, and the prompt says to ask", async () => {
+  const w = await reminderTurn({
+    history: [
+      { id: OLD1, role: "user", content: "Tell me a short funny story about waking up late", attachments: null },
+      { id: OLD2, role: "character", content: "Mira's alarm never rang, so she woke at 9:15.", attachments: null },
+    ],
+    userText: "Can you do it", memories: [BTS_NOTE],
+    args: { kind: "reminder", event_title: "Check BTS concert schedule in Singapore", send_at_local: "2026-12-27T09:00" },
+  });
+  assert.deepEqual(proposed(w), []);
+  const system = systemOf(w.groq[0]);
+  assert.ok(!/BTS|Singapore/i.test(system));
+  assert.ok(system.includes("ask one short question") && system.includes("never from earlier chats"), "the ask-first rules are in the prompt");
+});
+
+test("reminder: a deliberate reference to an old reminder keeps the note, nothing else changes for normal chat", async () => {
+  const { reminderLib } = await fresh();
+  const rows = [BTS_NOTE, PEANUT_NOTE];
+  assert.deepEqual(reminderLib.withoutReminderNotes(rows, "Can you do it").map((r) => r.id), ["m1"]);
+  assert.deepEqual(reminderLib.withoutReminderNotes(rows, "what was that reminder from before about?").map((r) => r.id), ["m9", "m1"]);
+  const w = world({ memories: [PEANUT_NOTE], userText: "what should I cook tonight" });
+  const { chatHandler } = await fresh();
+  const res = await chatHandler(chatReq());
+  assert.equal(res.status, 200);
+  assert.ok(systemOf(w.groq[0]).includes("allergic to peanuts"));
+});
+
+test("reminder guard: subjects, delays and clock handling", async () => {
+  const { reminderLib: g } = await fresh();
+  const chat = ["In five minutes time remind me to check on work", "Can you do it"];
+  assert.equal(g.titleIsGrounded("Check on work", chat, null), true);
+  assert.equal(g.titleIsGrounded("Check BTS concert schedule in Singapore", chat, null), false);
+  assert.equal(g.titleIsGrounded("Dentist appointment", ["I have the dentist tomorrow"], null), true);
+  assert.equal(g.titleIsGrounded("Call mum", ["yes please"], "Want a reminder to call mum?"), true, "an offer the person just accepted");
+  assert.equal(g.titleIsGrounded("reminder", chat, null), false, "a title with no subject");
+  assert.equal(g.relativeDelayMs("in five minutes time"), 300000);
+  assert.equal(g.relativeDelayMs("remind me in 10 mins"), 600000);
+  assert.equal(g.relativeDelayMs("in an hour"), 3600000);
+  assert.equal(g.relativeDelayMs("in half an hour"), 1800000);
+  assert.equal(g.relativeDelayMs("tomorrow at 9"), null);
+  assert.equal(g.requestedDelayMs(chat), 300000);
+  assert.equal(g.requestedDelayMs(["in five minutes remind me", "actually at 3pm", "ok"]), null, "a later clock time wins");
+  assert.equal(g.localNow(new Date(NOW_MS), "Africa/Lagos"), "2026-12-26T13:00");
+  assert.equal(g.localNow(new Date(NOW_MS), "Not/AZone"), null);
+});
+
+test("memory writer: reminder requests are never written, refreshed or kept as threads", async () => {
+  const { memoryLib } = await fresh();
+  const existing = [{ id: "m9", content: BTS_NOTE.content, kind: "upcoming", mention_count: 1 }, { id: "m1", content: PEANUT_NOTE.content, kind: "fact", mention_count: 1 }];
+  const out = memoryLib.checkLearnOutput({
+    changes: [
+      { op: "add", content: "Wants a reminder to check on work in five minutes.", kind: "upcoming", importance: 3, confidence: 0.9 },
+      { op: "confirm", id: "m9" },
+      { op: "update", id: "m9", content: "User wants a reminder to check on work.", importance: 3, confidence: 0.9 },
+      { op: "add", content: "User wants a reminder to check BTS concert schedule in Singapore.", kind: "upcoming", importance: 3, confidence: 0.9 },
+      { op: "confirm", id: "m1" },
+      { op: "add", content: "Supports Arsenal.", kind: "interest", importance: 3, confidence: 0.9 },
+    ],
+    summary: "They chatted about their day. They asked for a reminder to check on work. They like football.",
+    open_threads: ["reminder to check on work", "waiting to hear back about a job"],
+  }, existing, ["remind me to check on work"]);
+  assert.deepEqual(out.changes.map((c) => `${c.op}:${c.id ?? c.content}`), ["confirm:m1", "add:Supports Arsenal."]);
+  assert.equal(out.summary, "They chatted about their day. They like football.");
+  assert.deepEqual(out.openThreads, ["waiting to hear back about a job"]);
+  assert.ok(memoryLib.buildLearnSystem("Mira").includes("Requests for a reminder"));
+});

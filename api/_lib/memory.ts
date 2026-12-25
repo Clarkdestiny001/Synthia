@@ -24,6 +24,7 @@ import {
   type FailureClass,
   type RequestBudget,
 } from "./providerCall";
+import { isReminderNote } from "./reminderGuard";
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -251,6 +252,7 @@ export function buildLearnSystem(characterName: string): string {
     "",
     "What NOT to remember:",
     "- Passing statements, greetings, questions, moods of the moment, or what only the character said.",
+    "- Requests for a reminder, an alarm or a check-in, and what they were about. Reminders are handled by their own feature. Never write a note, a summary line or an open thread about one, and never confirm or update an old note about one.",
     "- Jokes, sarcasm, guesses, hypotheticals and plans that are only being considered. If they are considering moving abroad, the note says considering it, not that they moved.",
     "- Passwords, codes, card or bank details, ID numbers, phone numbers, email or home addresses.",
     "- Heavy personal disclosures (health, mental health, abuse, money trouble, religion, politics, sexuality, immigration, crime) UNLESS the person clearly asked to be remembered, and then set remember_requested to true. Never store anything about self harm or suicide.",
@@ -352,6 +354,8 @@ export function checkLearnOutput(raw: unknown, existing: ExistingMemory[], userT
     if (change.op === "confirm" || change.op === "remove") {
       const id = typeof change.id === "string" ? change.id : "";
       if (!owned.has(id) || handled.has(id)) continue;
+      // A reminder request in this chat must not refresh an old reminder note. Removing one is still allowed.
+      if (change.op === "confirm" && isReminderNote(owned.get(id)?.content ?? "")) continue;
       handled.add(id);
       result.changes.push({ op: change.op, id });
       continue;
@@ -361,6 +365,11 @@ export function checkLearnOutput(raw: unknown, existing: ExistingMemory[], userT
       const content = cleanMemoryText(change.content);
       if (!content) {
         if (typeof change.content === "string" && change.content.trim()) result.dropped += 1;
+        continue;
+      }
+      // Reminder requests are never kept as memories, new or rewritten.
+      if (isReminderNote(content)) {
+        result.dropped += 1;
         continue;
       }
       if (isSensitive(content) && !(change.remember_requested === true && asked)) {
@@ -391,7 +400,7 @@ export function checkLearnOutput(raw: unknown, existing: ExistingMemory[], userT
       if (duplicateOf) {
         if (!handled.has(duplicateOf.id)) {
           handled.add(duplicateOf.id);
-          result.changes.push({ op: "confirm", id: duplicateOf.id });
+          if (!isReminderNote(duplicateOf.content)) result.changes.push({ op: "confirm", id: duplicateOf.id });
         }
         continue;
       }
@@ -412,14 +421,15 @@ export function checkLearnOutput(raw: unknown, existing: ExistingMemory[], userT
 
   if (typeof data.summary === "string") {
     const summary = data.summary.replace(/\s+/g, " ").replace(/[`<>]/g, "").trim().slice(0, 1200);
-    if (summary && !isHardBlocked(summary) && !looksLikeInjection(summary)) result.summary = summary;
+    const withoutReminders = summary.split(/(?<=[.!?])\s+/).filter((sentence) => !isReminderNote(sentence)).join(" ").trim();
+    if (withoutReminders && !isHardBlocked(withoutReminders) && !looksLikeInjection(withoutReminders)) result.summary = withoutReminders;
     else if (summary) result.dropped += 1;
   }
   if (Array.isArray(data.open_threads)) {
     result.openThreads = data.open_threads
       .filter((t): t is string => typeof t === "string")
       .map((t) => t.replace(/\s+/g, " ").replace(/[`<>]/g, "").trim().slice(0, 120))
-      .filter((t) => t.length > 2 && !isHardBlocked(t) && !looksLikeInjection(t))
+      .filter((t) => t.length > 2 && !isHardBlocked(t) && !looksLikeInjection(t) && !isReminderNote(t))
       .slice(0, 5);
   }
   return result;
