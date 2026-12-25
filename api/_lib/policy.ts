@@ -4,6 +4,8 @@
 // decision and turns it into an HTTP answer. It fails CLOSED: if the policy service cannot be reached,
 // the request is refused, never waved through. While the database switch is "off" nothing is enforced.
 
+import { fetchAuthUser } from "./providerCall";
+
 declare const process: { env: Record<string, string | undefined> };
 
 export interface PolicyResult {
@@ -80,6 +82,28 @@ export async function checkPolicy(req: Request, userId: string, context: string)
   return isPolicy(result) ? result : null;
 }
 
+/**
+ * The same decision for a person who is not making a request, such as the scheduler writing a check-in. There is no
+ * request to read a country from, so the database uses the country it already stored for this person.
+ * Null means the policy service did not answer, and callers must treat that as "not allowed".
+ */
+export async function checkPolicyForUser(userId: string, context: string): Promise<PolicyResult | null> {
+  const secret = process.env.SCHEDULER_SECRET ?? "";
+  if (!secret) return null;
+  const result = await rpc<unknown>("policy_check_server", { p_secret: secret, p_user: userId, p_detected: null, p_context: context });
+  return isPolicy(result) ? result : null;
+}
+
+/** Which of the two language model providers may handle this person's data. Both false when there is no decision. */
+export interface ProviderAccess {
+  groq: boolean;
+  gemini: boolean;
+}
+
+export function providerAccess(policy: PolicyResult | null): ProviderAccess {
+  return { groq: providerPermitted(policy, "groq"), gemini: providerPermitted(policy, "gemini") };
+}
+
 /** True when this provider may handle this person's data under the current policy. */
 export function providerPermitted(policy: PolicyResult | null, provider: string): boolean {
   if (!policy) return false;
@@ -118,14 +142,8 @@ export async function verifiedUserId(req: Request): Promise<string | null> {
   if (!url || !anon) return null;
   const match = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
-  try {
-    const response = await fetch(`${url}/auth/v1/user`, { headers: { authorization: `Bearer ${match[1]}`, apikey: anon } });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { id?: unknown };
-    return typeof data.id === "string" ? data.id : null;
-  } catch {
-    return null;
-  }
+  const user = await fetchAuthUser(url, anon, match[1], req.signal);
+  return user ? user.id : null;
 }
 
 /** Calls a server-only database function with the shared secret. Null on any failure. */

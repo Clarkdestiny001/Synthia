@@ -23,7 +23,7 @@ import {
 } from "./_lib/longform";
 import { formatContinuity, formatMemories, queryTerms, type ContinuityRow, type RetrievedMemory } from "./_lib/memory";
 import { analyzeConversation } from "./_lib/adaptive";
-import { requireEligible, providerPermitted, type PolicyResult } from "./_lib/policy";
+import { requireEligible, providerAccess, providerPermitted, type PolicyResult } from "./_lib/policy";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
   BUDGETS,
@@ -45,6 +45,8 @@ import {
   withDeadline,
   type FailureClass,
   type RequestBudget,
+  fetchAuthUser,
+  boundedFetchJson,
 } from "./_lib/providerCall";
 import {
   evidenceFromGemini,
@@ -175,6 +177,8 @@ type Failure = Extract<UpstreamResult, { ok: false }>;
 interface SearchCall {
   /** Upper limit for one search call, so a slow search never hangs the chat. */
   timeoutMs: number;
+  /** A moment this pass must not run past. Used by the second pass of a lookup, which has no keep-alive behind it. */
+  hardDeadlineAt?: number;
 }
 
 // Web search limits live with this instance of the server. See the delivery report: this is a best effort
@@ -221,25 +225,13 @@ async function getAuthenticatedUser(req: Request): Promise<AuthedUser | null> {
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
-  try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { authorization: `Bearer ${match[1]}`, apikey: SUPABASE_ANON_KEY },
-    });
-    if (!response.ok) {
-      console.log("[api/conversation-reply] token verification rejected", { status: response.status });
-      return null;
-    }
-    const data = (await response.json()) as { id?: unknown; user_metadata?: unknown };
-    if (typeof data.id !== "string") return null;
-    const metadata =
-      typeof data.user_metadata === "object" && data.user_metadata !== null
-        ? (data.user_metadata as Record<string, unknown>)
-        : {};
-    return { id: data.id, token: match[1], metadata };
-  } catch (error) {
-    console.error("[api/conversation-reply] token verification threw", { errorName: errorName(error) });
+  // A hard deadline, so a slow sign-in service cannot use up the whole first-byte window before the AI is even asked.
+  const verified = await fetchAuthUser(SUPABASE_URL, SUPABASE_ANON_KEY, match[1], req.signal);
+  if (!verified) {
+    console.log("[api/conversation-reply] token verification rejected or unavailable");
     return null;
   }
+  return { id: verified.id, token: match[1], metadata: verified.metadata };
 }
 
 // ---------------------------------------------------------------------------
@@ -247,14 +239,17 @@ async function getAuthenticatedUser(req: Request): Promise<AuthedUser | null> {
 // ---------------------------------------------------------------------------
 async function rest<T>(token: string, path: string): Promise<T | null> {
   try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-      headers: { apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) {
-      console.error("[api/conversation-reply] database read failed", { status: response.status });
+    // The deadline covers reading the rows too, so a slow database cannot hold the chat past the first-byte window.
+    const result = await boundedFetchJson<T>(
+      `${SUPABASE_URL}/rest/v1/${path}`,
+      { headers: { apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` } },
+      TIMEOUTS.db
+    );
+    if (!result.ok) {
+      console.error("[api/conversation-reply] database read failed", { status: result.status });
       return null;
     }
-    return (await response.json()) as T;
+    return result.data;
   } catch (error) {
     console.error("[api/conversation-reply] database read threw", { errorName: errorName(error) });
     return null;
@@ -1006,7 +1001,7 @@ async function handlePost(req: Request): Promise<Response> {
       promptSet: { withTools: string; plain: string; noSearch: string }
     ): Promise<UpstreamResult | null> => {
       const feature = search ? "chat_lookup" : tier === "code" ? "chat_code" : "chat";
-      const budget = chainBudget(feature, tier, Boolean(search), deadlineAt, req.signal, startedAt);
+      const budget = chainBudget(feature, tier, Boolean(search), deadlineAt, req.signal, startedAt, search?.hardDeadlineAt);
       budgets.push(budget);
       if (cancelled) budget.cancel();
       let out: UpstreamResult | null = null;
@@ -1054,6 +1049,10 @@ async function handlePost(req: Request): Promise<Response> {
     };
     // A lookup that was needed and could not run. Nothing is answered from memory: the character only says, in its
     // own voice, that it could not check. See finishFailureText for how facts are kept out of that sentence.
+    // Ordinary chat sends its first byte only when the whole reply is ready, so it has Vercel's 25 seconds in total.
+    // Code replies and planned lookups are kept alive and are not held to that.
+    const keptAlive = tier === "code" || plan.lookup;
+    const firstByteLeftMs = () => TIMEOUTS.firstByteMs - (Date.now() - startedAt);
     const failureReply = async (reason: FailureReason): Promise<Response> => {
       const failurePrompt = buildSystemPrompt({
         ...promptInput,
@@ -1065,7 +1064,11 @@ async function handlePost(req: Request): Promise<Response> {
       try {
         // A person who has left gets no further provider call. The fixed sentence is used and nobody reads it.
         if (cancelled) throw new Error("cancelled");
-        const said = await generateText(failurePrompt, history, context.userMessage, "light");
+        // Without a keep-alive, a provider call is only made if it can finish inside the first-byte window. Otherwise
+        // the character's fixed sentence is used, which is what happens whenever the provider cannot answer anyway.
+        const maxMs = keptAlive ? undefined : firstByteLeftMs();
+        if (maxMs !== undefined && maxMs < TIMEOUTS.minProviderMs) throw new Error("no_time_left");
+        const said = await generateText(failurePrompt, history, context.userMessage, "light", { access: providerAccess(gate.policy), parentSignal: req.signal, maxMs });
         generated = said.ok ? said.text : null;
       } catch {
         generated = null;
@@ -1085,14 +1088,26 @@ async function handlePost(req: Request): Promise<Response> {
     if (!searchActive && !plan.lookup && eligibility.ok && !killSwitch && !continuing && result && result.ok && isLiveToken(result.text)) {
       console.log("[api/conversation-reply] character asked for a live lookup");
       if (isMinorPolicy(gate.policy) && restrictedForMinor(context.userMessage)) return failureReply("restricted");
+      // The first answer already used some of the wait. A lookup that was known to be needed is kept alive, so it can take
+      // as long as it needs. This one is not: the reply leaves only when it is finished, so the lookup gets exactly what
+      // is left of the first-byte window and is never started without a fair chance to finish.
+      const left = keptAlive ? Infinity : firstByteLeftMs();
+      if (left < TIMEOUTS.minProviderMs + 2000) {
+        console.log("[api/conversation-reply] character asked for a lookup but no time is left", { leftMs: Math.max(0, Math.round(left)) });
+        return failureReply("failed");
+      }
       if (!takeSearchSlot(searchStore, user.id, Date.now())) return failureReply("limit");
       const subject = context.userMessage.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
       const lookupPrompt = buildSystemPrompt({ ...promptInput, webSearch: "searching", webSearchSubject: subject, webSearchFollowUp: false, toolsAvailable: false, scheduleTool: false });
       const failedPrompt = buildSystemPrompt({ ...promptInput, webSearch: "failed", toolsAvailable: false, scheduleTool: false });
       if (tier === "light") tier = "standard";
       searchActive = true;
-      // Shorter than a message that was known to need a search, because the first answer already used some of the wait.
-      result = await runChain({ timeoutMs: Math.min(searchTimeoutMs(), 22_000) }, { withTools: lookupPrompt, plain: lookupPrompt, noSearch: failedPrompt });
+      const wanted = Math.min(searchTimeoutMs(), 22_000);
+      const hardDeadlineAt = keptAlive ? undefined : startedAt + TIMEOUTS.firstByteMs;
+      result = await runChain(
+        { timeoutMs: keptAlive ? wanted : Math.min(wanted, Math.round(left) - 1500), hardDeadlineAt },
+        { withTools: lookupPrompt, plain: lookupPrompt, noSearch: failedPrompt }
+      );
     }
     // A needed lookup counts only if a provider really ran its search. A reply written without it is thrown away.
     if (searchActive) {
@@ -1281,8 +1296,11 @@ function wantedTimeoutMs(tier: Tier): number {
 }
 
 /** The budget for one pass over the providers. Chat is bounded by the platform's first byte rule, code by its own deadline. */
-function chainBudget(feature: string, tier: Tier, search: boolean, deadlineAt: number | undefined, parent?: AbortSignal, startedAt?: number): RequestBudget {
-  if (search) return createBudget(feature, BUDGETS.lookup, { deadlineAt: Date.now() + searchTimeoutMs() + 5000, parentSignal: parent });
+function chainBudget(feature: string, tier: Tier, search: boolean, deadlineAt: number | undefined, parent?: AbortSignal, startedAt?: number, hardDeadlineAt?: number): RequestBudget {
+  if (search) {
+    const natural = Date.now() + searchTimeoutMs() + 5000;
+    return createBudget(feature, BUDGETS.lookup, { deadlineAt: hardDeadlineAt !== undefined ? Math.min(natural, hardDeadlineAt) : natural, parentSignal: parent });
+  }
   if (tier === "code") return createBudget(feature, BUDGETS.code, { deadlineAt: deadlineAt ?? Date.now() + CODE_DEADLINE_MS, parentSignal: parent });
   return createBudget(feature, BUDGETS.chat, { deadlineAt: (startedAt ?? Date.now()) + TIMEOUTS.chatDeadlineMs, parentSignal: parent });
 }
@@ -2131,15 +2149,26 @@ export async function generateText(
   system: string,
   history: HistoryTurn[],
   userMessage: string,
-  tier: Tier
+  tier: Tier,
+  options: {
+    /** Ends the work early: the person left, or the scheduler run ran out of time. */
+    parentSignal?: AbortSignal;
+    /** Which providers this person may use. A provider left out is never asked, not even as a backup. */
+    access: { groq: boolean; gemini: boolean };
+    /** The most time this call may take, when the reply has to leave before the platform's first-byte limit. */
+    maxMs?: number;
+  }
 ): Promise<{ ok: true; text: string; model?: string } | { ok: false; status: number }> {
+  const { access, parentSignal } = options;
+  if (!access.groq && !access.gemini) return { ok: false, status: 403 };
+  if (parentSignal?.aborted) return { ok: false, status: 499 };
   // Background work (check-ins, the failure sentence of a lookup) gets the small budget: no waiting around, one
   // move to the other provider at most, and the models that just said "slow down" are left alone.
-  const budget = createBudget("background", BUDGETS.background, { deadlineAt: Date.now() + TIMEOUTS.background });
+  const budget = createBudget("background", BUDGETS.background, { deadlineAt: Date.now() + Math.min(TIMEOUTS.background, options.maxMs ?? TIMEOUTS.background), parentSignal });
   let result: UpstreamResult | null = null;
   try {
-    if (hasProvider("groq")) result = await callGroq({ withTools: system, plain: system }, history, userMessage, tier, null, undefined, undefined, budget);
-    if ((!result || !result.ok) && hasProvider("gemini") && (await mayMoveToNextProvider(result, budget))) {
+    if (access.groq && hasProvider("groq")) result = await callGroq({ withTools: system, plain: system }, history, userMessage, tier, null, undefined, undefined, budget);
+    if ((!result || !result.ok) && access.gemini && hasProvider("gemini") && (await mayMoveToNextProvider(result, budget))) {
       result = await callGemini(system, history, userMessage, tier, undefined, undefined, undefined, budget);
     }
   } finally {

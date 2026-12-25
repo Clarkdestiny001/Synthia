@@ -1,14 +1,17 @@
 // Image generation for the chat. Edge runtime.
 //
-// Uses the Gemini key the chat already has (GEMINI_API_KEY). It stays OFF until a second variable is set:
-//   GEMINI_IMAGE_MODEL -> the name of an image-capable Gemini model your key may use.
+// Uses the Gemini key the chat already has (GEMINI_API_KEY). It is OFF by default and needs THREE things:
+//   IMAGE_GENERATION_ENABLED -> exactly "true" (the pause switch; absent means paused)
+//   GEMINI_IMAGE_MODEL       -> the name of an image-capable Gemini model your key may use
+//   GEMINI_API_KEY           -> already set for the chat
 // There is deliberately no default model name, so nothing is assumed about your plan.
 //
-// GET  -> { configured: boolean }  (no call to Google, no secrets)
-// POST -> { prompt } with the person's Supabase token -> { mime, data } (base64 picture)
+// GET  -> { configured: boolean }  (no call to Google, no secrets; false while paused)
+// POST -> { prompt } with the person's Supabase token -> { mime, data } (base64 picture). Refused with 503
+//         not_configured while paused.
 
 import { requireEligible, providerPermitted } from "./_lib/policy";
-import { TIMEOUTS, classifyStatus, classifyThrown, logAttempt, parseRetryAfter, withDeadline } from "./_lib/providerCall";
+import { TIMEOUTS, classifyStatus, classifyThrown, fetchAuthUser, logAttempt, parseRetryAfter, withDeadline } from "./_lib/providerCall";
 
 export const config = { runtime: "edge" };
 
@@ -21,24 +24,25 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+/**
+ * Image generation is OFF unless IMAGE_GENERATION_ENABLED is exactly "true". Having a key and a model name is not enough:
+ * the model name can sit in the settings while the feature stays paused. With the switch missing, GET says
+ * configured:false and POST refuses without calling anyone.
+ */
+export function imageEnabled(): boolean {
+  return process.env.IMAGE_GENERATION_ENABLED === "true";
+}
+
 export function imageConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_IMAGE_MODEL);
+  return imageEnabled() && Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_IMAGE_MODEL);
 }
 
 async function verifyUser(req: Request): Promise<string | null> {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   const match = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
-  try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { authorization: `Bearer ${match[1]}`, apikey: SUPABASE_ANON_KEY },
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { id?: unknown };
-    return typeof data.id === "string" ? data.id : null;
-  } catch {
-    return null;
-  }
+  const user = await fetchAuthUser(SUPABASE_URL, SUPABASE_ANON_KEY, match[1], req.signal);
+  return user ? user.id : null;
 }
 
 interface GeminiPart {
@@ -62,6 +66,9 @@ export function extractImage(data: unknown): { mime: string; data: string } | nu
 export default async function handler(req: Request): Promise<Response> {
   if (req.method === "GET") return json({ configured: imageConfigured() });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  // Paused means paused: nothing below runs, no sign-in check, no policy check, no provider call.
+  if (!imageEnabled()) return json({ error: "not_configured" }, 503);
+  const requestStartedAt = Date.now();
 
   try {
     const userId = await verifyUser(req);
@@ -85,11 +92,18 @@ export default async function handler(req: Request): Promise<Response> {
     // The deadline covers reading the answer, aborts the request itself, and ends early if the person leaves.
     // Vercel's Edge runtime wants a first byte within 25 seconds, so the deadline sits just under that.
     const began = Date.now();
+    // The first byte must leave before Vercel's 25 seconds, so the call gets what is left of the request's own window,
+    // never more than the image limit. Too little left means the provider is not asked at all (nothing is billed).
+    const allowedMs = Math.min(TIMEOUTS.image, TIMEOUTS.firstByteMs - (began - requestStartedAt));
+    if (allowedMs < TIMEOUTS.minProviderMs) {
+      logAttempt({ feature: "image", provider: "gemini", model, attempt: 0, status: null, durationMs: 0, outcome: "timeout", next: "none", reason: "no_time_left" });
+      return json({ error: "ai_busy" }, 502);
+    }
     let status: number | null = null;
     let data: unknown = null;
     try {
       const result = await withDeadline(
-        TIMEOUTS.image,
+        allowedMs,
         async (signal) => {
           const response = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,

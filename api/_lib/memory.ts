@@ -549,14 +549,22 @@ async function askForJson(
 }
 
 /** Returns the model's raw text, or null if no model could answer. Never logs the text. */
-export async function completeJson(system: string, user: string, parentSignal?: AbortSignal): Promise<string | null> {
+export async function completeJson(
+  system: string,
+  user: string,
+  parentSignal?: AbortSignal,
+  /** Which providers this person may use. Leaving it out means both, for callers that have no person (none today). */
+  access: { groq: boolean; gemini: boolean } = { groq: true, gemini: true }
+): Promise<string | null> {
+  // A provider the policy leaves out is never asked, whether as the first choice or as the backup.
+  if (!access.groq && !access.gemini) return null;
   const budget = createBudget("memory", BUDGETS.memory, { deadlineAt: Date.now() + 2 * TIMEOUTS.memory + 5000, parentSignal });
   let prior: FailureClass | null = null;
   let finalProvider: string | null = null;
   let finalModel: string | null = null;
   let answer: string | null = null;
   try {
-    const groqKey = process.env.GROQ_API_KEY;
+    const groqKey = access.groq ? process.env.GROQ_API_KEY : undefined;
     if (groqKey) {
       for (const model of GROQ_MODELS) {
         const key = cooldownKey("groq", model);
@@ -604,7 +612,7 @@ export async function completeJson(system: string, user: string, parentSignal?: 
       }
     }
 
-    const geminiKey = process.env.GEMINI_API_KEY;
+    const geminiKey = access.gemini ? process.env.GEMINI_API_KEY : undefined;
     if (geminiKey) {
       const model = process.env.GEMINI_MODEL || "gemini-3.5-flash";
       const key = cooldownKey("gemini", model);

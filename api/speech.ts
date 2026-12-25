@@ -9,7 +9,7 @@
 // Nothing the person said or heard is logged here. Only a status code is, when Cartesia fails.
 
 import { requireEligible, providerPermitted } from "./_lib/policy";
-import { TIMEOUTS, classifyStatus, classifyThrown, logAttempt, parseRetryAfter } from "./_lib/providerCall";
+import { TIMEOUTS, fetchAuthUser, classifyStatus, classifyThrown, logAttempt, parseRetryAfter } from "./_lib/providerCall";
 
 export const config = { runtime: "edge" };
 
@@ -37,16 +37,38 @@ async function verifyUser(req: Request): Promise < string | null > {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   const match = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
-  try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { authorization: `Bearer ${match[1]}`, apikey: SUPABASE_ANON_KEY },
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { id ? : unknown };
-    return typeof data.id === "string" ? data.id : null;
-  } catch {
-    return null;
-  }
+  const user = await fetchAuthUser(SUPABASE_URL, SUPABASE_ANON_KEY, match[1], req.signal);
+  return user ? user.id : null;
+}
+
+/**
+ * Passes the audio on while a time limit still covers it. The limit stops the upstream request, so a stalled provider
+ * cannot hold the connection open, and it is cleared the moment the audio ends or the person leaves.
+ */
+function guardedAudio(upstream: Response, controller: AbortController, capMs: number): ReadableStream < Uint8Array > {
+  const reader = (upstream.body as ReadableStream < Uint8Array > ).getReader();
+  const cap = setTimeout(() => controller.abort(), capMs);
+  return new ReadableStream < Uint8Array > ({
+    async pull(out) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          clearTimeout(cap);
+          out.close();
+        } else if (value) {
+          out.enqueue(value);
+        }
+      } catch (error) {
+        clearTimeout(cap);
+        out.error(error);
+      }
+    },
+    cancel(reason) {
+      clearTimeout(cap);
+      controller.abort();
+      return reader.cancel(reason).catch(() => undefined);
+    },
+  });
 }
 
 export interface SpeechRequest {
@@ -91,6 +113,7 @@ export default async function handler(req: Request): Promise < Response > {
   if (req.method === "GET") return json({ configured: Boolean(key) });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   
+  const requestStartedAt = Date.now();
   try {
     const userId = await verifyUser(req);
     if (!userId) return json({ error: "unauthorized" }, 401);
@@ -109,13 +132,24 @@ export default async function handler(req: Request): Promise < Response > {
     if (!request) return json({ error: "invalid_request" }, 400);
     
     // One call, no repeat: it is started by a tap, billed per character, and a Free plan answers a busy moment with an
-    // immediate 429 that a repeat would only hit again. The person can tap again. The deadline also covers the audio
-    // while it is passed on, and it ends early if the person leaves. No timer is left running either way.
-    const deadline = AbortSignal.timeout(TIMEOUTS.voice);
-    const anySignal = (AbortSignal as unknown as { any ? : (signals: AbortSignal[]) => AbortSignal }).any;
-    const signal = req.signal && typeof anySignal === "function" ? anySignal.call(AbortSignal, [deadline, req.signal]) : deadline;
+    // immediate 429 that a repeat would only hit again. The person can tap again.
+    // The wait for the provider's first answer is measured from the START of the request, because Vercel wants the first
+    // byte within 25 seconds and sign-in and policy checks already used some of that. Once the audio starts, it gets a
+    // separate, longer limit. Both end early if the person leaves, and no timer is left running either way.
     const model = process.env.CARTESIA_MODEL || DEFAULT_MODEL;
     const began = Date.now();
+    const headerMs = Math.min(TIMEOUTS.voice, TIMEOUTS.firstByteMs - (began - requestStartedAt));
+    if (headerMs < TIMEOUTS.minProviderMs) {
+      logAttempt({ feature: "voice", provider: "cartesia", model, attempt: 0, status: null, durationMs: 0, outcome: "timeout", next: "none", reason: "no_time_left" });
+      return json({ error: "provider_unreachable" }, 504);
+    }
+    const audioController = new AbortController();
+    const onLeave = () => audioController.abort();
+    if (req.signal) {
+      if (req.signal.aborted) audioController.abort();
+      else req.signal.addEventListener("abort", onLeave, { once: true });
+    }
+    const headerTimer = setTimeout(() => audioController.abort(), headerMs);
     let upstream: Response;
     try {
       upstream = await fetch(ENDPOINT, {
@@ -133,12 +167,16 @@ export default async function handler(req: Request): Promise < Response > {
           output_format: { container: "mp3", sample_rate: 44100, bit_rate: 128000 },
           generation_config: { speed: request.speed },
         }),
-        signal,
+        signal: audioController.signal,
       });
     } catch (error) {
+      clearTimeout(headerTimer);
+      req.signal?.removeEventListener("abort", onLeave);
       logAttempt({ feature: "voice", provider: "cartesia", model, attempt: 1, status: null, durationMs: Date.now() - began, outcome: classifyThrown(error), next: "none" });
       return json({ error: "provider_unreachable" }, 504);
     }
+    clearTimeout(headerTimer);
+    req.signal?.removeEventListener("abort", onLeave);
     
     if (!upstream.ok) {
       const mapped = providerError(upstream.status);
@@ -160,7 +198,8 @@ export default async function handler(req: Request): Promise < Response > {
     }
     logAttempt({ feature: "voice", provider: "cartesia", model, attempt: 1, status: upstream.status, durationMs: Date.now() - began, outcome: "ok", next: "none" });
     
-    return new Response(upstream.body, {
+    if (!upstream.body) return json({ error: "provider_error" }, 502);
+    return new Response(guardedAudio(upstream, audioController, TIMEOUTS.voiceStreamMs), {
       status: 200,
       headers: { "content-type": "audio/mpeg", "cache-control": "no-store" },
     });

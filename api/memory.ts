@@ -7,7 +7,8 @@
 // Everything else (viewing, editing, deleting, sharing, pausing) is done by the app straight against the
 // database, where row level security is the rule. This function reads and writes with the PERSON'S OWN login,
 // never a service key, so it can only ever touch that person's own rows. It never logs memory text.
-import { requireEligible } from "./_lib/policy";
+import { providerAccess, requireEligible, type ProviderAccess } from "./_lib/policy";
+import { TIMEOUTS, boundedFetchJson, fetchAuthUser } from "./_lib/providerCall";
 import {
   buildImportSystem,
   buildLearnSystem,
@@ -44,16 +45,8 @@ async function getToken(req: Request): Promise<{ id: string; token: string } | n
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   const match = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
-  try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { authorization: `Bearer ${match[1]}`, apikey: SUPABASE_ANON_KEY },
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { id?: unknown };
-    return typeof data.id === "string" ? { id: data.id, token: match[1] } : null;
-  } catch {
-    return null;
-  }
+  const user = await fetchAuthUser(SUPABASE_URL, SUPABASE_ANON_KEY, match[1], req.signal);
+  return user ? { id: user.id, token: match[1] } : null;
 }
 
 /** One database call, as the person. Returns null on any failure. */
@@ -84,11 +77,12 @@ async function db<T>(token: string, method: string, path: string, body?: unknown
 
 async function dbRead<T>(token: string, path: string): Promise<T | null> {
   try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-      headers: { apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as T;
+    const result = await boundedFetchJson<T>(
+      `${SUPABASE_URL}/rest/v1/${path}`,
+      { headers: { apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` } },
+      TIMEOUTS.db
+    );
+    return result.ok ? result.data : null;
   } catch {
     return null;
   }
@@ -109,8 +103,11 @@ export default async function handler(req: Request): Promise<Response> {
       return json({ error: "Invalid request." }, 400);
     }
 
-    if (body.action === "learn") return await learn(user, body);
-    if (body.action === "parse-import") return await parseImport(body);
+    // Which language model providers may see this person's text. Not enforced yet means both. Enforced means only
+    // the ones the policy lists, and a provider left out is never used, not even as a backup.
+    const access = providerAccess(gate.policy);
+    if (body.action === "learn") return await learn(user, body, access);
+    if (body.action === "parse-import") return await parseImport(body, access);
     return json({ error: "Invalid request." }, 400);
   } catch (error) {
     console.error("[api/memory] unhandled exception", { errorName: error instanceof Error ? error.name : "unknown" });
@@ -127,7 +124,9 @@ interface MessageRow {
   created_at: string;
 }
 
-async function learn(user: { id: string; token: string }, body: Record<string, unknown>): Promise<Response> {
+async function learn(user: { id: string; token: string }, body: Record<string, unknown>, access: ProviderAccess): Promise<Response> {
+  // Nothing is claimed or read for a person whose providers are all restricted.
+  if (!access.groq && !access.gemini) return json({ error: "age_policy", decision: "provider_restricted" }, 403);
   const sessionId = body.sessionId;
   if (typeof sessionId !== "string" || !UUID.test(sessionId)) return json({ error: "Invalid request." }, 400);
   const final = body.final === true;
@@ -202,7 +201,9 @@ async function learn(user: { id: string; token: string }, body: Record<string, u
       previousThreads: known?.open_threads ?? [],
       context: context.map(toLearn),
       fresh: newMessages.map(toLearn),
-    })
+    }),
+    undefined,
+    access
   );
   if (!text) {
     await release();
@@ -294,12 +295,12 @@ async function restore(token: string, sessionId: string, previous: string | null
 // ---------------------------------------------------------------------------
 // parse-import
 // ---------------------------------------------------------------------------
-async function parseImport(body: Record<string, unknown>): Promise<Response> {
+async function parseImport(body: Record<string, unknown>, access: ProviderAccess): Promise<Response> {
   const raw = typeof body.text === "string" ? body.text.replace(/\u0000/g, "").trim() : "";
   if (raw.length < 3) return json({ error: "Paste or choose some text first." }, 400);
   const text = raw.slice(0, MAX_IMPORT_CHARS);
 
-  const answer = await completeJson(buildImportSystem(), `Pasted notes:\n${text}`);
+  const answer = await completeJson(buildImportSystem(), `Pasted notes:\n${text}`, undefined, access);
   const parsed = answer ? extractJsonObject(answer) : null;
   const checked = parsed ? checkImportOutput(parsed) : null;
   if (checked && checked.candidates.length > 0) {

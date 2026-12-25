@@ -447,4 +447,63 @@ export const TIMEOUTS = {
   background: 25_000,
   voice: 25_000,
   image: 22_000,
+  /** Checking a sign-in token. A slow sign-in service must not eat the whole first-byte window. */
+  auth: 4_000,
+  /** One database read or call on the way to a reply. */
+  db: 6_000,
+  /**
+   * Routes that answer in one piece (image, voice headers) must send their first byte before Vercel's 25 second
+   * limit, so the provider call is measured from the START of the request, not from after sign-in and policy checks.
+   * A call that would start with less than minProviderMs left is not started at all.
+   */
+  firstByteMs: 23_000,
+  minProviderMs: 6_000,
+  /** Audio already on its way to the person may take longer than the first byte, but never forever. */
+  voiceStreamMs: 60_000,
+  /** The whole scheduler pass. The connection is kept alive, so this can be longer than 25 seconds. */
+  schedulerRunMs: 120_000,
 } as const;
+
+export interface BoundedJson<T> {
+  ok: boolean;
+  status: number;
+  data: T | null;
+}
+
+/** One fetch whose deadline also covers reading the JSON body. Throws ProviderTimeoutError or the network error. */
+export async function boundedFetchJson<T>(url: string, init: RequestInit, ms: number, parent?: AbortSignal): Promise<BoundedJson<T>> {
+  return withDeadline(
+    ms,
+    async (signal) => {
+      const response = await fetch(url, { ...init, signal });
+      const data = (await response.json().catch(() => null)) as T | null;
+      return { ok: response.ok, status: response.status, data };
+    },
+    parent
+  );
+}
+
+export interface VerifiedUser {
+  id: string;
+  metadata: Record<string, unknown>;
+}
+
+/**
+ * Asks Supabase who a sign-in token belongs to, with a hard deadline. Null for a missing, invalid or slow answer, so a
+ * slow sign-in service reads as "not signed in" instead of holding the request until the platform ends it.
+ */
+export async function fetchAuthUser(supabaseUrl: string, anonKey: string, token: string, parent?: AbortSignal): Promise<VerifiedUser | null> {
+  try {
+    const result = await boundedFetchJson<{ id?: unknown; user_metadata?: unknown }>(
+      `${supabaseUrl}/auth/v1/user`,
+      { headers: { authorization: `Bearer ${token}`, apikey: anonKey } },
+      TIMEOUTS.auth,
+      parent
+    );
+    if (!result.ok || !result.data || typeof result.data.id !== "string") return null;
+    const meta = result.data.user_metadata;
+    return { id: result.data.id, metadata: typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>) : {} };
+  } catch {
+    return null;
+  }
+}

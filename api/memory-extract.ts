@@ -4,7 +4,7 @@
 // own function route.
 declare const process: { env: Record<string, string | undefined> };
 import { requireEligible, providerPermitted } from "./_lib/policy";
-import { TIMEOUTS, classifyStatus, classifyThrown, logAttempt, withDeadline } from "./_lib/providerCall";
+import { TIMEOUTS, fetchAuthUser, classifyStatus, classifyThrown, logAttempt, withDeadline } from "./_lib/providerCall";
 
 // Vercel Edge Function — server-side only. Extracts durable, worth-
 // remembering facts from a stretch of conversation. Like
@@ -72,25 +72,9 @@ async function getAuthenticatedUserId(req: Request): Promise<string | null> {
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
 
-  try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: {
-        authorization: `Bearer ${match[1]}`,
-        apikey: SUPABASE_ANON_KEY,
-      },
-    });
-
-    if (!response.ok) {
-      console.log("[api/memory-extract] token verification rejected", { status: response.status });
-      return null;
-    }
-
-    const data = (await response.json()) as { id?: unknown };
-    return typeof data.id === "string" ? data.id : null;
-  } catch (error) {
-    console.error("[api/memory-extract] token verification threw", error);
-    return null;
-  }
+  // A hard deadline: a slow sign-in service reads as "not signed in" instead of holding the request.
+  const user = await fetchAuthUser(SUPABASE_URL, SUPABASE_ANON_KEY, match[1], req.signal);
+  return user ? user.id : null;
 }
 
 export default async function handler(req: Request): Promise<Response> {
