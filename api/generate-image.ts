@@ -8,6 +8,7 @@
 // POST -> { prompt } with the person's Supabase token -> { mime, data } (base64 picture)
 
 import { requireEligible, providerPermitted } from "./_lib/policy";
+import { TIMEOUTS, classifyStatus, classifyThrown, logAttempt, parseRetryAfter, withDeadline } from "./_lib/providerCall";
 
 export const config = { runtime: "edge" };
 
@@ -80,30 +81,49 @@ export default async function handler(req: Request): Promise<Response> {
     if (!prompt || prompt.length > MAX_PROMPT) return json({ error: "Invalid request." }, 400);
 
     const model = process.env.GEMINI_IMAGE_MODEL as string;
-    let response: Response;
+    // One call, no repeat: an image costs money and a repeat after a slow answer could be billed twice.
+    // The deadline covers reading the answer, aborts the request itself, and ends early if the person leaves.
+    // Vercel's Edge runtime wants a first byte within 25 seconds, so the deadline sits just under that.
+    const began = Date.now();
+    let status: number | null = null;
+    let data: unknown = null;
     try {
-      response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY as string },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-          }),
-        }
+      const result = await withDeadline(
+        TIMEOUTS.image,
+        async (signal) => {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+            {
+              method: "POST",
+              signal,
+              headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY as string },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text: prompt }] }],
+                generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+              }),
+            }
+          );
+          const parsed = response.ok ? await response.json().catch(() => null) : await response.text().then(() => null, () => null);
+          return { status: response.status, ok: response.ok, retryAfter: parseRetryAfter(response.headers.get("retry-after")), parsed };
+        },
+        req.signal
       );
-    } catch {
+      status = result.status;
+      data = result.parsed;
+      const cls = result.ok ? "ok" : classifyStatus(result.status);
+      logAttempt({ feature: "image", provider: "gemini", model, attempt: 1, status, durationMs: Date.now() - began, outcome: cls, retryAfterMs: result.retryAfter, next: "none" });
+      if (!result.ok) {
+        // Internally these are different (capacity, bad key or access, bad request). The person only gets "busy",
+        // "unavailable" or "failed", the same three messages as before.
+        if (cls === "rate_limited" || cls === "server_error") return json({ error: "ai_busy" }, 502);
+        if (cls === "auth" || cls === "not_found") return json({ error: "ai_unavailable" }, 502);
+        return json({ error: "image_failed" }, 502);
+      }
+    } catch (error) {
+      logAttempt({ feature: "image", provider: "gemini", model, attempt: 1, status, durationMs: Date.now() - began, outcome: classifyThrown(error), next: "none" });
       return json({ error: "ai_busy" }, 502);
     }
 
-    if (response.status === 429 || response.status >= 500) return json({ error: "ai_busy" }, 502);
-    if (response.status === 401 || response.status === 403 || response.status === 404) {
-      return json({ error: "ai_unavailable" }, 502);
-    }
-    if (!response.ok) return json({ error: "image_failed" }, 502);
-
-    const data = await response.json().catch(() => null);
     const image = extractImage(data);
     if (!image) {
       // A safety block or a text-only answer. Nothing is invented in its place.
@@ -111,7 +131,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
     return json(image);
   } catch (error) {
-    console.error("[api/generate-image] unhandled", error);
+    console.error("[api/generate-image] unhandled", { name: error instanceof Error ? error.name : "unknown" });
     return json({ error: "Something went wrong." }, 500);
   }
 }

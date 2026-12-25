@@ -19,7 +19,7 @@ export interface ModelProfile {
 // Reasoning models spend part of max_completion_tokens thinking, and that thinking is counted in the
 // same budget, so their cap is set above the visible target. Targets: about 10,000 visible tokens on
 // the reasoning models (12,000 minus up to 2,000 for thinking) and about 8,000 on the plain chat model,
-// which does not think. Groq allows far more (65,536 on gpt-oss, 131,072 on llama-3.1-8b-instant).
+// which does not think. Groq allows far more (65,536 on the gpt-oss models).
 // The other tiers are unchanged.
 const CHAT_PROFILE: ModelProfile = {
   reasoning: false,
@@ -48,7 +48,8 @@ export function supportsReasoningEffort(model: string): boolean {
 export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 // If Groq says an account has no access to a model, the next one is tried,
 // so one missing model never breaks the chat. This is the existing chain.
-export const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+// llama-3.1-8b-instant was shut down by Groq on 16 Aug 2026 (its replacement is gpt-oss-20b), so it is no longer in the chain.
+export const GROQ_FALLBACK_MODELS = ["openai/gpt-oss-20b"];
 
 /** Retry ceiling when a reply ran out of budget while thinking. Ordinary chat keeps its old limit. */
 export function retryCeiling(tier: Tier): number {

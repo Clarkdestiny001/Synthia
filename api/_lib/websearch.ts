@@ -289,7 +289,7 @@ export function takeSearchSlot(store: SearchStore, userId: string, now: number, 
 // Which Groq models can browse
 // ---------------------------------------------------------------------------
 // From Groq's browser search page: the supported models are the GPT-OSS ones. The safeguard classifier model on
-// that page is not a chat model, so it is left out. Any other model (such as the Llama fallback) never gets the tool.
+// that page is not a chat model, so it is left out. Any other model (such as a custom GROQ_MODEL that cannot browse) never gets the tool.
 const GROQ_BROWSER_MODELS = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
 
 export function supportsGroqBrowserSearch(model: string): boolean {

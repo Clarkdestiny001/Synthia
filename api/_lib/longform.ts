@@ -311,7 +311,7 @@ export async function completeCutOff(
  * finished JSON. Leading spaces are valid JSON, so the browser reads it exactly as before.
  * It does not stream the reply to the person. Errors travel inside the JSON, with their original status.
  */
-export function keepAliveResponse(work: Promise<Response>): Response {
+export function keepAliveResponse(work: Promise<Response>, onCancel?: () => void): Response {
   const encoder = new TextEncoder();
   let timer: ReturnType<typeof setInterval> | undefined;
   const stream = new ReadableStream<Uint8Array>({
@@ -324,6 +324,15 @@ export function keepAliveResponse(work: Promise<Response>): Response {
           if (timer) clearInterval(timer);
         }
       }, 5000);
+      // The person may have left by the time the answer is ready. Writing to a closed stream throws, and that must
+      // never become an unhandled error, so every write goes through this.
+      const write = (text: string) => {
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          // the stream is closed, nothing to deliver
+        }
+      };
       work
         .then(async (response) => {
           const raw = await response.text();
@@ -334,10 +343,10 @@ export function keepAliveResponse(work: Promise<Response>): Response {
             body = {};
           }
           if (!response.ok) body = { ...body, error: typeof body.error === "string" ? body.error : "failed", failedStatus: response.status };
-          controller.enqueue(encoder.encode(JSON.stringify(body)));
+          write(JSON.stringify(body));
         })
         .catch(() => {
-          controller.enqueue(encoder.encode(JSON.stringify({ error: "Something went wrong.", failedStatus: 500 })));
+          write(JSON.stringify({ error: "Something went wrong.", failedStatus: 500 }));
         })
         .finally(() => {
           if (timer) clearInterval(timer);
@@ -350,6 +359,12 @@ export function keepAliveResponse(work: Promise<Response>): Response {
     },
     cancel() {
       if (timer) clearInterval(timer);
+      // The person left. Whatever is still running for them is told to stop instead of finishing for nobody.
+      try {
+        onCancel?.();
+      } catch {
+        // stopping is best effort
+      }
     },
   });
   return new Response(stream, {

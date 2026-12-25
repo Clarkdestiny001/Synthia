@@ -4,6 +4,7 @@
 // own function route.
 declare const process: { env: Record<string, string | undefined> };
 import { requireEligible, providerPermitted } from "./_lib/policy";
+import { TIMEOUTS, classifyStatus, classifyThrown, logAttempt, withDeadline } from "./_lib/providerCall";
 
 // Vercel Edge Function — server-side only. Extracts durable, worth-
 // remembering facts from a stretch of conversation. Like
@@ -164,35 +165,52 @@ async function handlePost(req: Request): Promise<Response> {
   const geminiUrl = new URL(GEMINI_URL);
   console.log("[api/memory-extract] calling Gemini", { host: geminiUrl.hostname, path: geminiUrl.pathname });
 
-  let geminiResponse: Response;
-  try {
-    geminiResponse = await fetch(GEMINI_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(geminiRequestBody),
-    });
-  } catch (error) {
-    console.error("[api/memory-extract] network error calling Gemini", error);
-    return json({ error: "Couldn't reach the memory service right now." }, 502);
-  }
-
-  if (!geminiResponse.ok) {
-    // Detail is logged server-side (truncated) for debugging and never
-    // forwarded to the browser.
-    const detail = await geminiResponse.text().catch(() => "");
-    console.error("[api/memory-extract] Gemini responded with an error", geminiResponse.status, detail.slice(0, 300));
-    return json({ error: "Memory extraction failed." }, 502);
-  }
-
+  // This route is not used by the app any more, but it is still deployed, so it gets the same hard deadline and the
+  // same privacy rules as the live memory path. No repeat: one call, then a plain error.
+  const began = Date.now();
   let data: unknown;
   try {
-    data = await geminiResponse.json();
-  } catch {
-    console.error("[api/memory-extract] Gemini response was not valid JSON");
-    return json({ error: "Received an unreadable response." }, 502);
+    const result = await withDeadline(
+      TIMEOUTS.memory,
+      async (signal) => {
+        const geminiResponse = await fetch(GEMINI_URL, {
+          method: "POST",
+          signal,
+          headers: {
+            "content-type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify(geminiRequestBody),
+        });
+        if (!geminiResponse.ok) {
+          await geminiResponse.text().catch(() => "");
+          return { status: geminiResponse.status, parsed: null as unknown, readable: true };
+        }
+        try {
+          return { status: geminiResponse.status, parsed: (await geminiResponse.json()) as unknown, readable: true };
+        } catch (error) {
+          if (signal.aborted) throw error;
+          return { status: geminiResponse.status, parsed: null as unknown, readable: false };
+        }
+      }
+    );
+    logAttempt({
+      feature: "memory_extract",
+      provider: "gemini",
+      model: GEMINI_MODEL,
+      attempt: 1,
+      status: result.status,
+      durationMs: Date.now() - began,
+      outcome: result.status >= 200 && result.status < 300 ? (result.readable ? "ok" : "empty") : classifyStatus(result.status),
+      next: "none",
+    });
+    // The provider's error text is never logged or forwarded, only the status above.
+    if (result.status < 200 || result.status >= 300) return json({ error: "Memory extraction failed." }, 502);
+    if (!result.readable) return json({ error: "Received an unreadable response." }, 502);
+    data = result.parsed;
+  } catch (error) {
+    logAttempt({ feature: "memory_extract", provider: "gemini", model: GEMINI_MODEL, attempt: 1, status: null, durationMs: Date.now() - began, outcome: classifyThrown(error), next: "none" });
+    return json({ error: "Couldn't reach the memory service right now." }, 502);
   }
 
   const memories = parseMemories(extractText(data));

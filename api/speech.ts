@@ -9,6 +9,7 @@
 // Nothing the person said or heard is logged here. Only a status code is, when Cartesia fails.
 
 import { requireEligible, providerPermitted } from "./_lib/policy";
+import { TIMEOUTS, classifyStatus, classifyThrown, logAttempt, parseRetryAfter } from "./_lib/providerCall";
 
 export const config = { runtime: "edge" };
 
@@ -28,8 +29,8 @@ const LANGUAGES = new Set(
   ).split(" ")
 );
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+function json(body: unknown, status = 200, extra ? : Record < string, string > ): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(extra ?? {}) } });
 }
 
 async function verifyUser(req: Request): Promise < string | null > {
@@ -107,6 +108,14 @@ export default async function handler(req: Request): Promise < Response > {
     const request = parseSpeechRequest(body);
     if (!request) return json({ error: "invalid_request" }, 400);
     
+    // One call, no repeat: it is started by a tap, billed per character, and a Free plan answers a busy moment with an
+    // immediate 429 that a repeat would only hit again. The person can tap again. The deadline also covers the audio
+    // while it is passed on, and it ends early if the person leaves. No timer is left running either way.
+    const deadline = AbortSignal.timeout(TIMEOUTS.voice);
+    const anySignal = (AbortSignal as unknown as { any ? : (signals: AbortSignal[]) => AbortSignal }).any;
+    const signal = req.signal && typeof anySignal === "function" ? anySignal.call(AbortSignal, [deadline, req.signal]) : deadline;
+    const model = process.env.CARTESIA_MODEL || DEFAULT_MODEL;
+    const began = Date.now();
     let upstream: Response;
     try {
       upstream = await fetch(ENDPOINT, {
@@ -117,24 +126,39 @@ export default async function handler(req: Request): Promise < Response > {
           "content-type": "application/json",
         },
         body: JSON.stringify({
-          model_id: process.env.CARTESIA_MODEL || DEFAULT_MODEL,
+          model_id: model,
           transcript: request.text,
           voice: { id: request.voiceId },
           ...(request.language ? { language: request.language } : {}),
           output_format: { container: "mp3", sample_rate: 44100, bit_rate: 128000 },
           generation_config: { speed: request.speed },
         }),
-        signal: AbortSignal.timeout(25000),
+        signal,
       });
-    } catch {
+    } catch (error) {
+      logAttempt({ feature: "voice", provider: "cartesia", model, attempt: 1, status: null, durationMs: Date.now() - began, outcome: classifyThrown(error), next: "none" });
       return json({ error: "provider_unreachable" }, 504);
     }
     
     if (!upstream.ok) {
       const mapped = providerError(upstream.status);
-      console.error("speech: provider status", upstream.status);
-      return json({ error: mapped.error }, mapped.status);
+      const wait = parseRetryAfter(upstream.headers.get("retry-after"));
+      logAttempt({
+        feature: "voice",
+        provider: "cartesia",
+        model,
+        attempt: 1,
+        status: upstream.status,
+        durationMs: Date.now() - began,
+        outcome: classifyStatus(upstream.status),
+        retryAfterMs: wait,
+        next: "none",
+      });
+      // The body of an error is never read into a log. A wait the provider asked for is passed on to the app.
+      const headers = upstream.status === 429 && wait !== null ? { "retry-after": String(Math.max(1, Math.ceil(wait / 1000))) } : undefined;
+      return json({ error: mapped.error }, mapped.status, headers);
     }
+    logAttempt({ feature: "voice", provider: "cartesia", model, attempt: 1, status: upstream.status, durationMs: Date.now() - began, outcome: "ok", next: "none" });
     
     return new Response(upstream.body, {
       status: 200,

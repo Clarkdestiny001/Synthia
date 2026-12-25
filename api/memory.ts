@@ -77,7 +77,7 @@ async function db<T>(token: string, method: string, path: string, body?: unknown
     const text = await response.text();
     return (text ? JSON.parse(text) : []) as T;
   } catch (error) {
-    console.error("[api/memory] database call threw", error);
+    console.error("[api/memory] database call threw", { errorName: error instanceof Error ? error.name : "unknown" });
     return null;
   }
 }
@@ -113,7 +113,7 @@ export default async function handler(req: Request): Promise<Response> {
     if (body.action === "parse-import") return await parseImport(body);
     return json({ error: "Invalid request." }, 400);
   } catch (error) {
-    console.error("[api/memory] unhandled exception", error);
+    console.error("[api/memory] unhandled exception", { errorName: error instanceof Error ? error.name : "unknown" });
     return json({ error: "Something went wrong." }, 500);
   }
 }

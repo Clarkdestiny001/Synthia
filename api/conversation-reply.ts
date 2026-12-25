@@ -26,6 +26,27 @@ import { analyzeConversation } from "./_lib/adaptive";
 import { requireEligible, providerPermitted, type PolicyResult } from "./_lib/policy";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
+  BUDGETS,
+  TIMEOUTS,
+  beginCall,
+  callTimeoutMs,
+  classifyStatus,
+  classifyThrown,
+  clearCooldown,
+  commitPlan,
+  cooldownKey,
+  cooldownLeftMs,
+  createBudget,
+  logAttempt,
+  logDone,
+  planAfterFailure,
+  retryHint,
+  startCooldown,
+  withDeadline,
+  type FailureClass,
+  type RequestBudget,
+} from "./_lib/providerCall";
+import {
   evidenceFromGemini,
   evidenceFromGroq,
   detectLookup,
@@ -136,7 +157,19 @@ export type UpstreamResult =
       /** What the provider's own search did, when search was attached to the call that produced this text. */
       evidence?: SearchEvidence;
     }
-  | { ok: false; response: Response };
+  | {
+      ok: false;
+      response: Response;
+      /** Why it failed, for the server's own decisions and logs. Never shown to the person. */
+      cls?: FailureClass;
+      /** False when another provider must not be asked either (safety refusal, request cancelled). */
+      crossProvider?: boolean;
+      /** An action tool already ran before this failure, so no later attempt may run tools again. */
+      toolOk?: boolean;
+    };
+
+/** The failed shape of UpstreamResult. */
+type Failure = Extract<UpstreamResult, { ok: false }>;
 
 /** Per request search settings handed to the provider calls. */
 interface SearchCall {
@@ -204,7 +237,7 @@ async function getAuthenticatedUser(req: Request): Promise<AuthedUser | null> {
         : {};
     return { id: data.id, token: match[1], metadata };
   } catch (error) {
-    console.error("[api/conversation-reply] token verification threw", error);
+    console.error("[api/conversation-reply] token verification threw", { errorName: errorName(error) });
     return null;
   }
 }
@@ -223,7 +256,7 @@ async function rest<T>(token: string, path: string): Promise<T | null> {
     }
     return (await response.json()) as T;
   } catch (error) {
-    console.error("[api/conversation-reply] database read threw", error);
+    console.error("[api/conversation-reply] database read threw", { errorName: errorName(error) });
     return null;
   }
 }
@@ -577,11 +610,11 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
         });
         if (response.ok) return { ok: true, message: "Done. The issue was saved for Synthia's creator. No outcome is promised." };
         const detail = await response.text().catch(() => "");
-        console.error("[api/conversation-reply] escalation rejected", response.status, detail.slice(0, 200));
+        console.error("[api/conversation-reply] escalation rejected", { status: response.status });
         if (detail.includes("rate_limited")) return { ok: false, message: "Nothing was sent: too many escalations this hour." };
         return { ok: false, message: "Nothing was sent: the system refused it." };
       } catch (error) {
-        console.error("[api/conversation-reply] escalation threw", error);
+        console.error("[api/conversation-reply] escalation threw", { errorName: errorName(error) });
         return { ok: false, message: "Nothing was sent: could not reach the system." };
       }
     }
@@ -676,7 +709,7 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
       }
       return { ok: false, message: SCHEDULE_ERRORS[result.error ?? ""] ?? "Nothing was prepared. Ask the person to check the time and try again." };
     } catch (error) {
-      console.error("[api/conversation-reply] propose_schedule threw", error);
+      console.error("[api/conversation-reply] propose_schedule threw", { errorName: errorName(error) });
       return { ok: false, message: "Nothing was prepared: could not reach the system." };
     }
   }
@@ -734,7 +767,7 @@ export default async function handler(req: Request): Promise<Response> {
   try {
     return await handlePost(req);
   } catch (error) {
-    console.error("[api/conversation-reply] unhandled exception in POST handler", error);
+    console.error("[api/conversation-reply] unhandled exception in POST handler", { errorName: errorName(error) });
     return json({ error: "Something went wrong." }, 500);
   }
 }
@@ -956,6 +989,14 @@ async function handlePost(req: Request): Promise<Response> {
 
   const deadlineAt = tier === "code" ? startedAt + CODE_DEADLINE_MS : undefined;
 
+  // Every pass over the providers registers its budget here, so a person who leaves stops the work done for them.
+  const budgets: RequestBudget[] = [];
+  let cancelled = false;
+  const cancelWork = () => {
+    cancelled = true;
+    for (const budget of budgets) budget.cancel();
+  };
+
   const generate = async (): Promise<Response> => {
     const modelStarted = Date.now();
     // One pass over the providers. With a search call the function tools are never attached: web pages are untrusted,
@@ -964,31 +1005,52 @@ async function handlePost(req: Request): Promise<Response> {
       search: SearchCall | undefined,
       promptSet: { withTools: string; plain: string; noSearch: string }
     ): Promise<UpstreamResult | null> => {
+      const feature = search ? "chat_lookup" : tier === "code" ? "chat_code" : "chat";
+      const budget = chainBudget(feature, tier, Boolean(search), deadlineAt, req.signal, startedAt);
+      budgets.push(budget);
+      if (cancelled) budget.cancel();
       let out: UpstreamResult | null = null;
-      if (search) {
-        // A live lookup goes to Gemini (Google Search grounding) first. Groq's browser search is only the backup.
-        const began = Date.now();
-        const searched = (r: UpstreamResult | null) => Boolean(r && r.ok && r.evidence && r.evidence.searched);
-        if (hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
-          out = await callGeminiSearch(promptSet.plain, history, context.userMessage, tier, Math.round(search.timeoutMs * 0.65));
+      try {
+        if (search) {
+          // A live lookup goes to Gemini (Google Search grounding) first. Groq's browser search is only the backup.
+          const began = Date.now();
+          const searched = (r: UpstreamResult | null) => Boolean(r && r.ok && r.evidence && r.evidence.searched);
+          if (hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
+            out = await callGeminiSearch(promptSet.plain, history, context.userMessage, tier, Math.round(search.timeoutMs * 0.65), budget);
+          }
+          if (!searched(out) && hasProvider("groq") && providerPermitted(gate.policy, "groq") && (await mayMoveToNextProvider(out, budget))) {
+            if (out) console.log("[api/conversation-reply] Gemini lookup did not run, trying Groq browser search");
+            const left = Math.max(8000, search.timeoutMs - (Date.now() - began));
+            const viaGroq = await callGroq(promptSet, history, context.userMessage, tier, null, deadlineAt, { timeoutMs: left }, budget);
+            if (searched(viaGroq) || !out) out = viaGroq;
+          }
+          return out;
         }
-        if (!searched(out) && hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
-          if (out) console.log("[api/conversation-reply] Gemini lookup did not run, trying Groq browser search");
-          const left = Math.max(8000, search.timeoutMs - (Date.now() - began));
-          const viaGroq = await callGroq(promptSet, history, context.userMessage, tier, null, deadlineAt, { timeoutMs: left });
-          if (searched(viaGroq) || !out) out = viaGroq;
+        if (hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
+          out = await callGroq(promptSet, history, context.userMessage, tier, hasTools ? toolKit : null, deadlineAt, search, budget);
+        }
+        // Groq busy, down or missing: Gemini takes over so the person still gets a reply. Only after a short pause when
+        // the failure was a capacity problem, never after a safety refusal, and never when the request is over.
+        if ((!out || !out.ok) && hasProvider("gemini") && providerPermitted(gate.policy, "gemini") && (await mayMoveToNextProvider(out, budget))) {
+          if (out) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
+          const priorToolOk = out && !out.ok ? Boolean(out.toolOk) : false;
+          out = await callGemini(promptSet.plain, history, context.userMessage, tier, deadlineAt, search, promptSet.noSearch, budget);
+          // An action already ran before Groq failed, so the reply may truthfully speak of it.
+          if (out.ok && priorToolOk) out = { ...out, toolOk: true };
         }
         return out;
+      } finally {
+        const fin = out && out.ok ? out : null;
+        logDone({
+          feature,
+          ok: Boolean(fin),
+          budget,
+          finalProvider: fin ? (fin.model && fin.model.startsWith("gemini") ? "gemini" : "groq") : null,
+          finalModel: fin ? fin.model ?? null : null,
+          finalClass: out && !out.ok ? out.cls ?? "other" : null,
+        });
+        budget.dispose();
       }
-      if (hasProvider("groq") && providerPermitted(gate.policy, "groq")) {
-        out = await callGroq(promptSet, history, context.userMessage, tier, !search && hasTools ? toolKit : null, deadlineAt, search);
-      }
-      // Groq busy, down or missing: Gemini takes over so the person still gets a reply.
-      if ((!out || !out.ok) && hasProvider("gemini") && providerPermitted(gate.policy, "gemini")) {
-        if (out) console.log("[api/conversation-reply] Groq did not answer, trying Gemini");
-        out = await callGemini(promptSet.plain, history, context.userMessage, tier, deadlineAt, search, promptSet.noSearch);
-      }
-      return out;
     };
     // A lookup that was needed and could not run. Nothing is answered from memory: the character only says, in its
     // own voice, that it could not check. See finishFailureText for how facts are kept out of that sentence.
@@ -1001,6 +1063,8 @@ async function handlePost(req: Request): Promise<Response> {
       });
       let generated: string | null = null;
       try {
+        // A person who has left gets no further provider call. The fixed sentence is used and nobody reads it.
+        if (cancelled) throw new Error("cancelled");
         const said = await generateText(failurePrompt, history, context.userMessage, "light");
         generated = said.ok ? said.text : null;
       } catch {
@@ -1074,7 +1138,7 @@ async function handlePost(req: Request): Promise<Response> {
   };
 
   // A long code reply can outlast Vercel's 25 second wait for a first byte. Code replies and searches are kept alive.
-  return tier === "code" || plan.lookup ? keepAliveResponse(generate()) : generate();
+  return tier === "code" || plan.lookup ? keepAliveResponse(generate(), cancelWork) : generate();
 }
 
 
@@ -1162,29 +1226,76 @@ function errorDiag(provider: "groq" | "gemini", model: string, search: boolean, 
 }
 
 /** Turns an upstream failure status into a code the app can explain. */
-function upstreamFailure(provider: string, status: number, detail: string): UpstreamResult {
+/** An error's name and nothing else. The error itself can carry request details, so it is never printed whole. */
+function errorName(error: unknown): string {
+  return error instanceof Error ? token(error.name) ?? "Error" : "unknown";
+}
+
+function upstreamFailure(provider: string, status: number, detail: string): Failure {
   // Logged server-side as status and error code only; the provider's error body is never forwarded or printed whole.
   const info = providerErrorCode(detail);
   console.error(`[api/conversation-reply] ${provider} responded with an error`, { status, code: info.code, type: info.type, errorStatus: info.status });
-  // 401/402/403: bad key, billing, or access problem. 429: rate limit.
+  const cls = classifyStatus(status, detail);
+  // 401/402/403: bad key, billing, or access problem (a configuration failure, shown as "unavailable"). 429: rate limit.
   if (status === 401 || status === 402 || status === 403) {
-    return { ok: false, response: json({ error: "ai_unavailable" }, 503) };
+    return { ok: false, response: json({ error: "ai_unavailable" }, 503), cls };
   }
   if (status === 429) {
-    return { ok: false, response: json({ error: "ai_busy" }, 429) };
+    return { ok: false, response: json({ error: "ai_busy" }, 429), cls };
   }
-  return { ok: false, response: json({ error: "The character couldn't respond right now." }, 502) };
+  return { ok: false, response: json({ error: "The character couldn't respond right now." }, 502), cls };
 }
 
-function networkFailure(provider: string, error: unknown): UpstreamResult {
-  console.error(`[api/conversation-reply] network error calling ${provider}`, error);
-  return { ok: false, response: json({ error: "Couldn't reach the character brain right now." }, 502) };
+function networkFailure(provider: string, error: unknown): Failure {
+  // The error's name only. The error object can carry request details, so it is never printed whole.
+  console.error(`[api/conversation-reply] network error calling ${provider}`, { name: token((error as { name?: unknown })?.name) });
+  return { ok: false, response: json({ error: "Couldn't reach the character brain right now." }, 502), cls: "network" };
 }
 
-function emptyFailure(provider: string, data: unknown): UpstreamResult {
+/** A call that ran past its hard deadline and was aborted. Shown as "busy": it is a temporary problem. */
+function timeoutFailure(provider: string): Failure {
+  console.error(`[api/conversation-reply] ${provider} call timed out and was aborted`);
+  return { ok: false, response: json({ error: "ai_busy" }, 504), cls: "timeout" };
+}
+
+/** Nothing was asked: every model that could answer was resting after a rate limit, or the request was over. */
+function skippedFailure(cls: FailureClass): Failure {
+  if (cls === "aborted") return { ok: false, response: json({ error: "Request cancelled." }, 499), cls, crossProvider: false };
+  return { ok: false, response: json({ error: "ai_busy" }, 429), cls };
+}
+
+function safetyFailure(provider: string): Failure {
+  console.error(`[api/conversation-reply] ${provider} declined the request for safety reasons`);
+  return { ok: false, response: json({ error: "The character didn't say anything back." }, 502), cls: "safety", crossProvider: false };
+}
+
+function emptyFailure(provider: string, data: unknown): Failure {
   // Shape only. The response itself can hold the reply text, which is not logged.
   console.error(`[api/conversation-reply] ${provider} response had no usable text`, { topLevelKeys: keyNames(data) });
-  return { ok: false, response: json({ error: "The character didn't say anything back." }, 502) };
+  return { ok: false, response: json({ error: "The character didn't say anything back." }, 502), cls: "empty" };
+}
+
+/** The default time one ordinary or code call may take, by tier. */
+function wantedTimeoutMs(tier: Tier): number {
+  return tier === "code" ? CODE_CALL_TIMEOUT_MS : TIMEOUTS.chat[tier];
+}
+
+/** The budget for one pass over the providers. Chat is bounded by the platform's first byte rule, code by its own deadline. */
+function chainBudget(feature: string, tier: Tier, search: boolean, deadlineAt: number | undefined, parent?: AbortSignal, startedAt?: number): RequestBudget {
+  if (search) return createBudget(feature, BUDGETS.lookup, { deadlineAt: Date.now() + searchTimeoutMs() + 5000, parentSignal: parent });
+  if (tier === "code") return createBudget(feature, BUDGETS.code, { deadlineAt: deadlineAt ?? Date.now() + CODE_DEADLINE_MS, parentSignal: parent });
+  return createBudget(feature, BUDGETS.chat, { deadlineAt: (startedAt ?? Date.now()) + TIMEOUTS.chatDeadlineMs, parentSignal: parent });
+}
+
+/**
+ * May the request move on to another provider after `prior` failed? A safety refusal or a cancelled request never
+ * moves on. Otherwise one failover is spent, after a short jittered pause when the failure was a capacity problem.
+ */
+async function mayMoveToNextProvider(prior: UpstreamResult | null, budget: RequestBudget): Promise<boolean> {
+  if (!prior || prior.ok) return true;
+  if (budget.signal.aborted || prior.crossProvider === false || prior.cls === "safety" || prior.cls === "aborted") return false;
+  const plan = planAfterFailure(prior.cls ?? "other", { retryAfterMs: null, budget });
+  return commitPlan({ ...plan, action: "failover", crossProvider: true }, budget);
 }
 
 // ---------------------------------------------------------------------------
@@ -1211,8 +1322,37 @@ type GroqOutcome =
   | { kind: "bad_param" }
   | { kind: "empty_length" }
   | { kind: "empty"; data: unknown }
-  | { kind: "error"; status: number; detail: string }
-  | { kind: "network"; error: unknown };
+  | { kind: "error"; status: number; detail: string; retryAfterMs: number | null }
+  | { kind: "network"; error: unknown }
+  | { kind: "timeout" }
+  | { kind: "safety" }
+  | { kind: "aborted" };
+
+/** What a finished call means for the retry rules. "ok" covers any usable answer, including a tool request. */
+function groqClass(outcome: GroqOutcome): FailureClass | "ok" {
+  switch (outcome.kind) {
+    case "ok":
+    case "tool_calls":
+      return "ok";
+    case "error":
+      return classifyStatus(outcome.status, outcome.detail);
+    case "network":
+      return "network";
+    case "timeout":
+      return "timeout";
+    case "safety":
+      return "safety";
+    case "aborted":
+      return "aborted";
+    case "unavailable":
+      return "not_found";
+    case "bad_param":
+    case "search_rejected":
+      return "invalid";
+    default:
+      return "empty";
+  }
+}
 
 function groqMessages(systemPrompt: string, history: HistoryTurn[], userMessage: string): GroqMessage[] {
   return [
@@ -1229,12 +1369,14 @@ export async function callGroq(
   tier: Tier,
   tools: ToolKit | null,
   deadlineAt?: number,
-  search?: SearchCall
+  search?: SearchCall,
+  budgetIn?: RequestBudget
 ): Promise<UpstreamResult> {
+  const budget = budgetIn ?? chainBudget("chat", tier, Boolean(search), deadlineAt);
   const preferred = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
   const ordered = [preferred, ...GROQ_FALLBACK_MODELS.filter((model) => model !== preferred)];
   // Large coding tasks always start with the strongest model, even if a smaller one answered last time.
-  // A search always starts from the configured order, so a Llama model that answered last time cannot keep every
+  // A search always starts from the configured order, so a smaller model that answered last time cannot keep every
   // search from running.
   // A needed lookup only goes to the models that can really browse. A model that cannot would answer from memory.
   const candidates = search
@@ -1242,34 +1384,62 @@ export async function callGroq(
     : lastWorkingGroqModel && tier !== "code"
       ? [lastWorkingGroqModel, ...ordered.filter((model) => model !== lastWorkingGroqModel)]
       : ordered;
+  // Code replies and searches keep their own limits. Everything else gets the per tier limit inside runGroqModel.
   const callTimeout = () =>
     tier === "code" ? Math.max(15_000, Math.min(CODE_CALL_TIMEOUT_MS, (deadlineAt ?? Date.now() + CODE_CALL_TIMEOUT_MS) - Date.now() - 5000)) : undefined;
 
-  let last: UpstreamResult = {
+  let last: Failure = {
     ok: false,
     response: json({ error: "The character couldn't respond right now." }, 502),
+    cls: "other",
   };
-  for (const model of candidates) {
+  // Once an action tool has run (a report, an escalation, a reminder), no later attempt may run tools again.
+  // Otherwise a failure after the action could make the next model do the same action twice.
+  let toolsRanEver = false;
+  let toolOkEver = false;
+  for (let index = 0; index < candidates.length; index += 1) {
+    const model = candidates[index];
+    if (budget.signal.aborted) return { ...skippedFailure("aborted"), toolOk: toolOkEver };
     // A code reply must finish inside the platform's time limit, so no new model is tried when time is nearly gone.
     if (deadlineAt !== undefined && model !== candidates[0] && Date.now() > deadlineAt - 20_000) break;
-    // Native browser search only goes to the models Groq lists for it. Any other model in the chain (the Llama
-    // fallback) gets no search tool at all and is told plainly that it cannot look things up.
+    // A model that just said "slow down" is left alone for the wait it asked for (this server instance only).
+    const restingFor = cooldownLeftMs(cooldownKey("groq", model));
+    if (restingFor > 0) {
+      console.log("[api/conversation-reply] Groq model is resting after a rate limit, skipping it", { model, restingMs: restingFor });
+      last = { ...skippedFailure("rate_limited"), toolOk: toolOkEver };
+      continue;
+    }
+    // Native browser search only goes to the models Groq lists for it. Any other model in the chain gets no search
+    // tool at all and is told plainly that it cannot look things up.
     let searching = Boolean(search) && supportsGroqBrowserSearch(model);
     // Tool calling is only used on the gpt-oss models. Others get the plain prompt. A search call never carries them.
-    const useTools = !search && Boolean(tools) && model.toLowerCase().includes("gpt-oss");
+    const useTools = !search && Boolean(tools) && !toolsRanEver && model.toLowerCase().includes("gpt-oss");
     const promptFor = () => (searching ? prompts.plain : search ? prompts.noSearch ?? prompts.plain : useTools ? prompts.withTools : prompts.plain);
     const messages = groqMessages(promptFor(), history, userMessage);
     const timeoutFor = () => (searching && search ? Math.min(search.timeoutMs, callTimeout() ?? search.timeoutMs) : callTimeout());
 
     let toolOk = false;
     let rounds = 0;
-    let outcome = await runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined, timeoutFor(), searching);
+    // One short repeat of the same call is allowed for a brief rate limit, a server hiccup or a dropped connection.
+    // Anything else (bad key, bad request, safety refusal, timeout) is not repeated here.
+    const withSameModelRetry = async (run: () => Promise<GroqOutcome>): Promise<GroqOutcome> => {
+      let result = await run();
+      for (;;) {
+        const cls = groqClass(result);
+        if (cls !== "rate_limited" && cls !== "server_error" && cls !== "network") return result;
+        const plan = planAfterFailure(cls, { retryAfterMs: result.kind === "error" ? result.retryAfterMs : null, budget });
+        if (plan.action !== "retry_same") return result;
+        if (!(await commitPlan(plan, budget))) return result;
+        result = await run();
+      }
+    };
+    let outcome = await withSameModelRetry(() => runGroqModel(model, messages, tier, useTools && tools ? tools.defs : undefined, timeoutFor(), searching, budget));
     if (outcome.kind === "search_rejected") {
       // The account or model refused the search tool. Same model again, without it, and no claim of searching.
       console.log("[api/conversation-reply] Groq refused the search tool, answering this model without it", { model });
       searching = false;
       messages[0] = { role: "system", content: prompts.noSearch ?? prompts.plain };
-      outcome = await runGroqModel(model, messages, tier, undefined, callTimeout(), false);
+      outcome = await runGroqModel(model, messages, tier, undefined, callTimeout(), false, budget);
     }
     // The model may ask for a tool, see the real result, then write its reply. At most two rounds.
     while (outcome.kind === "tool_calls" && tools && rounds < 2) {
@@ -1284,13 +1454,17 @@ export async function callGroq(
         })),
       });
       for (const call of outcome.calls.slice(0, 3)) {
+        toolsRanEver = true;
         const result = await tools.run(call.name, call.args);
-        if (result.ok) toolOk = true;
+        if (result.ok) {
+          toolOk = true;
+          toolOkEver = true;
+        }
         console.log("[api/conversation-reply] tool", { name: call.name, ok: result.ok });
         messages.push({ role: "tool", tool_call_id: call.id, content: result.message });
       }
       // After the second round, no more tools: the model has to answer.
-      outcome = await runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined, callTimeout(), false);
+      outcome = await withSameModelRetry(() => runGroqModel(model, messages, tier, rounds < 2 && tools ? tools.defs : undefined, callTimeout(), false, budget));
     }
     if (outcome.kind === "tool_calls") outcome = { kind: "empty", data: "too many tool rounds" };
 
@@ -1301,6 +1475,7 @@ export async function callGroq(
     }
     if (outcome.kind === "ok") {
       lastWorkingGroqModel = model;
+      clearCooldown(cooldownKey("groq", model));
       const firstOutcome = outcome;
       // A reply that hit the length limit is continued (code) or ended at a sentence (prose), never passed off as whole.
       const finished = await completeCutOff(
@@ -1312,7 +1487,8 @@ export async function callGroq(
             "code",
             undefined,
             timeoutMs,
-            false
+            false,
+            budget
           );
           return more.kind === "ok" ? { raw: more.raw, cutOff: more.cutOff } : null;
         },
@@ -1331,24 +1507,30 @@ export async function callGroq(
         ok: true,
         text: finished.text,
         model,
-        toolOk,
+        toolOk: toolOk || toolOkEver,
         truncated: finished.truncated,
         backup: model !== candidates[0] && model !== ordered[0],
         evidence: searching ? firstOutcome.evidence : undefined,
       };
     }
-    if (outcome.kind === "network") {
-      last = networkFailure("Groq", outcome.error);
-      continue;
-    }
-    if (outcome.kind === "error") {
-      last = upstreamFailure("Groq", outcome.status, outcome.detail);
-      // A rate limit or a server hiccup on one model says nothing about the next.
-      // A bad key or billing problem (401, 402, 403) would fail every model, so stop.
-      if (outcome.status === 429 || outcome.status >= 500) continue;
-      return last;
-    }
-    last = emptyFailure("Groq", null);
+
+    // A failure. Work out what kind, remember a rate limit, and decide: stop, or move on after a pause.
+    const cls = groqClass(outcome);
+    const hint = outcome.kind === "error" ? outcome.retryAfterMs : null;
+    if (outcome.kind === "network") last = networkFailure("Groq", outcome.error);
+    else if (outcome.kind === "timeout") last = timeoutFailure("Groq");
+    else if (outcome.kind === "safety") last = safetyFailure("Groq");
+    else if (outcome.kind === "aborted") last = skippedFailure("aborted");
+    else if (outcome.kind === "error") last = upstreamFailure("Groq", outcome.status, outcome.detail);
+    else last = emptyFailure("Groq", null);
+    last = { ...last, toolOk: toolOkEver };
+    if (cls === "rate_limited") startCooldown(cooldownKey("groq", model), hint);
+
+    const plan = planAfterFailure(cls === "ok" ? "other" : cls, { retryAfterMs: hint, budget });
+    if (plan.action === "stop") return { ...last, crossProvider: plan.crossProvider };
+    // The last model has no next model to move to. The caller decides about another provider.
+    if (index === candidates.length - 1) break;
+    if (!(await commitPlan(plan, budget))) break;
   }
   return last;
 }
@@ -1364,8 +1546,10 @@ async function runGroqModel(
   tier: Tier,
   toolDefs?: unknown[],
   timeoutMs?: number,
-  search = false
+  search = false,
+  budgetIn?: RequestBudget
 ): Promise<GroqOutcome> {
+  const budget = budgetIn ?? chainBudget("chat", tier, search, undefined);
   const profile = profileFor(model);
   let cap = profile.maxTokens[tier];
   let effort: "low" | "medium" | "high" | null =
@@ -1375,7 +1559,7 @@ async function runGroqModel(
 
   // A search can be slow and costs money, so it gets one retry at most.
   for (let attempt = 0; attempt < (search ? 2 : 3); attempt += 1) {
-    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs, timeoutMs, search);
+    const outcome = await groqCall(model, messages, profile.temperature, cap, effort, toolDefs, timeoutMs ?? wantedTimeoutMs(tier), search, budget, attempt + 1);
     if (outcome.kind === "bad_param" && effort) {
       effort = null;
       continue;
@@ -1390,24 +1574,47 @@ async function runGroqModel(
   return { kind: "empty", data: "retries exhausted" };
 }
 
-/** One Groq request. With a timeout (code replies only) the request is abandoned instead of hanging. */
+/**
+ * One Groq request with a hard deadline. The deadline covers reading the answer too, aborts the request itself
+ * (so nothing keeps running upstream) and always removes its timer. One log line per call, with labels and numbers only.
+ */
 async function groqCall(
   model: string,
   messages: GroqMessage[],
   temperature: number,
   maxTokens: number,
   effort: "low" | "medium" | "high" | null,
-  toolDefs?: unknown[],
-  timeoutMs?: number,
-  search = false
+  toolDefs: unknown[] | undefined,
+  timeoutMs: number,
+  search: boolean,
+  budget: RequestBudget,
+  attempt: number
 ): Promise<GroqOutcome> {
-  const controller = timeoutMs ? new AbortController() : null;
-  const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  if (!beginCall(budget, "groq")) return { kind: "aborted" };
+  const began = Date.now();
+  let outcome: GroqOutcome;
   try {
-    return await groqCallInner(model, messages, temperature, maxTokens, effort, toolDefs, controller ? controller.signal : undefined, search);
-  } finally {
-    if (timer) clearTimeout(timer);
+    outcome = await withDeadline(
+      callTimeoutMs(budget, timeoutMs),
+      (signal) => groqCallInner(model, messages, temperature, maxTokens, effort, toolDefs, signal, search),
+      budget.signal
+    );
+  } catch (error) {
+    const cls = classifyThrown(error);
+    outcome = cls === "timeout" ? { kind: "timeout" } : cls === "aborted" ? { kind: "aborted" } : { kind: "network", error };
   }
+  const cls = groqClass(outcome);
+  logAttempt({
+    feature: budget.feature,
+    provider: "groq",
+    model,
+    attempt,
+    status: outcome.kind === "error" ? outcome.status : cls === "ok" || outcome.kind === "empty" || outcome.kind === "empty_length" ? 200 : null,
+    durationMs: Date.now() - began,
+    outcome: cls,
+    retryAfterMs: outcome.kind === "error" ? outcome.retryAfterMs : null,
+  });
+  return outcome;
 }
 
 async function groqCallInner(
@@ -1446,13 +1653,17 @@ async function groqCallInner(
     });
   } catch (error) {
     if (search) diag({ provider: "groq", model, searchAsked: true, httpStatus: null, note: "network_or_timeout", errorName: token((error as { name?: unknown })?.name) });
-    return { kind: "network", error };
+    // Thrown on purpose: the deadline wrapper tells a timeout, a cancelled request and a network failure apart.
+    throw error;
   }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const retryAfterMs = retryHint(response.headers, detail);
     if (response.status === 404 || detail.includes("model_not_found")) {
-      console.error("[api/conversation-reply] Groq model_not_found", model, detail);
+      const info = providerErrorCode(detail);
+      console.error("[api/conversation-reply] Groq model_not_found", { model, status: response.status, code: info.code });
       return { kind: "unavailable" };
     }
     if (response.status === 400 && effort && detail.toLowerCase().includes("reasoning")) {
@@ -1464,13 +1675,15 @@ async function groqCallInner(
       return { kind: "search_rejected" };
     }
     if (search) errorDiag("groq", model, true, response.status, detail, "search_call_failed");
-    return { kind: "error", status: response.status, detail };
+    return { kind: "error", status: response.status, detail, retryAfterMs };
   }
 
   let data: unknown;
   try {
     data = await response.json();
-  } catch {
+  } catch (error) {
+    // The deadline fired, or the person left, while the body was still arriving: that is not an "empty" answer.
+    if (signal?.aborted) throw error;
     if (search) diag({ provider: "groq", model, searchAsked: true, httpStatus: response.status, note: "response_not_json" });
     return { kind: "empty", data: null };
   }
@@ -1483,6 +1696,8 @@ async function groqCallInner(
   const parsed = extractGroq(data);
   if (!parsed.text) {
     if (search) diag({ provider: "groq", model, searchAsked: true, httpStatus: 200, messageKeys: keyNames((data as { choices?: { message?: unknown }[] })?.choices?.[0]?.message), contentChars: 0, finishReason: token(parsed.finishReason), note: "no_text" });
+    // A reply the provider's own safety filter cut to nothing is not tried again anywhere else.
+    if (parsed.finishReason === "content_filter") return { kind: "safety" };
     return parsed.finishReason === "length" ? { kind: "empty_length" } : { kind: "empty", data };
   }
   const groqEvidence = search ? evidenceFromGroq((data as { choices?: { message?: unknown }[] }).choices?.[0]?.message) : null;
@@ -1552,8 +1767,42 @@ type GeminiOutcome =
   | { kind: "empty_length" }
   | { kind: "bad_param" }
   | { kind: "empty"; data: unknown }
-  | { kind: "error"; status: number; detail: string }
-  | { kind: "network"; error: unknown };
+  | { kind: "error"; status: number; detail: string; retryAfterMs: number | null }
+  | { kind: "network"; error: unknown }
+  | { kind: "timeout" }
+  | { kind: "safety" }
+  | { kind: "aborted" };
+
+function geminiClass(outcome: GeminiOutcome): FailureClass | "ok" {
+  switch (outcome.kind) {
+    case "ok":
+      return "ok";
+    case "error":
+      return classifyStatus(outcome.status, outcome.detail);
+    case "network":
+      return "network";
+    case "timeout":
+      return "timeout";
+    case "safety":
+      return "safety";
+    case "aborted":
+      return "aborted";
+    case "bad_param":
+    case "search_rejected":
+      return "invalid";
+    default:
+      return "empty";
+  }
+}
+
+/** Google blocks a prompt or a reply for safety in several ways. None of them is a reason to ask another model. */
+const GEMINI_SAFETY_FINISH = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "RECITATION"]);
+
+function geminiSafetyBlock(data: unknown, finish: unknown): boolean {
+  const feedback = (data as { promptFeedback?: { blockReason?: unknown } })?.promptFeedback;
+  if (feedback && typeof feedback.blockReason === "string" && feedback.blockReason.length > 0) return true;
+  return typeof finish === "string" && GEMINI_SAFETY_FINISH.has(finish);
+}
 
 async function geminiCall(
   model: string,
@@ -1562,9 +1811,11 @@ async function geminiCall(
   userMessage: string,
   maxTokens: number,
   minimalThinking: boolean,
-  extra: HistoryTurn[] = [],
-  timeoutMs?: number,
-  useSearch = false
+  extra: HistoryTurn[],
+  timeoutMs: number,
+  useSearch: boolean,
+  budget: RequestBudget,
+  attempt: number
 ): Promise<GeminiOutcome> {
   const contents = [
     ...history.map((turn) => ({
@@ -1594,20 +1845,38 @@ async function geminiCall(
 
   console.log("[api/conversation-reply] calling Gemini", { model, maxTokens, search: useSearch });
 
-  const controller = timeoutMs ? new AbortController() : null;
-  const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  if (!beginCall(budget, "gemini")) return { kind: "aborted" };
+  const began = Date.now();
+  let outcome: GeminiOutcome;
   try {
-    return await geminiRequest(model, requestBody, minimalThinking, controller ? controller.signal : undefined, useSearch);
-  } finally {
-    if (timer) clearTimeout(timer);
+    outcome = await withDeadline(
+      callTimeoutMs(budget, timeoutMs),
+      (signal) => geminiRequest(model, requestBody, minimalThinking, signal, useSearch),
+      budget.signal
+    );
+  } catch (error) {
+    const cls = classifyThrown(error);
+    outcome = cls === "timeout" ? { kind: "timeout" } : cls === "aborted" ? { kind: "aborted" } : { kind: "network", error };
   }
+  const cls = geminiClass(outcome);
+  logAttempt({
+    feature: budget.feature,
+    provider: "gemini",
+    model,
+    attempt,
+    status: outcome.kind === "error" ? outcome.status : cls === "ok" || outcome.kind === "empty" || outcome.kind === "empty_length" ? 200 : null,
+    durationMs: Date.now() - began,
+    outcome: cls,
+    retryAfterMs: outcome.kind === "error" ? outcome.retryAfterMs : null,
+  });
+  return outcome;
 }
 
 async function geminiRequest(
   model: string,
   requestBody: unknown,
   minimalThinking: boolean,
-  signal?: AbortSignal,
+  signal: AbortSignal,
   useSearch = false
 ): Promise<GeminiOutcome> {
   const apiKey = process.env.GEMINI_API_KEY as string;
@@ -1621,11 +1890,14 @@ async function geminiRequest(
     });
   } catch (error) {
     if (useSearch) diag({ provider: "gemini", model, searchAsked: true, httpStatus: null, note: "network_or_timeout", errorName: token((error as { name?: unknown })?.name) });
-    return { kind: "network", error };
+    // Thrown on purpose: the deadline wrapper tells a timeout, a cancelled request and a network failure apart.
+    throw error;
   }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const retryAfterMs = retryHint(response.headers, detail);
     if (response.status === 400 && minimalThinking && detail.toLowerCase().includes("thinking")) {
       return { kind: "bad_param" };
     }
@@ -1635,13 +1907,14 @@ async function geminiRequest(
       return { kind: "search_rejected" };
     }
     if (useSearch) errorDiag("gemini", model, true, response.status, detail, "search_call_failed");
-    return { kind: "error", status: response.status, detail };
+    return { kind: "error", status: response.status, detail, retryAfterMs };
   }
 
   let data: unknown;
   try {
     data = await response.json();
-  } catch {
+  } catch (error) {
+    if (signal.aborted) throw error;
     if (useSearch) diag({ provider: "gemini", model, searchAsked: true, httpStatus: response.status, note: "response_not_json" });
     return { kind: "empty", data: null };
   }
@@ -1650,6 +1923,7 @@ async function geminiRequest(
   const finish = (data as { candidates?: { finishReason?: unknown }[] })?.candidates?.[0]?.finishReason;
   const usage = (data as { usageMetadata?: unknown })?.usageMetadata ?? null;
   if (!text && useSearch) diag({ provider: "gemini", model, searchAsked: true, httpStatus: 200, finishReason: token(finish), note: "no_text" });
+  if (!text && geminiSafetyBlock(data, finish)) return { kind: "safety" };
   if (!text) return finish === "MAX_TOKENS" ? { kind: "empty_length" } : { kind: "empty", data };
   const cutOff = finish === "MAX_TOKENS";
   const evidence = useSearch ? evidenceFromGemini((data as { candidates?: unknown[] })?.candidates?.[0]) : undefined;
@@ -1667,13 +1941,15 @@ async function runGeminiModel(
   tier: Tier,
   extra: HistoryTurn[] = [],
   timeoutMs?: number,
-  useSearch = false
+  useSearch = false,
+  budgetIn?: RequestBudget
 ): Promise<GeminiOutcome> {
+  const budget = budgetIn ?? chainBudget("chat", tier, useSearch, undefined);
   let cap = GEMINI_TOKENS[tier];
   let minimalThinking = true;
   // A search costs money and time, so it gets one retry at most.
   for (let attempt = 0; attempt < (useSearch ? 2 : 3); attempt += 1) {
-    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking, extra, timeoutMs, useSearch);
+    const outcome = await geminiCall(model, systemPrompt, history, userMessage, cap, minimalThinking, extra, timeoutMs ?? wantedTimeoutMs(tier), useSearch, budget, attempt + 1);
     if (outcome.kind === "bad_param") {
       minimalThinking = false;
       continue;
@@ -1687,6 +1963,28 @@ async function runGeminiModel(
   return { kind: "empty", data: "retries exhausted" };
 }
 
+/** The same short, bounded repeat as for Groq: one repeat after a brief rate limit, server hiccup or dropped connection. */
+async function geminiWithSameModelRetry(budget: RequestBudget, run: () => Promise<GeminiOutcome>): Promise<GeminiOutcome> {
+  let result = await run();
+  for (;;) {
+    const cls = geminiClass(result);
+    if (cls !== "rate_limited" && cls !== "server_error" && cls !== "network") return result;
+    const plan = planAfterFailure(cls, { retryAfterMs: result.kind === "error" ? result.retryAfterMs : null, budget });
+    if (plan.action !== "retry_same") return result;
+    if (!(await commitPlan(plan, budget))) return result;
+    result = await run();
+  }
+}
+
+function geminiFailureResult(outcome: GeminiOutcome): Failure {
+  if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
+  if (outcome.kind === "timeout") return timeoutFailure("Gemini");
+  if (outcome.kind === "safety") return safetyFailure("Gemini");
+  if (outcome.kind === "aborted") return skippedFailure("aborted");
+  if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
+  return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);
+}
+
 export async function callGemini(
   systemPrompt: string,
   history: HistoryTurn[],
@@ -1694,25 +1992,35 @@ export async function callGemini(
   tier: Tier,
   deadlineAt?: number,
   search?: SearchCall,
-  noSearchPrompt?: string
+  noSearchPrompt?: string,
+  budgetIn?: RequestBudget
 ): Promise<UpstreamResult> {
+  const budget = budgetIn ?? chainBudget("chat", tier, Boolean(search), deadlineAt);
+  const model = geminiModelName();
+  if (budget.signal.aborted) return skippedFailure("aborted");
+  const restingFor = cooldownLeftMs(cooldownKey("gemini", model));
+  if (restingFor > 0) {
+    console.log("[api/conversation-reply] Gemini model is resting after a rate limit, skipping it", { model, restingMs: restingFor });
+    return skippedFailure("rate_limited");
+  }
   const codeTimeout = tier === "code" ? Math.max(15_000, Math.min(CODE_CALL_TIMEOUT_MS, (deadlineAt ?? Date.now() + CODE_CALL_TIMEOUT_MS) - Date.now() - 5000)) : undefined;
   const timeout = search ? Math.min(search.timeoutMs, codeTimeout ?? search.timeoutMs) : codeTimeout;
   let searching = Boolean(search);
-  let outcome = await runGeminiModel(geminiModelName(), systemPrompt, history, userMessage, tier, [], timeout, searching);
+  let outcome = await geminiWithSameModelRetry(budget, () => runGeminiModel(model, systemPrompt, history, userMessage, tier, [], timeout, searching, budget));
   if (outcome.kind === "search_rejected") {
     // This Gemini model refused Google Search. Answer without it, with the prompt that says search is unavailable.
-    console.log("[api/conversation-reply] Gemini refused the search tool, answering without it", { model: geminiModelName() });
+    console.log("[api/conversation-reply] Gemini refused the search tool, answering without it", { model });
     searching = false;
-    outcome = await runGeminiModel(geminiModelName(), noSearchPrompt ?? systemPrompt, history, userMessage, tier, [], codeTimeout, false);
+    outcome = await runGeminiModel(model, noSearchPrompt ?? systemPrompt, history, userMessage, tier, [], codeTimeout, false, budget);
   }
   if (outcome.kind === "ok") {
+    clearCooldown(cooldownKey("gemini", model));
     const first = outcome;
     const finished = await completeCutOff(
       { raw: first.raw, cutOff: first.cutOff },
       async (partial, timeoutMs) => {
         const more = await runGeminiModel(
-          geminiModelName(),
+          model,
           systemPrompt,
           history,
           userMessage,
@@ -1721,7 +2029,9 @@ export async function callGemini(
             { role: "assistant", content: partial },
             { role: "user", content: continuationInstruction(partial) },
           ],
-          timeoutMs
+          timeoutMs,
+          false,
+          budget
         );
         return more.kind === "ok" ? { raw: more.raw, cutOff: more.cutOff } : null;
       },
@@ -1733,38 +2043,48 @@ export async function callGemini(
     return {
       ok: true,
       text: finished.text,
-      model: geminiModelName(),
+      model,
       truncated: finished.truncated,
       backup: hasProvider("groq"),
       evidence: searching ? first.evidence : undefined,
     };
   }
-  if (outcome.kind === "network") return networkFailure("Gemini", outcome.error);
-  if (outcome.kind === "error") return upstreamFailure("Gemini", outcome.status, outcome.detail);
-  return emptyFailure("Gemini", outcome.kind === "empty" ? outcome.data : null);
+  if (outcome.kind === "error" && classifyStatus(outcome.status, outcome.detail) === "rate_limited") {
+    startCooldown(cooldownKey("gemini", model), outcome.retryAfterMs);
+  }
+  return geminiFailureResult(outcome);
 }
 
 /**
  * A grounded Gemini call for a live lookup. Tries the models in geminiSearchModels() until one really ran a search.
- * A model that refuses the tool, does not exist, answers without searching, times out or errors is skipped. Nothing
- * here answers without a search: the caller throws away any reply that carries no search evidence.
+ * A model that refuses the tool, does not exist, answers without searching, times out or errors is skipped, within the
+ * request's budget. Nothing here answers without a search: the caller throws away any reply that carries no search evidence.
  */
 async function callGeminiSearch(
   systemPrompt: string,
   history: HistoryTurn[],
   userMessage: string,
   tier: Tier,
-  budgetMs: number
+  budgetMs: number,
+  budgetIn?: RequestBudget
 ): Promise<UpstreamResult> {
+  const budget = budgetIn ?? chainBudget("lookup", tier, true, undefined);
   const began = Date.now();
   let tried = 0;
-  let last: UpstreamResult = { ok: false, response: json({ error: "The character couldn't respond right now." }, 502) };
+  let last: Failure = { ok: false, response: json({ error: "The character couldn't respond right now." }, 502), cls: "other" };
   for (const model of geminiSearchModels()) {
+    if (budget.signal.aborted) return skippedFailure("aborted");
     const left = budgetMs - (Date.now() - began);
     if (tried > 0 && left < Math.min(3000, budgetMs / 3)) break;
+    if (cooldownLeftMs(cooldownKey("gemini", model)) > 0) {
+      last = skippedFailure("rate_limited");
+      continue;
+    }
+    if (tried > 0 && !(await commitPlan({ action: "failover", delayMs: 0, crossProvider: true, reason: "next_search_model" }, budget))) break;
     tried += 1;
-    const outcome = await runGeminiModel(model, systemPrompt, history, userMessage, tier, [], Math.max(left, 1000), true);
+    const outcome = await runGeminiModel(model, systemPrompt, history, userMessage, tier, [], Math.max(left, 1000), true, budget);
     if (outcome.kind === "ok") {
+      clearCooldown(cooldownKey("gemini", model));
       if (outcome.evidence && outcome.evidence.searched) {
         lastWorkingGeminiSearchModel = model;
         return { ok: true, text: outcome.text, model, truncated: outcome.cutOff, backup: hasProvider("groq"), evidence: outcome.evidence };
@@ -1773,10 +2093,11 @@ async function callGeminiSearch(
       continue;
     }
     if (model === lastWorkingGeminiSearchModel) lastWorkingGeminiSearchModel = null;
-    if (outcome.kind === "network") last = networkFailure("Gemini", outcome.error);
-    else if (outcome.kind === "error") last = upstreamFailure("Gemini", outcome.status, outcome.detail);
-    // Quota or key problems will not change with another model.
-    if (outcome.kind === "error" && (outcome.status === 401 || outcome.status === 429)) break;
+    last = geminiFailureResult(outcome);
+    const cls = geminiClass(outcome);
+    if (cls === "rate_limited" && outcome.kind === "error") startCooldown(cooldownKey("gemini", model), outcome.retryAfterMs);
+    // Quota or key problems will not change with another model. A safety refusal is not asked again elsewhere.
+    if (cls === "auth" || cls === "rate_limited" || cls === "safety" || cls === "aborted") break;
   }
   return last;
 }
@@ -1812,9 +2133,27 @@ export async function generateText(
   userMessage: string,
   tier: Tier
 ): Promise<{ ok: true; text: string; model?: string } | { ok: false; status: number }> {
+  // Background work (check-ins, the failure sentence of a lookup) gets the small budget: no waiting around, one
+  // move to the other provider at most, and the models that just said "slow down" are left alone.
+  const budget = createBudget("background", BUDGETS.background, { deadlineAt: Date.now() + TIMEOUTS.background });
   let result: UpstreamResult | null = null;
-  if (hasProvider("groq")) result = await callGroq({ withTools: system, plain: system }, history, userMessage, tier, null);
-  if ((!result || !result.ok) && hasProvider("gemini")) result = await callGemini(system, history, userMessage, tier);
+  try {
+    if (hasProvider("groq")) result = await callGroq({ withTools: system, plain: system }, history, userMessage, tier, null, undefined, undefined, budget);
+    if ((!result || !result.ok) && hasProvider("gemini") && (await mayMoveToNextProvider(result, budget))) {
+      result = await callGemini(system, history, userMessage, tier, undefined, undefined, undefined, budget);
+    }
+  } finally {
+    const fin = result && result.ok ? result : null;
+    logDone({
+      feature: "background",
+      ok: Boolean(fin),
+      budget,
+      finalProvider: fin ? (fin.model && fin.model.startsWith("gemini") ? "gemini" : "groq") : null,
+      finalModel: fin ? fin.model ?? null : null,
+      finalClass: result && !result.ok ? result.cls ?? "other" : null,
+    });
+    budget.dispose();
+  }
   if (!result) return { ok: false, status: 503 };
   if (!result.ok) return { ok: false, status: result.response.status };
   return { ok: true, text: result.text, model: result.model };

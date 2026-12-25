@@ -13,6 +13,9 @@ insert into public.user_age (user_id, date_of_birth, source) select id, public.t
 insert into public.user_jurisdiction (user_id, declared_country, declared_at) select id, case when email = 'fc@test' then 'ZY' else 'ZX' end, now() from auth.users where email in ('fb@test','fc@test','fd@test');
 insert into public.legal_acceptances (user_id, document, version) select u.id, d, '1' from auth.users u, (values ('terms'),('privacy')) v(d) where u.email in ('fb@test','fc@test','fd@test');
 insert into public.sessions (id, user_id) select ('f1000000-0000-0000-0000-00000000000' || n)::uuid, id from auth.users, (values (1, 'fb@test'), (2, 'fc@test'), (3, 'fd@test')) v(n, e) where email = e;
+-- Each person talks to a character of their own, so a scheduled message built from the session is consistent (see scheduler_context).
+insert into public.characters (id, owner_id, name, visibility) select ('cf000000-0000-0000-0000-00000000000' || n)::uuid, id, 'FOwn' || n, 'private' from auth.users, (values (1, 'fb@test'), (2, 'fc@test'), (3, 'fd@test')) v(n, e) where email = e;
+update public.sessions set character_id = ('cf000000-0000-0000-0000-00000000000' || right(id::text, 1))::uuid where id::text like 'f1000000-%';
 insert into public.feedback (user_id) select id from auth.users where email = 'fb@test';
 create or replace function public.t_fid(p text) returns text language sql as $$ select id::text from auth.users where email = p $$;
 -- three gate functions as one string: gate/cap(proactive)/allows(proactive)
@@ -149,12 +152,12 @@ select public.t_chk('L29 Vietnam is still not approved by any of this',
 -- ---- 4: scheduler fail-closed matrix ----
 -- One call simulates the worker for one user: claim, then (treating the message as claimed) context, then deliver.
 create or replace function public.t_sched(p_email text) returns text language plpgsql as $$
-declare u uuid := public.t_fid(p_email)::uuid; mid uuid := gen_random_uuid(); sess uuid;
+declare u uuid := public.t_fid(p_email)::uuid; mid uuid := gen_random_uuid(); sess uuid; chr uuid;
         claimed boolean; skipped boolean; ctx text; sent boolean; msgs int; fin text; res jsonb;
 begin
-  select id into sess from public.sessions where user_id = u order by id limit 1;
+  select id, character_id into sess, chr from public.sessions where user_id = u order by id limit 1;
   insert into public.scheduled_messages (id, user_id, character_id, session_id, kind, status, due_at)
-  values (mid, u, 'c1111111-0000-0000-0000-000000000001', sess, 'reminder', 'pending', now() - interval '1 minute');
+  values (mid, u, coalesce(chr, 'c1111111-0000-0000-0000-000000000001'), sess, 'reminder', 'pending', now() - interval '1 minute');
   perform public.scheduler_claim(public.t_sec(), array[mid], 10);
   select status = 'processing', (status = 'pending' and last_error is null and attempts = 0) into claimed, skipped from public.scheduled_messages where id = mid;
   update public.scheduled_messages set status = 'processing', locked_until = now() + interval '2 minutes', attempts = greatest(attempts, 1) where id = mid;

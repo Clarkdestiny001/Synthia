@@ -3,6 +3,28 @@
 //
 // Everything here is either a pure function (safety filters, retrieval terms, prompt text, parsing) or a call to
 // a language model that is only ever handed text the person wrote. Nothing in this file logs memory content.
+import {
+  BUDGETS,
+  TIMEOUTS,
+  beginCall,
+  callTimeoutMs,
+  classifyStatus,
+  classifyThrown,
+  clearCooldown,
+  commitPlan,
+  cooldownKey,
+  cooldownLeftMs,
+  createBudget,
+  logAttempt,
+  logDone,
+  planAfterFailure,
+  retryHint,
+  startCooldown,
+  withDeadline,
+  type FailureClass,
+  type RequestBudget,
+} from "./providerCall";
+
 declare const process: { env: Record<string, string | undefined> };
 
 export const MEMORY_KINDS = [
@@ -476,28 +498,77 @@ export function splitImportLines(text: string): { candidates: ImportCandidate[];
 
 // ---------------------------------------------------------------------------
 // Asking a model for JSON. Groq first, Gemini as the backup, same keys as the chat endpoint.
+// This is background work, so it is the first thing to give way: a small call budget, no repeat of the same call,
+// at most one move to the other provider, and a model that just said "slow down" is left alone.
 // ---------------------------------------------------------------------------
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODELS = ["openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+// llama-3.1-8b-instant was shut down by Groq on 16 Aug 2026 and is no longer asked.
+const GROQ_MODELS = ["openai/gpt-oss-20b"];
 
-async function withTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
+interface JsonAttempt {
+  text: string | null;
+  cls: FailureClass | "ok";
+  retryAfterMs: number | null;
+}
+
+/** One provider call with a hard deadline that covers reading the answer. Never logs the text. */
+async function askForJson(
+  budget: RequestBudget,
+  provider: string,
+  model: string,
+  url: string,
+  init: RequestInit,
+  readText: (data: unknown) => { text: string | null; blocked: boolean }
+): Promise<JsonAttempt> {
+  if (!beginCall(budget, provider)) return { text: null, cls: "aborted", retryAfterMs: null };
+  const began = Date.now();
+  let status: number | null = null;
+  let result: JsonAttempt;
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
+    result = await withDeadline(
+      callTimeoutMs(budget, TIMEOUTS.memory),
+      async (signal) => {
+        const response = await fetch(url, { ...init, signal });
+        status = response.status;
+        if (!response.ok) {
+          const detail = await response.text().catch(() => "");
+          return { text: null, cls: classifyStatus(response.status, detail), retryAfterMs: retryHint(response.headers, detail) } as JsonAttempt;
+        }
+        const data = await response.json();
+        const read = readText(data);
+        if (read.text && read.text.trim()) return { text: read.text, cls: "ok", retryAfterMs: null } as JsonAttempt;
+        return { text: null, cls: read.blocked ? "safety" : "empty", retryAfterMs: null } as JsonAttempt;
+      },
+      budget.signal
+    );
+  } catch (error) {
+    result = { text: null, cls: classifyThrown(error), retryAfterMs: null };
   }
+  logAttempt({ feature: budget.feature, provider, model, attempt: 1, status, durationMs: Date.now() - began, outcome: result.cls, retryAfterMs: result.retryAfterMs });
+  return result;
 }
 
 /** Returns the model's raw text, or null if no model could answer. Never logs the text. */
-export async function completeJson(system: string, user: string): Promise<string | null> {
-  const groqKey = process.env.GROQ_API_KEY;
-  if (groqKey) {
-    for (const model of GROQ_MODELS) {
-      try {
+export async function completeJson(system: string, user: string, parentSignal?: AbortSignal): Promise<string | null> {
+  const budget = createBudget("memory", BUDGETS.memory, { deadlineAt: Date.now() + 2 * TIMEOUTS.memory + 5000, parentSignal });
+  let prior: FailureClass | null = null;
+  let finalProvider: string | null = null;
+  let finalModel: string | null = null;
+  let answer: string | null = null;
+  try {
+    const groqKey = process.env.GROQ_API_KEY;
+    if (groqKey) {
+      for (const model of GROQ_MODELS) {
+        const key = cooldownKey("groq", model);
+        if (cooldownLeftMs(key) > 0) {
+          prior = "rate_limited";
+          continue;
+        }
         const reasoning = model.includes("gpt-oss");
-        const response = await withTimeout(
+        const attempt = await askForJson(
+          budget,
+          "groq",
+          model,
           GROQ_URL,
           {
             method: "POST",
@@ -513,23 +584,41 @@ export async function completeJson(system: string, user: string): Promise<string
               ...(reasoning ? { reasoning_effort: "low" } : {}),
             }),
           },
-          20000
+          (data) => {
+            const choice = (data as { choices?: { message?: { content?: unknown }; finish_reason?: unknown }[] })?.choices?.[0];
+            const text = choice?.message?.content;
+            return { text: typeof text === "string" ? text : null, blocked: choice?.finish_reason === "content_filter" };
+          }
         );
-        if (!response.ok) continue;
-        const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
-        const text = data.choices?.[0]?.message?.content;
-        if (typeof text === "string" && text.trim()) return text;
-      } catch {
-        continue;
+        if (attempt.cls === "ok") {
+          clearCooldown(key);
+          finalProvider = "groq";
+          finalModel = model;
+          answer = attempt.text;
+          return answer;
+        }
+        if (attempt.cls === "rate_limited") startCooldown(key, attempt.retryAfterMs);
+        prior = attempt.cls;
+        // A safety refusal is not asked again anywhere. A cancelled request is over.
+        if (prior === "safety" || prior === "aborted") return null;
       }
     }
-  }
 
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (geminiKey) {
-    const model = process.env.GEMINI_MODEL || "gemini-3.5-flash";
-    try {
-      const response = await withTimeout(
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey) {
+      const model = process.env.GEMINI_MODEL || "gemini-3.5-flash";
+      const key = cooldownKey("gemini", model);
+      if (cooldownLeftMs(key) > 0) return null;
+      // Moving to the second provider spends the one failover this job has, after a short jittered pause when the
+      // first provider was busy. If the job has no failover left, it stops here and is tried again at the next pass.
+      if (prior !== null) {
+        const plan = planAfterFailure(prior, { retryAfterMs: null, budget });
+        if (!(await commitPlan({ ...plan, action: "failover", crossProvider: true }, budget))) return null;
+      }
+      const attempt = await askForJson(
+        budget,
+        "gemini",
+        model,
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
@@ -540,16 +629,27 @@ export async function completeJson(system: string, user: string): Promise<string
             generationConfig: { temperature: 0.2, maxOutputTokens: 2048, responseMimeType: "application/json" },
           }),
         },
-        20000
+        (data) => {
+          const root = data as { candidates?: { content?: { parts?: { text?: unknown }[] }; finishReason?: unknown }[]; promptFeedback?: { blockReason?: unknown } };
+          const text = root?.candidates?.[0]?.content?.parts?.[0]?.text;
+          const finish = root?.candidates?.[0]?.finishReason;
+          const blocked = typeof root?.promptFeedback?.blockReason === "string" || finish === "SAFETY" || finish === "PROHIBITED_CONTENT";
+          return { text: typeof text === "string" ? text : null, blocked };
+        }
       );
-      if (response.ok) {
-        const data = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof text === "string" && text.trim()) return text;
+      if (attempt.cls === "ok") {
+        clearCooldown(key);
+        finalProvider = "gemini";
+        finalModel = model;
+        answer = attempt.text;
+        return answer;
       }
-    } catch {
-      return null;
+      if (attempt.cls === "rate_limited") startCooldown(key, attempt.retryAfterMs);
+      prior = attempt.cls;
     }
+    return null;
+  } finally {
+    logDone({ feature: "memory", ok: answer !== null, budget, finalProvider, finalModel, finalClass: answer === null ? prior : null });
+    budget.dispose();
   }
-  return null;
 }
