@@ -58,3 +58,11 @@ Exit codes: 0 pass, 1 check failed, 2 safety refusal, 3 build failed, 4 SQL file
 Proves, on a temporary copy, that an injected SQL error stops the runner, that missing checks are detected, that TCP and unsafe targets are refused without dropping anything, and that a tampered migration is caught.
 
 selftest.sh validates its own target (same rules as run.sh) before it makes any connection, and it refuses to create anything inside an existing age_policy_test database that does not carry the exact comment marker age_policy_harness_disposable.
+
+## Fail-closed corrections (migration 20261219100000_age_policy_fail_closed.sql)
+
+Suite 80_tests_f.sql (checks L01 to L36) covers: mode off, log, on; settings row missing, mode NULL, mode invalid, two rows (all deny); admin_set_enforcement_mode refusing to report success when no row was updated; proactive_mark_seen needing the proactive capability; admin_set_country_policy validation; and the scheduler (claim, context, deliver) for every configuration error, an ineligible user and a chat-only user. Build 4 of run.sh leaves the new migration out and requires the new checks to fail in exactly 23 named places, which proves they detect the old behaviour. The count is not added to the total.
+
+## Global availability (migration 20261226230000_global_availability.sql)
+
+This harness checks the four migrations up to 20261224120000 and still encodes the old rule that a country needs an approved policy row. It is kept as it was, so it still proves those migrations. The change to "every country is open unless explicitly blocked" is covered by its own harness in `../global_availability/` (run.sh: 46 checks on the full stack, the same checks failing on the old stack, and 6 checks for the one-time repair script in `supabase/maintenance/`).
