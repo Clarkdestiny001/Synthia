@@ -298,7 +298,7 @@ function AppShell() {
     if (!authLoading && user && !welcomePending) {
       if (policyStatus === "idle" || policyStatus === "loading") {
         if (!policy) return <CenteredMessage label={t("common.loading")} />;
-      } else if (policyStatus === "error") {
+      } else if (policyStatus === "error" && !policy) {
         // While developing without the API running there is nothing to ask. A production build never skips this.
         if (!import.meta.env.DEV) return <AgeGateScreen kind="unavailable" />;
       }

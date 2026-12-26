@@ -3,7 +3,8 @@ import type { Session, User } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured, INITIAL_URL } from "../lib/supabase";
 import type { Gender } from "../lib/userProfile";
 import { tr } from "../i18n/store";
-import { callPolicyApi, parsePolicy, type PolicyState } from "../lib/agePolicy";
+import { callPolicyApi, type PolicyState } from "../lib/agePolicy";
+import { refreshPolicyOnce } from "../lib/policyRefresh";
 
 export interface SignUpAge {
   dateOfBirth: string;
@@ -367,22 +368,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const userId = session?.user.id ?? null;
   const accessToken = session?.access_token ?? null;
+  // Read by the background re-check, which can run long after the render that created it.
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = accessToken;
+  const policyRef = useRef<PolicyState | null>(null);
+  policyRef.current = policy;
 
   async function refreshPolicy(): Promise<void> {
-    if (!isSupabaseConfigured || !accessToken) return;
-    setPolicyStatus("loading");
-    try {
-      const { status, data } = await callPolicyApi("check", accessToken);
-      const parsed = status === 200 ? parsePolicy(data) : null;
-      if (parsed) {
-        setPolicy(parsed);
-        setPolicyStatus("ready");
-      } else {
-        // A failed refresh keeps the last answer on screen. The server still refuses every request on its own.
-        setPolicyStatus((current) => (current === "ready" ? "ready" : "error"));
-      }
-    } catch {
-      setPolicyStatus((current) => (current === "ready" ? "ready" : "error"));
+    if (!isSupabaseConfigured || !tokenRef.current) return;
+    // Someone who was already cleared stays in the app while this runs and if it fails: the server still refuses every
+    // request on its own. Only a first check, with nothing to show yet, waits on a loading screen or a retry screen.
+    const background = policyRef.current !== null;
+    if (!background) setPolicyStatus("loading");
+    const outcome = await refreshPolicyOnce({
+      getToken: async () => {
+        try {
+          const { data } = await supabase.auth.getSession();
+          return data.session?.access_token ?? tokenRef.current;
+        } catch {
+          return tokenRef.current;
+        }
+      },
+      renewSession: async () => {
+        try {
+          const { data, error } = await supabase.auth.refreshSession();
+          if (data.session) return { token: data.session.access_token, gone: false };
+          const status = (error as { status?: number } | null)?.status;
+          return { token: null, gone: typeof status === "number" && status >= 400 && status < 500 };
+        } catch {
+          return { token: null, gone: false };
+        }
+      },
+      call: (token) => callPolicyApi("check", token),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+    if (outcome.kind === "ok") {
+      setPolicy(outcome.policy);
+      setPolicyStatus("ready");
+    } else if (outcome.kind === "session_gone") {
+      // The saved sign-in belongs to an account that no longer exists. Retrying can never work, so go to sign in.
+      await supabase.auth.signOut();
+    } else if (!background) {
+      setPolicyStatus("error");
     }
   }
 
@@ -393,6 +420,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPolicyStatus("idle");
       return;
     }
+    // A different person: nothing from the last one may stay on screen while this answer is fetched.
+    policyRef.current = null;
+    setPolicy(null);
     void refreshPolicy();
     function onVisible() {
       if (!document.hidden) void refreshPolicy();
