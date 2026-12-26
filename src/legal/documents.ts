@@ -262,7 +262,7 @@ const privacy: LegalDocument = {
           items: [
             "Your chats are stored: your messages, the replies, times, the character, and any thumbs feedback you give.",
             "Files you attach are uploaded to private storage in a folder named with your account identifier, and sent with the message to the AI provider so the character can respond.",
-            "Characters keep memories about you and short summaries of past chats, so conversations can continue. An AI provider writes these from your conversation. You can view and delete them on the Memory page, import memories there, or pause new ones. Some memories are given an expiry date.",
+            "Characters keep memories about you and short summaries of past chats, so conversations can continue. An AI provider writes these from your conversation. You can view and delete them on the Memory page, import memories there, or pause new ones. There is no button to delete a whole chat yet.",
           ],
         },
       ],
@@ -273,7 +273,7 @@ const privacy: LegalDocument = {
       blocks: [
         {
           kind: "p",
-          text: "A character stores its name, avatar, personality, backstory, rules, voice, gender, visibility and you as its owner. Private characters are for you. Public characters are visible to other people in the app. Avatar pictures are held in public storage, so anyone with the picture's link can open it.",
+          text: "A character stores its name, avatar, personality, backstory, rules, voice, gender, visibility and you as its owner. Private characters are for you. Public characters are visible to other people in the app. Avatar pictures are held in public storage, so anyone with the picture's link can open it. You can delete an unfinished character draft in the app. There is no button yet to delete a finished character or its avatar picture, so ask the operator (section 14).",
         },
       ],
     },
@@ -284,7 +284,7 @@ const privacy: LegalDocument = {
         {
           kind: "list",
           items: [
-            "Read aloud: the text of the message (up to 1,000 characters), the chosen voice and the language are sent to Cartesia, which returns audio. Synthia does not log the text. If the voice service is unavailable, the app can use your device's own voice, which stays on your device.",
+            "Read aloud: the text of the message (up to 1,000 characters), the chosen voice and the language are sent to Cartesia, which returns audio. Synthia's own code does not log the text. If the voice service is unavailable, the message is simply not read aloud. The app does not fall back to your device's voice.",
             "Synthia does not record your microphone. There is no voice input in the app at the time of writing.",
             "Image generation is switched off at the time of writing. If it is switched on, your request text would go to a Google image model, and this Policy will be updated first.",
           ],
@@ -329,7 +329,7 @@ const privacy: LegalDocument = {
         },
         {
           kind: "p",
-          text: "Synthia's server code is written not to log your messages, API keys or personal details. The providers and the host keep their own technical logs under their own rules. There are no advertising or analytics tools in the app at the time of writing.",
+          text: "Synthia's server code is written to log only counts and technical status, not the text of your messages, your API keys or your personal details. That is how it is meant to work, not a guarantee. The providers and the host keep their own technical logs under their own rules. There are no advertising or analytics tools in the app at the time of writing.",
         },
       ],
     },
@@ -359,7 +359,7 @@ const privacy: LegalDocument = {
       blocks: [
         {
           kind: "p",
-          text: "No fixed retention periods have been set. In practice, chats, memories, characters, reminders and reports are kept until they are deleted. You can delete memories and your own characters in the app. Some memories expire on their own. For anything else, email the contact address above.",
+          text: "No fixed retention periods have been set, and nothing is deleted automatically at the moment. Chats, memories, characters, reminders, reports, feedback and the age and eligibility records are kept until they are deleted. A memory can be saved with an end date, but nothing removes it when that date passes. What you can delete yourself, and what only the operator can delete, is in section 14.",
         },
       ],
     },
@@ -378,27 +378,63 @@ const privacy: LegalDocument = {
         },
         {
           kind: "p",
-          text: "Some of these services process information in other countries, including outside the EU and the UK, so your information can leave the country where you live. Their own terms apply to what they do with it.",
+          text: "Your information can leave the country where you live. Synthia's database is in the UK (London). The server code runs on Vercel in the United States (Washington, DC area, by default). Google, Groq and Cartesia are US companies, and where exactly they process information has not been checked. Supabase and Vercel say in their public terms that they use standard contractual clauses for transfers, and Vercel also says it is certified under the EU-US Data Privacy Framework. The operator has not made a separate transfer assessment and cannot promise that these arrangements give the same protection as the law where you live.",
+        },
+      ],
+    },
+    {
+      id: "basis",
+      heading: "13. Why your information is used",
+      blocks: [
+        {
+          kind: "list",
+          items: [
+            "To run your account, chats, memories, characters, reminders and read-aloud voice, which is the service you signed up for.",
+            "To check age and country, keep an eligibility log, handle reports and keep the service safe and lawful. The operator relies on a legitimate interest in running an adults-only service safely for these.",
+          ],
+        },
+        {
+          kind: "p",
+          text: "Synthia does not ask you for sensitive information. If you write it in a chat, it is handled like any other message. Where the law needs a legal basis, these are the ones the operator currently relies on. The operator is not a lawyer and has not had them reviewed.",
         },
       ],
     },
     {
       id: "rights",
-      heading: "13. Your rights",
+      heading: "14. Your rights",
       blocks: [
         {
           kind: "p",
           text: "Depending on where you live, including in the EU and the UK, you may have the right to ask for a copy of your personal data, to correct it, to delete it, to restrict or object to its use, to receive it in a portable form, and to withdraw consent. You can also complain to your local data protection authority.",
         },
+        { kind: "p", text: "In the app you can:" },
+        {
+          kind: "list",
+          items: [
+            "edit your profile details and remove your profile picture,",
+            "view and delete individual memories, remove memory sharing and pause new memories,",
+            "delete unfinished character drafts.",
+          ],
+        },
+        { kind: "p", text: "Only the operator can do the rest, because the app has no buttons for them yet:" },
+        {
+          kind: "list",
+          items: [
+            "delete a chat, a finished character or its avatar picture, a reminder or a report,",
+            "delete your account,",
+            "give you a copy of your data (there is no export tool, so it would be prepared by hand),",
+            "correct your date of birth or country.",
+          ],
+        },
         {
           kind: "p",
-          text: "In the app you can edit your profile details, and view and delete memories and your own characters. There is no button yet to delete your account or download your data. For those, or any other request, email " + PENDING.contactEmail + ".",
+          text: "To make a request, email " + PENDING.contactEmail + " from the address you registered with, so the request can be matched to your account. Requests are handled by one person by hand. No response time has been set. Deleting an account removes your chats, memories, characters, reminders, reports and account records. Uploaded files and avatar pictures are removed separately. Age and eligibility records are stored apart from the account and are not removed automatically, so say in your request if you want them handled too.",
         },
       ],
     },
     {
       id: "children",
-      heading: "14. Age",
+      heading: "15. Age",
       blocks: [
         {
           kind: "p",
@@ -408,7 +444,7 @@ const privacy: LegalDocument = {
     },
     {
       id: "changes",
-      heading: "15. Changes",
+      heading: "16. Changes",
       blocks: [
         {
           kind: "p",
