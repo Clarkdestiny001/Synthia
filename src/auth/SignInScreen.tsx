@@ -14,6 +14,9 @@ interface SignInScreenProps {
 
 type Mode = "signin" | "signup";
 type View = "form" | "verify" | "magic" | "expired";
+/** Sign up is three screens: date of birth, country or region, then email, password and the agreements. */
+type SignupStep = "dob" | "country" | "account";
+const SIGNUP_STEPS: SignupStep[] = ["dob", "country", "account"];
 
 const RESEND_WAIT = 30;
 
@@ -89,6 +92,9 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   const [country, setCountry] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+  // What was typed lives in this component, so going back a step (or reading the Terms) never loses it. A page that
+  // is reloaded on a later step has nothing typed, so it always starts at the first step again.
+  const [signupStep, setSignupStep] = useState<SignupStep>("dob");
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -96,6 +102,15 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   pendingRef.current = pendingEmail;
   const magicRef = useRef(false);
   const checking = useRef(false);
+  const dobRef = useRef("");
+  dobRef.current = dobFields.dob;
+  const countryRef = useRef("");
+  countryRef.current = country;
+
+  useEffect(() => {
+    const step = authStepOf();
+    if (step === "signup-country" || step === "signup-account") replaceAuthStep("signup");
+  }, []);
 
   useEffect(() => {
     if (linkError) setView("expired");
@@ -114,6 +129,10 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       }
       setMode(step === "signin" ? "signin" : "signup");
       setView("form");
+      // Never show a later sign-up step whose earlier answers are missing.
+      if (step === "signup-account" && dobRef.current && countryRef.current) setSignupStep("account");
+      else if (step === "signup-country" && dobRef.current) setSignupStep("country");
+      else setSignupStep("dob");
     }
     window.addEventListener("popstate", syncWithHistory);
     return () => window.removeEventListener("popstate", syncWithHistory);
@@ -160,6 +179,7 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
 
   function switchMode(next: Mode) {
     setMode(next);
+    setSignupStep("dob");
     setError(null);
     setPassword("");
     replaceAuthStep(next);
@@ -180,7 +200,46 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       return;
     }
     if (view === "expired") clearLinkError();
+    if (view === "form" && mode === "signup" && signupStep !== "dob") {
+      setError(null);
+      const step = authStepOf();
+      if (step === "signup-country" || step === "signup-account") goBack(window.location.pathname);
+      else setSignupStep(signupStep === "account" ? "country" : "dob");
+      return;
+    }
     onBack();
+  }
+
+  /** Date of birth, then country: each is checked before the next screen opens. Nothing is stored or sent as an account yet. */
+  async function handleSignupContinue() {
+    if (submitting) return;
+    setError(null);
+    if (signupStep === "dob") {
+      if (!dobFields.dob || !isPlausibleDob(dobFields.dob)) return setError(t("age.val.dob"));
+      pushAuthEntry("signup-country");
+      setSignupStep("country");
+      return;
+    }
+    if (!country) return setError(t("age.val.country"));
+    setSubmitting(true);
+    // Ask now, so someone who cannot register is told before they type an email address. The server asks again at the end.
+    const verdict = await precheckRegistration(dobFields.dob, country);
+    setSubmitting(false);
+    if (verdict === "age" || verdict === "region" || verdict === "review") {
+      setError(t(verdict === "age" ? "age.inline.age" : verdict === "region" ? "age.inline.region" : "age.inline.review"));
+      return;
+    }
+    pushAuthEntry("signup-account");
+    setSignupStep("account");
+  }
+
+  function handleFormSubmit(event: FormEvent) {
+    if (mode === "signup" && signupStep !== "account") {
+      event.preventDefault();
+      void handleSignupContinue();
+      return;
+    }
+    void handleSubmit(event);
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -197,11 +256,13 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
       const dob = dobFields.dob;
       if (!dob || !isPlausibleDob(dob)) {
         setError(t("age.val.dob"));
+        setSignupStep("dob");
         setSubmitting(false);
         return;
       }
       if (!country) {
         setError(t("age.val.country"));
+        setSignupStep("country");
         setSubmitting(false);
         return;
       }
@@ -389,7 +450,9 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
   }
 
   const isSignup = mode === "signup";
-  const [titleBefore, titleAccent = "", titleAfter = ""] = (isSignup ? t("auth.signupTitle") : t("auth.signinTitle")).split("*");
+  const [titleBefore, titleAccent = "", titleAfter = ""] = (isSignup ? t(`auth.step.${signupStep}.title`) : t("auth.signinTitle")).split("*");
+  const stepNumber = SIGNUP_STEPS.indexOf(signupStep) + 1;
+  const onFirstScreen = !isSignup || signupStep === "dob";
   const busy = submitting || provider !== null;
 
   return (
@@ -417,9 +480,21 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               <span className="text-[#6a3df0]">{titleAccent}</span>
               {titleAfter}
             </h2>
-            <p className="text-[0.82rem] text-[#5c5a85]">{isSignup ? t("auth.signupSub") : t("auth.signinSub")}</p>
+            <p className="text-[0.82rem] text-[#5c5a85]">{isSignup ? t(`auth.step.${signupStep}.sub`) : t("auth.signinSub")}</p>
           </div>
 
+          {isSignup && (
+            <div className="flex flex-col gap-1.5" role="group" aria-label={t("auth.step.progress", { n: stepNumber, total: SIGNUP_STEPS.length })}>
+              <div className="grid grid-cols-3 gap-1.5" aria-hidden="true">
+                {SIGNUP_STEPS.map((item, index) => (
+                  <span key={item} className={`h-1.5 rounded-full transition-colors ${index < stepNumber ? "bg-[#6a3df0]" : "bg-[#e6e1fa]"}`} />
+                ))}
+              </div>
+              <p className="text-center text-[0.75rem] font-semibold text-[#6b6990]">{t("auth.step.progress", { n: stepNumber, total: SIGNUP_STEPS.length })}</p>
+            </div>
+          )}
+
+          {onFirstScreen && (
           <div role="tablist" className="grid grid-cols-2 gap-1 rounded-[0.9rem] bg-[#efebfd] p-1">
             {(["signup", "signin"] as const).map((item) => (
               <button
@@ -436,8 +511,13 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               </button>
             ))}
           </div>
+          )}
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
+          <form onSubmit={handleFormSubmit} className="flex flex-col gap-2.5">
+            {isSignup && signupStep === "dob" && <DobFields fields={dobFields} />}
+            {isSignup && signupStep === "country" && <CountryField value={country} onChange={setCountry} />}
+            {(!isSignup || signupStep === "account") && (
+              <>
             <Field light icon={<MailOutlineIcon className="h-5 w-5" />}>
               <input
                 type="email"
@@ -471,12 +551,10 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
                 <EyeIcon off={!showPassword} className="h-5 w-5" />
               </button>
             </Field>
-            {isSignup && (
-              <>
-                <DobFields fields={dobFields} />
-                <CountryField value={country} onChange={setCountry} />
-                <ConsentChecks terms={acceptTerms} privacy={acceptPrivacy} onTerms={setAcceptTerms} onPrivacy={setAcceptPrivacy} />
               </>
+            )}
+            {isSignup && signupStep === "account" && (
+              <ConsentChecks terms={acceptTerms} privacy={acceptPrivacy} onTerms={setAcceptTerms} onPrivacy={setAcceptPrivacy} />
             )}
             {!isSignup && (
               <button
@@ -489,7 +567,15 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               </button>
             )}
             <button type="submit" disabled={busy} className={cardButton}>
-              {submitting ? (isSignup ? t("auth.creatingAccount") : t("auth.signingIn")) : isSignup ? t("auth.signUp") : t("auth.signIn")}
+              {isSignup && signupStep !== "account"
+                ? t("common.continue")
+                : submitting
+                  ? isSignup
+                    ? t("auth.creatingAccount")
+                    : t("auth.signingIn")
+                  : isSignup
+                    ? t("auth.signUp")
+                    : t("auth.signIn")}
               <ChevronRightIcon className="absolute end-4 h-4 w-4 rtl:rotate-180" />
             </button>
           </form>
@@ -502,6 +588,8 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
             )}
           </div>
 
+          {onFirstScreen && (
+          <>
           <div className="flex items-center gap-3 text-[0.8rem] text-[#6b6990]">
             <span className="h-px flex-1 bg-[#e6e1fa]" />
             {t("auth.orContinueWith")}
@@ -517,6 +605,8 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
               Apple
             </button>
           </div>
+          </>
+          )}
         </section>
 
         <p className="auth-rise pt-3 text-center text-[0.88rem] text-[color:var(--a-muted)]" style={{ animationDelay: "0.3s" }}>

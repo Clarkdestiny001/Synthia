@@ -24,8 +24,14 @@ export interface NavState {
    */
   authBase?: number;
   /** Which sign-in form is open. Missing means the first sign-in page (the choice between the two). */
-  authStep?: "signin" | "signup" | "verify";
+  authStep?: AuthStep;
 }
+
+/**
+ * The sign-in page's steps. "signup" is the first sign-up step (date of birth), then the country step, then the account
+ * step (email, password, agreements). "verify" is the check-your-email page.
+ */
+export type AuthStep = "signin" | "signup" | "signup-country" | "signup-account" | "verify";
 
 interface HistoryLike {
   state: unknown;
@@ -65,7 +71,7 @@ export function inAuth(history: HistoryLike = window.history): boolean {
 }
 
 /** Which sign-in form the current entry is, or null for the first sign-in page. */
-export function authStepOf(history: HistoryLike = window.history): "signin" | "signup" | "verify" | null {
+export function authStepOf(history: HistoryLike = window.history): AuthStep | null {
   return currentState(history)?.authStep ?? null;
 }
 
@@ -73,7 +79,7 @@ export function authStepOf(history: HistoryLike = window.history): "signin" | "s
  * The sign-in page (or one of its two forms) gets its own entry, on the same address, so the phone's back action
  * and the left-edge swipe go back one step: form to first page, first page to the screen underneath.
  */
-export function pushAuthEntry(step?: "signin" | "signup" | "verify", history: HistoryLike = window.history): void {
+export function pushAuthEntry(step?: AuthStep, history: HistoryLike = window.history): void {
   const idx = depthOf(history.state);
   const authBase = currentState(history)?.authBase ?? idx;
   const next: NavState = { synthia: true, idx: idx + 1, authBase, ...(step ? { authStep: step } : {}) };
@@ -81,7 +87,7 @@ export function pushAuthEntry(step?: "signin" | "signup" | "verify", history: Hi
 }
 
 /** Switching between the sign-in and sign-up forms stays on the same step: the entry is renamed, not stacked. */
-export function replaceAuthStep(step: "signin" | "signup" | "verify", history: HistoryLike = window.history): void {
+export function replaceAuthStep(step: AuthStep, history: HistoryLike = window.history): void {
   const state = currentState(history);
   if (!state || typeof state.authBase !== "number") return;
   history.replaceState({ ...state, authStep: step }, "");
@@ -182,11 +188,14 @@ export function handleOverlayPop(): boolean {
 export type AppPath =
   | { kind: "profile-page" }
   | { kind: "character"; characterId: string; chat: boolean }
+  | { kind: "legal"; doc: "terms" | "privacy" }
   | { kind: "home" };
 
 /** The one place that turns an address into a screen. */
 export function parsePath(pathname: string): AppPath {
   if (/^\/profile(\/[a-z-]+)?\/?$/.test(pathname)) return { kind: "profile-page" };
+  const legal = pathname.match(/^\/(terms|privacy)\/?$/);
+  if (legal) return { kind: "legal", doc: legal[1] as "terms" | "privacy" };
   const chat = pathname.match(/^\/characters\/([^/]+)\/chat\/?$/);
   if (chat) return { kind: "character", characterId: decodeURIComponent(chat[1]), chat: true };
   const profile = pathname.match(/^\/characters\/([^/]+)\/?$/);

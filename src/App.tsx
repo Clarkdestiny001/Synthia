@@ -22,7 +22,10 @@ import { ProfileScreen } from "./screens/ProfileScreen";
 import { WelcomeScreen } from "./auth/WelcomeScreen";
 import { AgeGateScreen } from "./auth/AgeGateScreen";
 import { policyKind } from "./lib/agePolicy";
-import { canGoBack, currentState, goBack, handleOverlayPop, inAuth, initHistory, leaveAuth, parsePath, pushAuthEntry, pushScreen } from "./navigation/appHistory";
+import { canGoBack, closeOverlayEntry, currentState, goBack, handleOverlayPop, inAuth, initHistory, leaveAuth, openOverlayEntry, parsePath, pushAuthEntry, pushScreen } from "./navigation/appHistory";
+import { LegalDocScreen } from "./legal/LegalDocScreen";
+import { LEGAL_EVENT } from "./legal/legalViewer";
+import type { LegalDocId } from "./legal/documents";
 
 interface CharacterView {
   characterId: string;
@@ -58,6 +61,42 @@ function AppShell() {
   const [characterView, setCharacterView] = useState<CharacterView | null>(() =>
     typeof window !== "undefined" ? parseCharacterPath(window.location.pathname) : null
   );
+
+  // The Terms or the Privacy Policy, shown on top of whatever is open (no account needed). The screen underneath stays
+  // mounted, so a half filled sign-up form is still there afterwards. Opened with its own history entry, so the phone's
+  // back action closes it; opened straight from /terms or /privacy there is no entry to remove.
+  const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(() => {
+    if (typeof window === "undefined") return null;
+    const parsed = parsePath(window.location.pathname);
+    return parsed.kind === "legal" ? parsed.doc : null;
+  });
+  const legalEntry = useRef(false);
+  const legalOpen = useRef(legalDoc !== null);
+  legalOpen.current = legalDoc !== null;
+  useEffect(() => {
+    function onOpen(event: Event) {
+      if (legalOpen.current) return;
+      const doc = (event as CustomEvent<LegalDocId>).detail;
+      if (doc !== "terms" && doc !== "privacy") return;
+      legalEntry.current = true;
+      openOverlayEntry(() => {
+        legalEntry.current = false;
+        setLegalDoc(null);
+      });
+      setLegalDoc(doc);
+    }
+    window.addEventListener(LEGAL_EVENT, onOpen);
+    return () => window.removeEventListener(LEGAL_EVENT, onOpen);
+  }, []);
+  function closeLegal() {
+    if (legalEntry.current) {
+      closeOverlayEntry();
+      return;
+    }
+    // Opened from an address: there is no entry of ours to remove, so the address goes back to the start.
+    window.history.replaceState({ synthia: true, idx: 0 }, "", "/");
+    setLegalDoc(null);
+  }
 
   // Home/Discover data source, real Supabase public characters, or the
   // isolated fallback set (see character.service.ts) when there aren't any yet.
@@ -401,6 +440,7 @@ function AppShell() {
   return (
     <>
       {renderScreen()}
+      {legalDoc && <LegalDocScreen doc={legalDoc} onClose={closeLegal} />}
       {reportFlow && user && (
         <ReportFlow
           userId={user.id}

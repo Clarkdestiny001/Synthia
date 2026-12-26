@@ -1,6 +1,8 @@
 import { useT } from "../../i18n";
-import { InfoCard, PrimaryButton, Row, Section, ComingSoon } from "./ui";
+import { InfoCard, PrimaryButton, Row, Section } from "./ui";
+import { openLegalDoc } from "../../legal/legalViewer";
 import { FlagIcon, ChatIcon } from "../../components/icons";
+import { ShieldIcon } from "../../components/settingsIcons";
 
 export function AboutPage() {
   const { t } = useT();
@@ -37,16 +39,16 @@ export function LegalPage({ onReportAvatar, onReportProblem }: { onReportAvatar:
     <>
       <InfoCard title={t("profile.legal.title")}>
         <p>{t("profile.legal.ai")}</p>
-        <p>{t("profile.legal.age")}</p>
         <p>{t("profile.legal.reportHint")}</p>
       </InfoCard>
       <Section title={t("profile.legal.reportSection")}>
         <Row icon={FlagIcon} label={t("profile.reportAvatar")} onClick={onReportAvatar} />
         <Row icon={ChatIcon} label={t("profile.reportProblem")} onClick={onReportProblem} />
       </Section>
-      <ComingSoon title={t("profile.legal.termsTitle")}>
-        <p>{t("profile.legal.termsBody")}</p>
-      </ComingSoon>
+      <Section title={t("profile.legal.termsTitle")}>
+        <Row icon={ShieldIcon} label={t("legal.terms.title")} onClick={() => openLegalDoc("terms")} />
+        <Row icon={ShieldIcon} label={t("legal.privacy.title")} onClick={() => openLegalDoc("privacy")} />
+      </Section>
     </>
   );
 }

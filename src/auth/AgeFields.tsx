@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useT, formatDate } from "../i18n";
 import { countryOptions } from "../lib/countries";
+import { openLegalDoc } from "../legal/legalViewer";
+import type { LegalDocId } from "../legal/documents";
 
 const selectClass =
   "h-11 w-full appearance-none rounded-[0.9rem] border border-[#ddd6f7] bg-white ps-3 pe-7 text-[0.92rem] text-[#15153f] transition focus:border-[#7b4dff] focus:outline-none focus:ring-2 focus:ring-[#7b4dff]/25";
@@ -121,19 +123,34 @@ export function CountryField({ value, onChange }: { value: string;onChange: (nex
 
 const boxClass = "mt-0.5 h-4 w-4 shrink-0 accent-[#6a3df0]";
 
-/** Two separate acknowledgements: the Terms of Service, and the Privacy Policy. */
+function ReadLink({ doc }: { doc: LegalDocId }) {
+  const { t } = useT();
+  return (
+    <button type="button" onClick={() => openLegalDoc(doc)} className="-my-1 shrink-0 py-1 ps-1 text-[0.8rem] font-semibold text-[#6a3df0] underline underline-offset-2">
+      {t("legal.read")}
+    </button>
+  );
+}
+
+/** Two separate acknowledgements: the Terms of Service, and the Privacy Policy. Each can be opened and read first. */
 export function ConsentChecks({ terms, privacy, onTerms, onPrivacy }: { terms: boolean;privacy: boolean;onTerms: (v: boolean) => void;onPrivacy: (v: boolean) => void }) {
   const { t } = useT();
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="flex items-start gap-2 text-[0.8rem] leading-snug text-[#3b3a66]">
-        <input type="checkbox" checked={terms} onChange={(event) => onTerms(event.target.checked)} className={boxClass} />
-        <span>{t("age.terms")}</span>
-      </label>
-      <label className="flex items-start gap-2 text-[0.8rem] leading-snug text-[#3b3a66]">
-        <input type="checkbox" checked={privacy} onChange={(event) => onPrivacy(event.target.checked)} className={boxClass} />
-        <span>{t("age.privacy")}</span>
-      </label>
+      <div className="flex items-start gap-2 text-[0.8rem] leading-snug text-[#3b3a66]">
+        <label className="flex flex-1 items-start gap-2">
+          <input type="checkbox" checked={terms} onChange={(event) => onTerms(event.target.checked)} className={boxClass} />
+          <span>{t("age.terms")}</span>
+        </label>
+        <ReadLink doc="terms" />
+      </div>
+      <div className="flex items-start gap-2 text-[0.8rem] leading-snug text-[#3b3a66]">
+        <label className="flex flex-1 items-start gap-2">
+          <input type="checkbox" checked={privacy} onChange={(event) => onPrivacy(event.target.checked)} className={boxClass} />
+          <span>{t("age.privacy")}</span>
+        </label>
+        <ReadLink doc="privacy" />
+      </div>
     </div>
   );
 }
