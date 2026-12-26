@@ -121,12 +121,18 @@ export function CountryField({ value, onChange }: { value: string;onChange: (nex
   );
 }
 
-const boxClass = "mt-0.5 h-4 w-4 shrink-0 accent-[#6a3df0]";
+const boxClass = "h-[1.15rem] w-[1.15rem] shrink-0 accent-[#6a3df0]";
+// Same height, border and corner as the date and country fields above, so the rows read as part of the same form.
+const rowClass = "flex min-h-11 items-center gap-2 rounded-[0.9rem] border border-[#ddd6f7] bg-white ps-3 pe-2 text-[0.88rem] leading-snug text-[#15153f]";
 
 function ReadLink({ doc }: { doc: LegalDocId }) {
   const { t } = useT();
   return (
-    <button type="button" onClick={() => openLegalDoc(doc)} className="-my-1 shrink-0 py-1 ps-1 text-[0.8rem] font-semibold text-[#6a3df0] underline underline-offset-2">
+    <button
+      type="button"
+      onClick={() => openLegalDoc(doc)}
+      className="flex h-8 shrink-0 items-center rounded-full bg-[#efebfd] px-3.5 text-[0.82rem] font-bold text-[#5a2ee0] transition active:scale-95"
+    >
       {t("legal.read")}
     </button>
   );
@@ -136,18 +142,18 @@ function ReadLink({ doc }: { doc: LegalDocId }) {
 export function ConsentChecks({ terms, privacy, onTerms, onPrivacy }: { terms: boolean;privacy: boolean;onTerms: (v: boolean) => void;onPrivacy: (v: boolean) => void }) {
   const { t } = useT();
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-start gap-2 text-[0.8rem] leading-snug text-[#3b3a66]">
-        <label className="flex flex-1 items-start gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className={rowClass}>
+        <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
           <input type="checkbox" checked={terms} onChange={(event) => onTerms(event.target.checked)} className={boxClass} />
-          <span>{t("age.terms")}</span>
+          <span className="min-w-0">{t("age.terms")}</span>
         </label>
         <ReadLink doc="terms" />
       </div>
-      <div className="flex items-start gap-2 text-[0.8rem] leading-snug text-[#3b3a66]">
-        <label className="flex flex-1 items-start gap-2">
+      <div className={rowClass}>
+        <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
           <input type="checkbox" checked={privacy} onChange={(event) => onPrivacy(event.target.checked)} className={boxClass} />
-          <span>{t("age.privacy")}</span>
+          <span className="min-w-0">{t("age.privacy")}</span>
         </label>
         <ReadLink doc="privacy" />
       </div>
