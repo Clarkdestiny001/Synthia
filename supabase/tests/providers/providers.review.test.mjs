@@ -881,3 +881,92 @@ test("memory writer: reminder requests are never written, refreshed or kept as t
   assert.deepEqual(out.openThreads, ["waiting to hear back about a job"]);
   assert.ok(memoryLib.buildLearnSystem("Mira").includes("Requests for a reminder"));
 });
+
+// ============================================================================ the words after a draft, and quiet hours
+async function draftTurn({ now = NOW_MS, userText = "Remind me in five minutes to check on work.", args, propose, afterTool }) {
+  const { chatHandler } = await fresh();
+  mock.timers.reset();
+  mock.timers.enable({ apis: ["Date"], now });
+  const w = world({
+    history: [], userText, memories: [],
+    rpc: { proactive_propose: propose },
+    groq: (b, i) => (i === 1 ? toolCall(args) : afterTool(b, i)),
+  });
+  const res = await chatHandler(chatReq());
+  const data = await res.json();
+  return { w, data };
+}
+const workArgs = { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-26T13:05" };
+const okDraft = (extra = {}) => (a) => json({ ok: true, due_local: "Sat 26 Dec 13:05", title: a.p_title, needs_confirmation: true, quiet_conflict: false, ...extra });
+const tooBusy = () => json({ error: { message: "slow down", type: "tokens", code: "rate_limit_exceeded" } }, 429);
+const REFUSAL_TEXT = "I'm not able to set reminders here. You can create one in your Profile or Notifications section.";
+
+test("draft path: a successful draft reaches the reply, which points at the card and is saved only by Confirm", async () => {
+  const { w, data } = await draftTurn({ args: workArgs, propose: okDraft(), afterTool: () => groqOk("Done, check the card below and tap Confirm.") });
+  assert.equal(proposed(w).length, 1);
+  assert.equal(data.text, "Done, check the card below and tap Confirm.", "a good reply is kept as written");
+  assert.equal(w.rpc.filter((r) => /confirm/.test(r.name)).length, 0);
+});
+
+test("draft path: if a backup model says it cannot set reminders after a successful draft, the reply is replaced with the truth", async () => {
+  const { w, data } = await draftTurn({
+    args: workArgs, propose: okDraft(),
+    afterTool: (b, i) => (i === 2 ? tooBusy() : groqOk(REFUSAL_TEXT)),
+  });
+  assert.equal(proposed(w).length, 1, "the draft exists");
+  assert.ok(!/not able to set|Profile|Notifications/i.test(data.text), data.text);
+  assert.ok(data.text.includes("I've prepared a reminder") && data.text.includes("Check on work") && data.text.includes("1:05 PM") && /Confirm/.test(data.text));
+  assert.ok(/not saved yet/.test(data.text), "it does not claim the reminder is set");
+});
+
+test("draft path: a reply that never points at the card after a successful draft is replaced too", async () => {
+  const { data } = await draftTurn({ args: workArgs, propose: okDraft(), afterTool: () => groqOk("Sure thing, talk soon!") });
+  assert.ok(data.text.includes("I've prepared a reminder") && /card/.test(data.text));
+});
+
+test("quiet hours: the requested time and the adjusted delivery time are both named, and nothing is called saved", async () => {
+  // 00:56 in Lagos. Five minutes later is 01:01, inside the default quiet hours (22:00 to 08:00).
+  const quiet = okDraft({ due_local: "Sat 26 Dec 01:01", quiet_conflict: true, quiet_end_local: "Sat 26 Dec 08:00" });
+  const { w, data } = await draftTurn({
+    now: Date.parse("2026-12-25T23:56:00Z"),
+    args: { ...workArgs, send_at_local: "2026-12-26T01:01" }, propose: quiet,
+    afterTool: (b, i) => (i === 2 ? tooBusy() : groqOk(REFUSAL_TEXT)),
+  });
+  const saved = proposed(w);
+  assert.equal(saved[0].p_due_local, "2026-12-26T01:01", "the draft keeps the requested time. The card and the database own the adjustment");
+  assert.ok(data.text.includes("You asked for 1:01 AM"), data.text);
+  assert.ok(data.text.includes("inside your quiet hours") && data.text.includes("8:00 AM"), data.text);
+  assert.ok(/Nothing is saved until you choose/.test(data.text));
+  assert.ok(!/Profile|Notifications|not able to set/i.test(data.text));
+});
+
+test("quiet hours: a good model reply is kept, and the quiet hours fact is added only when it left it out", async () => {
+  const quiet = okDraft({ due_local: "Sat 26 Dec 01:01", quiet_conflict: true, quiet_end_local: "Sat 26 Dec 08:00" });
+  const base = { now: Date.parse("2026-12-25T23:56:00Z"), args: { ...workArgs, send_at_local: "2026-12-26T01:01" }, propose: quiet };
+  const kept = await draftTurn({ ...base, afterTool: () => groqOk("It is late, so the card will let you choose around your quiet hours. Tap Confirm there.") });
+  assert.equal(kept.data.text, "It is late, so the card will let you choose around your quiet hours. Tap Confirm there.");
+  const added = await draftTurn({ ...base, afterTool: () => groqOk("Check the card and tap Confirm.") });
+  assert.ok(added.data.text.startsWith("Check the card and tap Confirm.") && added.data.text.includes("You asked for 1:01 AM") && added.data.text.includes("8:00 AM"));
+});
+
+test("draft text helpers: clock times, next-day quiet end, check-ins, and no change when no draft", async () => {
+  const { reminderLib: g } = await fresh();
+  const draft = { kind: "reminder", title: "Check on work", requestedLocal: "2026-12-26T23:30", quietConflict: true, quietEndLabel: "Sun 27 Dec 08:00" };
+  assert.ok(g.draftAcknowledgement(draft).includes("You asked for 11:30 PM") && g.draftAcknowledgement(draft).includes("Sun 27 Dec, 8:00 AM"));
+  assert.equal(g.clock12(0, 5), "12:05 AM");
+  assert.equal(g.clock12(12, 0), "12:00 PM");
+  assert.equal(g.clock12(25, 0), null);
+  assert.ok(g.draftAcknowledgement({ ...draft, kind: "follow_up", quietConflict: false, quietEndLabel: null }).includes("a check-in"));
+});
+
+test("reminder card: the sentence, the main button and the saved time all use the delivery time inside quiet hours", async () => {
+  const { cardTimes } = await fresh();
+  const quiet = { kind: "reminder", dueAt: "2026-12-26T00:13:00Z", eventAt: null, quietConflict: true, quietEndAt: "2026-12-26T07:00:00Z" };
+  assert.equal(cardTimes.quietEndWorks(quiet), true);
+  assert.equal(cardTimes.shownSendAt(quiet), quiet.quietEndAt, "the sentence names what the main button schedules");
+  const normal = { ...quiet, quietConflict: false, quietEndAt: null };
+  assert.equal(cardTimes.shownSendAt(normal), normal.dueAt);
+  const tooLate = { ...quiet, eventAt: "2026-12-26T07:02:00Z" };
+  assert.equal(cardTimes.quietEndWorks(tooLate), false, "no quiet end button when it would leave no room before the event");
+  assert.equal(cardTimes.shownSendAt(tooLate), tooLate.dueAt);
+});

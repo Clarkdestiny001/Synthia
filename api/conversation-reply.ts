@@ -23,7 +23,7 @@ import {
 } from "./_lib/longform";
 import { formatContinuity, formatMemories, queryTerms, type ContinuityRow, type RetrievedMemory } from "./_lib/memory";
 import { analyzeConversation } from "./_lib/adaptive";
-import { checkReminderAgainstChat, stripReminderSentences, withoutReminderNotes, isReminderNote, type ReminderChat } from "./_lib/reminderGuard";
+import { checkReminderAgainstChat, reconcileDraftReply, stripReminderSentences, withoutReminderNotes, isReminderNote, type DraftNote, type ReminderChat } from "./_lib/reminderGuard";
 import { requireEligible, providerAccess, providerPermitted, type PolicyResult } from "./_lib/policy";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
@@ -378,6 +378,8 @@ interface ToolResult {
 interface ToolKit {
   defs: unknown[];
   run: (name: string, args: Record<string, unknown>) => Promise<ToolResult>;
+  /** Reminder tool only: what was prepared in this request, if anything. */
+  draft?: () => DraftNote | null;
 }
 
 const TOOL_DEFS = [
@@ -664,6 +666,7 @@ const SCHEDULE_ERRORS: Record<string, string> = {
 };
 
 function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: string, chat: ReminderChat): ToolKit {
+  let prepared: DraftNote | null = null;
   async function run(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (name !== "propose_schedule") return { ok: false, message: "That action is not available." };
     const kind = text(args.kind, 12);
@@ -709,6 +712,13 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
         quiet_end_local?: string;
       };
       if (result.ok) {
+        prepared = {
+          kind,
+          title: result.title ?? title,
+          requestedLocal: due,
+          quietConflict: Boolean(result.quiet_conflict),
+          quietEndLabel: result.quiet_conflict && result.quiet_end_local ? result.quiet_end_local : null,
+        };
         const quiet = result.quiet_conflict
           ? ` That time is inside the person's quiet hours, so the card will ask them to choose the end of quiet hours (${result.quiet_end_local}) or another time. Mention that briefly.`
           : "";
@@ -723,7 +733,7 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
       return { ok: false, message: "Nothing was prepared: could not reach the system." };
     }
   }
-  return { defs: SCHEDULE_TOOL_DEFS, run };
+  return { defs: SCHEDULE_TOOL_DEFS, run, draft: () => prepared };
 }
 
 /** Is the person open to proactive messages from this character? Read as the person, so row level security applies. */
@@ -1164,6 +1174,9 @@ async function handlePost(req: Request): Promise<Response> {
     let text = result.text;
     if (continuing) text = shapeManualContinuation(continuing, text);
     text = isSynthia ? guardClaims(text, Boolean(result.toolOk)) : guardScheduleClaims(text, Boolean(result.toolOk));
+    // A draft was prepared in this request: the words must match it, whichever model wrote them.
+    const prepared = !isSynthia && result.toolOk ? toolKit?.draft?.() ?? null : null;
+    if (prepared) text = reconcileDraftReply(text, prepared);
     // Sources come only from what the provider really did.
     const evidence = searchActive && result.evidence ? result.evidence : null;
     if (evidence) text = finishSearchedText({ text, evidence, truncated: result.truncated });

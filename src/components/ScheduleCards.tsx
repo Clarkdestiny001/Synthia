@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { proactiveRepository, proactiveError, formatWhen, toLocalInput, type Schedule } from "../proactive/proactive.repository";
 import { useT } from "../i18n";
+import { quietEndWorks as quietEndOk, shownSendAt } from "../proactive/cardTimes";
 
 interface ScheduleCardsProps {
   drafts: Schedule[];
@@ -32,15 +33,14 @@ function Card({ draft, characterName, onChanged }: { draft: Schedule; characterN
 
   const isReminder = draft.kind === "reminder";
   // The end of quiet hours is only offered when it still leaves room before the event.
-  const quietEndWorks =
-    draft.quietConflict &&
-    draft.quietEndAt &&
-    (!isReminder || !draft.eventAt || Date.parse(draft.eventAt) >= Date.parse(draft.quietEndAt) + 5 * 60e3);
+  const quietEndWorks = quietEndOk(draft);
 
   // The title is set in bold, wherever the language puts it in the sentence.
   const sentence = t(isReminder ? "proactive.card.reminderLine" : "proactive.card.checkinLine", {
     name: characterName,
-    when: formatWhen(draft.dueAt),
+    // Inside quiet hours the sentence names the delivery time the main button schedules. The time that was asked for
+    // is named, as unusable, by the quiet hours notice below.
+    when: formatWhen(shownSendAt(draft)),
     title: "\u0001",
   }).split("\u0001");
 

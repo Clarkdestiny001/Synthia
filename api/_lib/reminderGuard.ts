@@ -139,3 +139,67 @@ export function checkReminderAgainstChat(title: string, sendAtLocal: string, cha
   }
   return { ok: true, sendAtLocal, corrected: false };
 }
+
+// ---------------------------------------------------------------------------
+// The words the person reads after a draft was prepared
+// ---------------------------------------------------------------------------
+export interface DraftNote {
+  kind: "reminder" | "follow_up";
+  title: string;
+  /** The time that was asked for, on the person's clock: YYYY-MM-DDTHH:MM. */
+  requestedLocal: string;
+  quietConflict: boolean;
+  /** From the database, for example "Sat 26 Dec 08:00". Only when quietConflict. */
+  quietEndLabel: string | null;
+}
+
+/** 13:05 becomes "1:05 PM". Null when it is not a clock time. */
+export function clock12(hh: number, mm: number): string | null {
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return `${hh % 12 === 0 ? 12 : hh % 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
+}
+
+function requestedClock(local: string): string {
+  const m = /T(\d{2}):(\d{2})$/.exec(local);
+  return (m && clock12(Number(m[1]), Number(m[2]))) || local;
+}
+
+/** "Sat 26 Dec 08:00" becomes "8:00 AM", with the day when it is not the requested day. */
+function quietEndClock(label: string, requestedLocal: string): string {
+  const m = /^(\w{3} (\d{1,2}) \w{3}) (\d{2}):(\d{2})$/.exec(label.trim());
+  if (!m) return label;
+  const time = clock12(Number(m[3]), Number(m[4]));
+  if (!time) return label;
+  const sameDay = Number(m[2]) === Number(requestedLocal.slice(8, 10));
+  return sameDay ? time : `${m[1]}, ${time}`;
+}
+
+const REFUSAL =
+  /\b(?:not able|unable|can'?t|cannot|can not|couldn'?t)\b[^.!?\n]{0,40}\bset(?:ting)?\b[^.!?\n]{0,25}\b(?:reminders?|check[- ]?ins?)\b|\bprofile\b[^.!?\n]{0,30}\bnotifications?\b/i;
+const MENTIONS_CARD = /\bcard\b|\bconfirm/i;
+const MENTIONS_QUIET = /\bquiet\b/i;
+
+function quietPart(draft: DraftNote): string {
+  const asked = `You asked for ${requestedClock(draft.requestedLocal)}, but that falls inside your quiet hours, so nothing can be sent then.`;
+  return draft.quietEndLabel
+    ? `${asked} The card below offers ${quietEndClock(draft.quietEndLabel, draft.requestedLocal)} instead, or you can pick another time. Nothing is saved until you choose on the card.`
+    : `${asked} Use the card below to pick another time. Nothing is saved until you choose on the card.`;
+}
+
+/** What is true after a draft was prepared: not saved yet, the card decides, and (in quiet hours) which time was asked for. */
+export function draftAcknowledgement(draft: DraftNote): string {
+  const what = draft.kind === "reminder" ? "a reminder" : "a check-in";
+  if (draft.quietConflict) return `I've prepared ${what} for "${draft.title}". ${quietPart(draft)}`;
+  return `I've prepared ${what} for "${draft.title}" at ${requestedClock(draft.requestedLocal)}. It is not saved yet: check the card below and tap Confirm.`;
+}
+
+/**
+ * A model that never saw the tool result (a backup model that took over) can say the opposite of what happened.
+ * After a successful draft, a refusal or a reply that never points at the card is replaced by the true statement.
+ * A good reply is kept, with the quiet hours fact added when it left it out.
+ */
+export function reconcileDraftReply(text: string, draft: DraftNote): string {
+  if (REFUSAL.test(text) || !MENTIONS_CARD.test(text)) return draftAcknowledgement(draft);
+  if (draft.quietConflict && !MENTIONS_QUIET.test(text)) return `${text}\n\n${quietPart(draft)}`;
+  return text;
+}

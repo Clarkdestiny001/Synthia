@@ -11,3 +11,4 @@ export * as policyLib from "../../api/_lib/policy";
 export * as schedulerLib from "../../api/run-schedules";
 export { default as memoryRoute } from "../../api/memory";
 export * as reminderLib from "../../api/_lib/reminderGuard";
+export * as cardTimes from "../../src/proactive/cardTimes";
