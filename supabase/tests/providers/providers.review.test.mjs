@@ -741,13 +741,78 @@ test("reminder: even if the model reaches for the BTS subject, the draft is refu
   assert.ok(toolMessage.includes("Nothing was prepared") && toolMessage.includes("ONE short question"), "the model is told to ask");
 });
 
-test("reminder: a right subject with the wrong time is refused, and the exact local time is given back", async () => {
+test("reminder: a right subject with a wrongly worked out time is corrected to what the person asked for, not refused", async () => {
   const w = await reminderTurn({
     history: workChat, userText: "Can you do it", memories: [],
-    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-27T09:00" },
+    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-27T09:00", event_local: "2026-12-27T10:00" },
   });
-  assert.deepEqual(proposed(w), []);
-  assert.ok(JSON.stringify(w.groq[1]?.messages ?? []).includes("2026-12-26T13:05"));
+  const saved = proposed(w);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].p_due_local, "2026-12-26T13:05", "five minutes from now, on the person's clock");
+  assert.equal(saved[0].p_event_local, null);
+  assert.equal(saved[0].p_title, "Check on work");
+});
+
+test("reminder: the exact production message is a reminder request and reaches the tool, with the tool attached", async () => {
+  const w = await reminderTurn({
+    history: [], userText: "Remind me in five minutes to check on work.", memories: [BTS_NOTE],
+    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-26T08:00" },
+  });
+  assert.ok(JSON.stringify(w.groq[0].tools).includes("propose_schedule"), "the tool is registered for the character");
+  const system = systemOf(w.groq[0]);
+  assert.ok(system.includes("Reminders and check-ins (use judgement"), "the reminder rules are in the prompt");
+  assert.ok(!system.includes("You cannot set reminders"), "the character is not told it cannot set reminders");
+  assert.ok(!system.includes("Profile, Notifications") || !/cannot set reminders/.test(system));
+  const saved = proposed(w);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].p_title, "Check on work");
+  assert.equal(saved[0].p_due_local, "2026-12-26T13:05");
+});
+
+test("reminder: nothing is saved by the model alone. Only a draft is made, and the reply is told to ask for the Confirm tap", async () => {
+  const w = await reminderTurn({
+    history: [], userText: "Remind me in five minutes to check on work.", memories: [],
+    args: { kind: "reminder", event_title: "Check on work", send_at_local: "2026-12-26T13:05" },
+  });
+  assert.deepEqual([...new Set(w.rpc.filter((r) => /proactive|schedul/.test(r.name)).map((r) => r.name))], ["proactive_propose"], "no confirm, no scheduler call");
+  const toolMessage = JSON.stringify(w.groq[1]?.messages ?? []);
+  assert.ok(toolMessage.includes("NOT saved yet") && toolMessage.includes("Confirm"));
+});
+
+test("reminder: when Groq is busy and a backup model answers, it is NOT told reminders are impossible and gets no Profile or Notifications advice", async () => {
+  const { chatHandler } = await fresh();
+  mock.timers.enable({ apis: ["Date"], now: NOW_MS });
+  const w = world({
+    history: [], userText: "Remind me in five minutes to check on work.", memories: [],
+    groq: () => json({ error: { message: "slow down", type: "tokens", code: "rate_limit_exceeded" } }, 429, { "retry-after": "1" }),
+    gemini: () => geminiOk("I could not set that just now. Send it again in a moment."),
+  });
+  const res = await chatHandler(chatReq());
+  await res.text();
+  assert.ok(w.gemini.length >= 1, "the backup model answered");
+  const prompt = String(w.gemini[0].systemInstruction.parts[0].text);
+  assert.ok(!prompt.includes("You cannot set reminders"), "the old refusal text is gone");
+  assert.ok(!prompt.includes("look at Profile, Notifications"));
+  assert.ok(prompt.includes("do work in this chat") && prompt.includes("send the request again"));
+  assert.ok(prompt.includes("never say anything was set") || prompt.includes("never say anything was set, saved or scheduled"));
+});
+
+test("reminder: with reminders really switched off, the honest refusal text still applies", async () => {
+  const { chatHandler } = await fresh();
+  const w = world({
+    history: [], userText: "Remind me in five minutes to check on work.", memories: [],
+    rpc: {},
+    groq: () => groqOk("ok"),
+  });
+  const base = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/rest/v1/proactive_settings")) return json([{ enabled: false, paused_until: null }]);
+    return base(input, init);
+  };
+  const res = await chatHandler(chatReq());
+  await res.text();
+  assert.ok(systemOf(w.groq[0]).includes("You cannot set reminders"));
+  assert.equal(w.groq[0].tools, undefined);
 });
 
 test("reminder: 'Can you do it' with no visible request gets no invented reminder, and the prompt says to ask", async () => {

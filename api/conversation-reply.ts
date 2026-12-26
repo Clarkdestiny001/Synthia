@@ -668,8 +668,8 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
     if (name !== "propose_schedule") return { ok: false, message: "That action is not available." };
     const kind = text(args.kind, 12);
     const title = text(args.event_title, 80);
-    const due = text(args.send_at_local, 20);
-    const event = text(args.event_local, 20);
+    let due = text(args.send_at_local, 20);
+    let event = text(args.event_local, 20);
     if (kind !== "reminder" && kind !== "follow_up") return { ok: false, message: "Nothing was prepared: unknown kind." };
     if (!title) return { ok: false, message: "Nothing was prepared: the event needs a short name." };
     if (!LOCAL_TIME.test(due) || (event && !LOCAL_TIME.test(event))) {
@@ -682,11 +682,13 @@ function makeScheduleToolKit(user: AuthedUser, sessionId: string, timeZone: stri
       return {
         ok: false,
         message:
-          grounded.reason === "subject_not_in_chat"
-            ? "Nothing was prepared: that subject is not something the person said in this chat. Never take a reminder's subject or time from your notes or from older chats. Ask the person ONE short question: what should the reminder be about, and when? Do not call the tool again until they answer."
-            : `Nothing was prepared: the person asked for a time counted from now, which is ${grounded.expectedLocal}. Call propose_schedule again with send_at_local exactly ${grounded.expectedLocal}.`,
+          "Nothing was prepared: that subject is not something the person said in this chat. Never take a reminder's subject or time from your notes or from older chats. Ask the person ONE short question: what should the reminder be about, and when? Do not call the tool again until they answer.",
       };
     }
+    if (grounded.corrected) console.log("[api/conversation-reply] propose_schedule time set from the person's own words");
+    due = grounded.sendAtLocal;
+    // An event time worked out for a "from now" request would no longer fit, so it is left out.
+    if (grounded.corrected) event = "";
     try {
       const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/proactive_propose`, {
         method: "POST",
@@ -993,6 +995,7 @@ async function handlePost(req: Request): Promise<Response> {
     probeNotice: probeLevel === 1,
     // Read from the chat itself on every message. Nothing is stored.
     adaptive: analyzeConversation(history, context.userMessage),
+    scheduleOn,
     longOutput: tier === "code" && !continuing,
     continuing: continuing ? { language: continuing.language } : undefined,
   };

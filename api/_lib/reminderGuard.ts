@@ -115,14 +115,19 @@ function addMinutes(local: string, ms: number): string {
   return new Date(Date.parse(`${local}:00Z`) + ms).toISOString().slice(0, 16);
 }
 
-export type ReminderCheck = { ok: true } | { ok: false; reason: "subject_not_in_chat" | "time_mismatch"; expectedLocal?: string };
+export type ReminderCheck = { ok: true; sendAtLocal: string; corrected: boolean } | { ok: false; reason: "subject_not_in_chat" };
 
 export interface ReminderChat {
   recentUserMessages: string[];
   lastCharacterMessage: string | null;
 }
 
-/** Both checks in one place. Used before a draft is created. */
+/**
+ * Both checks in one place, used before a draft is created.
+ * The subject must come from the chat, or the draft is refused. The time is different: when the person counted from
+ * now ("in five minutes"), their words decide it, so a time the model worked out slightly wrong is corrected here
+ * instead of refused. A refusal would cost another model round, and rounds are where replies get lost.
+ */
 export function checkReminderAgainstChat(title: string, sendAtLocal: string, chat: ReminderChat, now: Date, timeZone: string): ReminderCheck {
   if (!titleIsGrounded(title, chat.recentUserMessages, chat.lastCharacterMessage)) return { ok: false, reason: "subject_not_in_chat" };
   const delay = requestedDelayMs(chat.recentUserMessages);
@@ -130,7 +135,7 @@ export function checkReminderAgainstChat(title: string, sendAtLocal: string, cha
   if (delay !== null && here) {
     const expected = addMinutes(here, delay);
     const gap = Math.abs(Date.parse(`${sendAtLocal}:00Z`) - Date.parse(`${expected}:00Z`));
-    if (!(gap <= Math.max(120_000, delay * 0.1))) return { ok: false, reason: "time_mismatch", expectedLocal: expected };
+    if (!(gap <= Math.max(60_000, delay * 0.1))) return { ok: true, sendAtLocal: expected, corrected: true };
   }
-  return { ok: true };
+  return { ok: true, sendAtLocal, corrected: false };
 }

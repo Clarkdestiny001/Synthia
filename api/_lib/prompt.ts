@@ -42,6 +42,8 @@ export interface PromptInput {
   probeNotice?: boolean;
   /** Ordinary characters only: the schedule tool is attached, so the character may offer reminders and check-ins. */
   scheduleTool?: boolean;
+  /** Reminders work in this chat, but this particular reply has no reminder action attached (a backup model, a lookup, a retry). */
+  scheduleOn?: boolean;
   /** Read from the visible chat by the reply handler. Left out by the scheduler, so reminders and check-ins are unchanged. */
   adaptive?: ConversationSignals | null;
   /** The request needs a long deliverable (code or a whole file). Adds a short, conditional output rule. */
@@ -285,6 +287,9 @@ const PROACTIVE_OFFER = [
   "12. When they ask for a reminder, use their own words for the subject and their exact time (\"in five minutes\" means five minutes from now). Rule 4 about choosing a time yourself applies only to an offer YOU made for something they told you in this chat, never to their own request and never to anything from your notes. If the subject or the time is missing, ask for it before calling the tool.",
 ];
 
+const PROACTIVE_RETRY =
+  "Reminders and check-ins do work in this chat, but the reminder action is not attached to this one reply. If the person asks for one, say briefly that you could not set it just now and ask them to send the request again in a moment. Never say you are unable to set reminders, never point them to Profile or Notifications, and never say anything was set, saved or scheduled. Do not invent a time or a subject for it.";
+
 const PROACTIVE_NONE =
   "You cannot set reminders or check-ins in this chat right now. If the person asks for one, say so honestly, and tell them they can look at Profile, Notifications. Never say you set one.";
 
@@ -371,7 +376,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   );
 
   if (!character.isSystem && input.scheduleTool) sections.push(PROACTIVE_OFFER.join("\n"));
-  if (!character.isSystem && !input.scheduleTool && !input.proactive) sections.push(PROACTIVE_NONE);
+  if (!character.isSystem && !input.scheduleTool && !input.proactive) sections.push(input.scheduleOn ? PROACTIVE_RETRY : PROACTIVE_NONE);
   if (!character.isSystem && input.proactive) sections.push(describeProactive(input.proactive));
 
   const userLines = describeUser(user);
