@@ -25,6 +25,7 @@ import { formatContinuity, formatMemories, queryTerms, type ContinuityRow, type 
 import { analyzeConversation } from "./_lib/adaptive";
 import { checkReminderAgainstChat, reconcileDraftReply, stripReminderSentences, withoutReminderNotes, isReminderNote, type DraftNote, type ReminderChat } from "./_lib/reminderGuard";
 import { requireEligible, providerAccess, providerPermitted, type PolicyResult } from "./_lib/policy";
+import { trackUsage } from "./_lib/usage";
 import { PROBE_REPLIES, classifyProbe, type ProbeCategory } from "./_lib/probes";
 import {
   BUDGETS,
@@ -876,6 +877,8 @@ async function handlePost(req: Request): Promise<Response> {
 
   const gate = await requireEligible(req, user.id, "chat", "chat");
   if (!gate.ok) return gate.response;
+  // Counts this request for billing (shadow mode: it only records, it never limits). Never waits, never fails the reply.
+  trackUsage(user.id, "chat", 1);
 
   console.log("[api/conversation-reply] config check", { groq: hasProvider("groq"), gemini: hasProvider("gemini") });
   if (!hasProvider("groq") && !hasProvider("gemini")) {

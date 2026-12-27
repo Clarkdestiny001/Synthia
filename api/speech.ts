@@ -9,6 +9,7 @@
 // Nothing the person said or heard is logged here. Only a status code is, when Cartesia fails.
 
 import { requireEligible, providerPermitted } from "./_lib/policy";
+import { trackUsage } from "./_lib/usage";
 import { TIMEOUTS, fetchAuthUser, classifyStatus, classifyThrown, logAttempt, parseRetryAfter } from "./_lib/providerCall";
 
 export const config = { runtime: "edge" };
@@ -130,6 +131,8 @@ export default async function handler(req: Request): Promise < Response > {
     }
     const request = parseSpeechRequest(body);
     if (!request) return json({ error: "invalid_request" }, 400);
+    // Counts the characters for billing (shadow mode: it only records, it never limits). Never waits, never fails the audio.
+    trackUsage(userId, "voice", request.text.length);
     
     // One call, no repeat: it is started by a tap, billed per character, and a Free plan answers a busy moment with an
     // immediate 429 that a repeat would only hit again. The person can tap again.
