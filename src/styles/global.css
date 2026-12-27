@@ -187,3 +187,20 @@ body {
 .breathing-dot {
   animation: breathing 1.6s var(--ease-out) infinite;
 }
+/* Skeleton loading shapes: a soft block with a slow light sweep. The global reduced-motion rule above stops the sweep. */
+.skeleton {
+  background-color: var(--bg-elevated);
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 10%, transparent) 50%, transparent 70%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}

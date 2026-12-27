@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { CharacterTilesSkeleton } from "../components/Skeleton";
 import { useT } from "../i18n";
 import type { TranslationKey } from "../i18n";
 import { CharacterPortrait } from "../components/CharacterPortrait";
@@ -12,6 +13,8 @@ import "../styles/home.css";
 interface HomeScreenProps {
   characters: CharacterPreview[];
   ownCharacters: CharacterPreview[];
+  /** True while the character list is still loading, so an empty list is not mistaken for "no characters". */
+  charactersLoading?: boolean;
   /** First name shown in the greeting. */
   userName?: string;
   /** Needed for "Continue chatting" and "Recent activity". Signed out, those parts are simply not shown. */
@@ -179,7 +182,7 @@ function Row({ children }: { children: ReactNode }) {
   return <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1">{children}</div>;
 }
 
-export function HomeScreen({ characters, ownCharacters, userName, userId, onNavigate, onOpenCharacter, onOpenConversation }: HomeScreenProps) {
+export function HomeScreen({ characters, ownCharacters, charactersLoading, userName, userId, onNavigate, onOpenCharacter, onOpenConversation }: HomeScreenProps) {
   const { t } = useT();
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -376,7 +379,10 @@ export function HomeScreen({ characters, ownCharacters, userName, userId, onNavi
             )
           )}
 
-          {ownCharacters.length === 0 && discoverCharacters.length === 0 && (
+          {ownCharacters.length === 0 && discoverCharacters.length === 0 && charactersLoading && (
+            <CharacterTilesSkeleton count={4} label={t("common.loading")} />
+          )}
+          {ownCharacters.length === 0 && discoverCharacters.length === 0 && !charactersLoading && (
             <p className="h-sub text-body">{t("home.noCharacters")}</p>
           )}
         </section>

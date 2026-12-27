@@ -88,14 +88,14 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
       <main className="enter-rise mx-auto flex max-w-xl flex-col gap-5 px-4 pb-12 pt-4">
         {view === null && (
           <>
-            <div className="flex flex-col items-center gap-1 text-center">
-              <button type="button" onClick={() => setPictureOpen(true)} aria-label={t("profile.changePicture")} className="relative mb-1 rounded-full active:scale-95">
-                <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? "?"} className="h-16 w-16 text-[1.6rem]" />
-                <span aria-hidden="true" className="absolute -bottom-0.5 -end-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--bg-elevated)] bg-[var(--bg-elevated)] text-accent shadow-sm">
+            <div className="flex flex-col items-center gap-1 rounded-3xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-6 text-center shadow-sm">
+              <button type="button" onClick={() => setPictureOpen(true)} aria-label={t("profile.changePicture")} className="relative mb-2 rounded-full active:scale-95">
+                <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? "?"} className="h-20 w-20 text-[2rem]" />
+                <span aria-hidden="true" className="absolute -bottom-0.5 -end-0.5 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--bg-elevated)] bg-accent-strong text-white shadow-sm">
                   <CameraIcon className="h-4 w-4" />
                 </span>
               </button>
-              <p className="text-[1.1rem] font-semibold text-text-primary">{profile.name ?? t("profile.yourProfile")}</p>
+              <p className="max-w-full truncate text-[1.2rem] font-semibold text-text-primary">{profile.name ?? t("profile.yourProfile")}</p>
               <p className="max-w-full truncate text-[0.9rem] text-text-secondary">{user?.email ?? ""}</p>
             </div>
 
@@ -132,7 +132,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
             <button
               type="button"
               onClick={() => void signOut().then(onBack)}
-              className="flex min-h-[2.75rem] items-center justify-center gap-2 px-5 py-2.5 text-body font-semibold text-coral active:scale-[0.98]"
+              className="flex min-h-[3.5rem] w-full items-center justify-center gap-2 rounded-3xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-5 py-2.5 text-body font-semibold text-coral shadow-sm active:scale-[0.98]"
             >
               <LogOutIcon className="h-[1.1rem] w-[1.1rem]" />
               {t("profile.signOut")}

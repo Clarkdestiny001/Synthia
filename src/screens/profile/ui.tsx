@@ -4,13 +4,13 @@ import { useT } from "../../i18n";
 
 export type IconComponent = ComponentType<{ className?: string }>;
 
-/** A titled group of rows. Titles are small capitals; rows are separated by thin dividers. */
+/** A titled group of rows. The title is small capitals above a soft rounded card that holds the rows. */
 export function Section({ title, hint, children }: { title?: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-1.5">
-      {title && <p className="px-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-tertiary">{title}</p>}
-      <div className="border-y border-[var(--glass-1-border)]">{children}</div>
-      {hint && <p className="px-1 text-[0.8rem] leading-snug text-text-tertiary">{hint}</p>}
+    <section className="flex flex-col gap-2">
+      {title && <p className="px-3 text-[0.75rem] font-semibold uppercase tracking-wider text-text-tertiary">{title}</p>}
+      <div className="overflow-hidden rounded-3xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] shadow-sm">{children}</div>
+      {hint && <p className="px-3 text-[0.8rem] leading-snug text-text-tertiary">{hint}</p>}
     </section>
   );
 }
@@ -32,7 +32,9 @@ export function Row({
   const { t } = useT();
   const content = (
     <>
-      <Icon className="h-5 w-5 shrink-0 text-accent" />
+      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_13%,transparent)] text-accent">
+        <Icon className="h-5 w-5" />
+      </span>
       <span className="min-w-0 flex-1 text-start">
         <span className="block text-body font-medium text-text-primary">{label}</span>
         {value && <span className="block truncate text-[0.8rem] text-text-tertiary">{value}</span>}
@@ -45,12 +47,13 @@ export function Row({
       {onClick && <ChevronRightIcon className="h-4 w-4 shrink-0 text-text-tertiary" />}
     </>
   );
-  const base = "flex min-h-[2.9rem] w-full items-center gap-3 border-b border-[var(--glass-1-border)] px-1 py-2 last:border-b-0";
+  const base =
+    "relative flex min-h-[3.5rem] w-full items-center gap-3 px-4 py-2.5 after:absolute after:bottom-0 after:end-0 after:start-[4.25rem] after:h-px after:bg-[var(--glass-1-border)] last:after:hidden";
   return onClick ? (
     <button
       type="button"
       onClick={onClick}
-      className={`${base} transition duration-fast ease-out active:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]`}
+      className={`${base} transition duration-fast ease-out active:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]`}
     >
       {content}
     </button>

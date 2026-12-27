@@ -173,7 +173,7 @@ const terms: LegalDocument = {
         },
         {
           kind: "p",
-          text: "You can stop using Synthia at any time. There is no delete-account button yet. To ask for your account and data to be deleted, email the contact address above.",
+          text: "You can stop using Synthia at any time, and you can delete your account yourself in the app: Profile, Account details, Delete account. Deleting it is permanent.",
         },
       ],
     },
@@ -413,22 +413,22 @@ const privacy: LegalDocument = {
           items: [
             "edit your profile details and remove your profile picture,",
             "view and delete individual memories, remove memory sharing and pause new memories,",
-            "delete unfinished character drafts.",
+            "delete unfinished character drafts,",
+            "delete your account (Profile, Account details, Delete account).",
           ],
         },
         { kind: "p", text: "Only the operator can do the rest, because the app has no buttons for them yet:" },
         {
           kind: "list",
           items: [
-            "delete a chat, a finished character or its avatar picture, a reminder or a report,",
-            "delete your account,",
+            "delete a chat, a finished character or its avatar picture, a reminder or a report, without deleting the whole account,",
             "give you a copy of your data (there is no export tool, so it would be prepared by hand),",
             "correct your date of birth or country.",
           ],
         },
         {
           kind: "p",
-          text: "To make a request, email " + PENDING.contactEmail + " from the address you registered with, so the request can be matched to your account. Requests are handled by one person by hand. No response time has been set. Deleting an account removes your chats, memories, characters, reminders, reports and account records. Uploaded files and avatar pictures are removed separately. Age and eligibility records are stored apart from the account and are not removed automatically, so say in your request if you want them handled too.",
+          text: "To make a request, email " + PENDING.contactEmail + " from the address you registered with, so the request can be matched to your account. Requests are handled by one person by hand. No response time has been set. When you delete your account in the app, it removes your sign-in, chats, memories, characters, reminders, reports, feedback and the age, country and acceptance records tied to the account, and your uploaded pictures and files. Characters you made are deleted for everyone, including other people's chats with them. A few records are kept without your name or email: the age and country check log, the policy decision log and the usage counts. They are linked only to an ID that no longer belongs to any account.",
         },
       ],
     },

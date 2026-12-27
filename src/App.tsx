@@ -386,10 +386,7 @@ function AppShell() {
         <AppHeader onOpenProfile={openProfilePage}overlay={route === "home" || route === "conversations" || route === "discover" || route === "create"} />
         {user && route === "home" && <ProactiveBanner onOpenChat={(characterId, sessionId) => openConversation(characterId, "", sessionId)} />}
         <main className="pb-32">
-          {route === "home" &&
-            (charactersLoading && characters.length === 0 && ownCharacters.length === 0 ? (
-              <CenteredMessage label={t("discover.loading")} />
-            ) : (
+          {route === "home" && (
               <>
                 {loadFailed && !charactersLoading && (
                   <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3 text-caption text-text-secondary">
@@ -402,6 +399,7 @@ function AppShell() {
                 <HomeScreen
                   characters={characters}
                   ownCharacters={ownCharacters}
+                  charactersLoading={charactersLoading}
                   userName={displayFirstName(user)}
                   userId={user?.id}
                   onNavigate={setRoute}
@@ -409,7 +407,7 @@ function AppShell() {
                   onOpenConversation={(characterId, sessionId) => openConversation(characterId, "", sessionId)}
                 />
               </>
-            ))}
+          )}
           {route === "discover" && (
             <DiscoverScreen
               characters={characters}

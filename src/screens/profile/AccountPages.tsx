@@ -7,6 +7,7 @@ import { UserAvatar } from "../../components/UserAvatar";
 import { supabase } from "../../lib/supabase";
 import { cleanName, isProfileComplete, readUserProfile } from "../../lib/userProfile";
 import { ProfileSetupScreen } from "../../auth/ProfileSetupScreen";
+import { deleteMyAccount } from "../../account/deleteAccount";
 import { Field, PrimaryButton } from "./ui";
 
 function formatBirthDate(value?: string): string {
@@ -86,6 +87,7 @@ export function AccountDetailsPage() {
         {saving ? t("common.saving") : t("profile.account.saveName")}
       </PrimaryButton>
     </form>
+    <DeleteAccountSection />
     {pictureOpen && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
     {completeOpen &&
       createPortal(
@@ -95,6 +97,75 @@ export function AccountDetailsPage() {
         document.body
       )}
     </>
+  );
+}
+
+/** Delete the whole account. Asks for a typed word first, and says plainly what goes and what stays. */
+function DeleteAccountSection() {
+  const { t } = useT();
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [word, setWord] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = word === "DELETE" && !busy && !!user;
+
+  async function run() {
+    if (!user || !ready) return;
+    setBusy(true);
+    setError(null);
+    const result = await deleteMyAccount(user.id);
+    if (result.ok) {
+      window.location.replace("/");
+      return;
+    }
+    setBusy(false);
+    setError(t(result.reason === "files" ? "profile.delete.errFiles" : result.reason === "admin" ? "profile.delete.errAdmin" : "profile.delete.errFailed"));
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-6 border-t border-[var(--glass-1-border)] pt-4">
+        <button type="button" onClick={() => setOpen(true)} className="flex min-h-[2.75rem] w-full items-center px-1 text-body font-semibold text-coral active:scale-[0.98]">
+          {t("profile.delete.row")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-coral p-4">
+      <p className="text-body font-semibold text-text-primary">{t("profile.delete.title")}</p>
+      <p className="text-[0.9rem] leading-snug text-text-secondary">{t("profile.delete.warn")}</p>
+      <p className="text-[0.9rem] leading-snug text-text-secondary">{t("profile.delete.characters")}</p>
+      <p className="text-[0.8rem] leading-snug text-text-tertiary">{t("profile.delete.kept")}</p>
+      <Field id="delete-confirm" label={t("profile.delete.typeLabel")} value={word} onChange={setWord} autoComplete="off" maxLength={10} />
+      {error && (
+        <p role="alert" className="px-1 text-caption text-coral">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={!ready}
+        className="min-h-[2.75rem] rounded-full bg-coral px-5 py-2.5 text-body font-semibold text-white disabled:opacity-40 active:scale-[0.98]"
+      >
+        {busy ? t("profile.delete.working") : t("profile.delete.confirm")}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          setWord("");
+          setError(null);
+        }}
+        disabled={busy}
+        className="min-h-[2.75rem] px-5 py-2.5 text-body font-semibold text-text-secondary active:scale-[0.98]"
+      >
+        {t("profile.delete.keep")}
+      </button>
+    </div>
   );
 }
 

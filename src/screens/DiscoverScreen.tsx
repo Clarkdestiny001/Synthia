@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { CharacterTilesSkeleton } from "../components/Skeleton";
 import { useT, formatNumber } from "../i18n";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, ChatIcon, ChevronRightIcon, CloseIcon, SearchIcon } from "../components/icons";
@@ -137,10 +138,7 @@ export function DiscoverScreen({ characters, loading, failed, onRetry, onNavigat
         )}
 
         {loading && browsable.length === 0 && (
-          <div className="flex flex-col items-center gap-3 py-12">
-            <span className="breathing-dot h-3 w-3 rounded-full bg-accent" aria-hidden="true" />
-            <p className="h-sub text-[0.95rem]">{t("discover.loading")}</p>
-          </div>
+          <CharacterTilesSkeleton count={6} label={t("discover.loading")} />
         )}
 
         {!loading && failed && browsable.length === 0 && (

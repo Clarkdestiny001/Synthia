@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChatCardsSkeleton } from "../components/Skeleton";
 import { useT, formatNumber } from "../i18n";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
@@ -35,7 +36,7 @@ export function ChatsScreen({ userId, known, onNavigate, onOpenConversation }: C
           <h1 className="h-text text-[1.7rem] font-semibold leading-tight">{t("nav.chats")}</h1>
         </div>
 
-        {userId && loading && <p className="h-sub py-8 text-center text-[0.95rem]">{t("chats.loading")}</p>}
+        {userId && loading && chats.length === 0 && <ChatCardsSkeleton label={t("chats.loading")} />}
 
         {userId && !loading && failed && (
           <div className="h-card flex items-center gap-3 rounded-[1.5rem] p-4">
