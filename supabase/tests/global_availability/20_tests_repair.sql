@@ -15,6 +15,8 @@ select public.t_signup('rep-gh@test', public.t_meta(public.t_dobyo(30),'GH'));
 select public.t_signup('rep-old@test', public.t_meta(public.t_dobyo(30),'NG','0','0'));
 select public.t_signup('rep-teen@test', public.t_meta(public.t_dobyo(17),'NG'));
 select public.t_signup('rep-g@test', '{}', 'google');
+-- a login-time check had already created the country row with only a detected country
+insert into public.user_jurisdiction (user_id, detected_country, detected_at) select id, 'NL', now() from auth.users where email = 'rep-ng@test';
 select public.t_chk('R0 before: none of them has any age or acceptance record (the old failure)',
   not exists (select 1 from public.user_age a join auth.users u on u.id=a.user_id where u.email like 'rep-%@test')
   and not exists (select 1 from public.legal_acceptances l join auth.users u on u.id=l.user_id where u.email like 'rep-%@test'));

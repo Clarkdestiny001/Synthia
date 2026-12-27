@@ -13,7 +13,8 @@
 --   * Writes the same rows the registration trigger would have written: user_age (source backfill_metadata, assurance
 --     stays declared, not verified), user_jurisdiction, residence_history, the two legal_acceptances rows and an
 --     age_audit row 'dob_backfilled'.
---   * Never updates or deletes anything. Every insert is on conflict do nothing, so running it twice changes nothing.
+--   * Never deletes anything. The only update is filling in an EMPTY declared country on an existing country row. Everything else
+--     is insert-only, and an account that already has an age record is skipped, so running it twice changes nothing.
 --   * Never touches an account that is under the age rules, an account with missing or old versions, or any OAuth account.
 --
 -- Step 1 is a read-only preview (counts only, no dates of birth). Step 2 writes.
@@ -55,8 +56,11 @@ begin
 
     insert into public.user_age (user_id, date_of_birth, assurance_level, assurance_method, source, legacy)
     values (u.id, dob, 'declared', 'legacy_metadata', 'backfill_metadata', false) on conflict (user_id) do nothing;
+    -- A login-time check may already have created the row with only a detected country. Fill in the declared one.
     insert into public.user_jurisdiction (user_id, declared_country, declared_at, status)
-    values (u.id, country, now(), 'unknown') on conflict (user_id) do nothing;
+    values (u.id, country, now(), 'unknown')
+    on conflict (user_id) do update set declared_country = excluded.declared_country, declared_at = excluded.declared_at
+      where public.user_jurisdiction.declared_country is null;
     insert into public.residence_history (user_id, country, reason, policy_version)
     values (u.id, country, 'registration', (ev ->> 'policy_version')::int);
     insert into public.legal_acceptances (user_id, document, version, context)

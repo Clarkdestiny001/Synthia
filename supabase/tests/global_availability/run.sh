@@ -71,7 +71,7 @@ run_sql 30_tests_repair_after.sql
 RTOT=$(q "select count(*) from public.t_results"); RFAIL=$(q "select count(*) from public.t_results where not ok")
 q "select name || ' | ' || case when ok then 'PASS' else 'FAIL ' || detail end from public.t_results order by n"
 echo "checks: $RTOT, failed: $RFAIL"
-[ "$RTOT" = "6" ] || die 5 "expected 6 repair checks, got $RTOT"
+[ "$RTOT" = "7" ] || die 5 "expected 7 repair checks, got $RTOT"
 [ "$RFAIL" = "0" ] || RC=1
 "${PSQL[@]}" -d postgres -q -c "drop database if exists $DB" >/dev/null 2>&1
 [ "$RC" = "0" ] && echo "ALL GLOBAL AVAILABILITY CHECKS PASSED" || echo "SOME CHECKS FAILED"

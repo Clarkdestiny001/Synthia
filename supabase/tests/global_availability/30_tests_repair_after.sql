@@ -17,3 +17,5 @@ select public.t_chk('R3 running the repair twice changed nothing the second time
 select public.t_chk('R4 the repaired Nigerian resolves as allow', (public.policy_core((select id from auth.users where email='rep-ng@test'), null, null) ->> 'decision') = 'allow');
 select public.t_chk('R5 no account was deleted or changed (5 accounts still exist, metadata intact)',
   (select count(*) from auth.users where email like 'rep-%@test') = 5 and (select raw_user_meta_data ->> 'country' from auth.users where email='rep-ng@test') = 'NG');
+select public.t_chk('R6 an existing country row with an empty declared country gets the chosen country, and keeps the detected one',
+  (select j.declared_country = 'NG' and j.detected_country = 'NL' from public.user_jurisdiction j join auth.users u on u.id=j.user_id where u.email='rep-ng@test'));
