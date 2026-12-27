@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "../../auth/AuthProvider";
 import { formatDate, tr, useT } from "../../i18n";
 import { EditProfilePictureSheet } from "../../components/EditProfilePictureSheet";
@@ -86,11 +87,13 @@ export function AccountDetailsPage() {
       </PrimaryButton>
     </form>
     {pictureOpen && <EditProfilePictureSheet onClose={() => setPictureOpen(false)} />}
-    {completeOpen && (
-      <div className="fixed inset-0 z-50 overflow-y-auto">
-        <ProfileSetupScreen onClose={() => setCompleteOpen(false)} />
-      </div>
-    )}
+    {completeOpen &&
+      createPortal(
+        <div className="fixed inset-0 z-[70] overflow-y-auto">
+          <ProfileSetupScreen onClose={() => setCompleteOpen(false)} />
+        </div>,
+        document.body
+      )}
     </>
   );
 }
