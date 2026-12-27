@@ -4,7 +4,7 @@ import { BackIcon, CheckIcon, ChevronRightIcon } from "../components/icons";
 import { useT } from "../i18n";
 import { useAuth } from "./AuthProvider";
 import { AuthShell, LogoTile, OpeningEnvelope } from "./AuthParts";
-import { AppleIcon, EyeIcon, GoogleIcon, LockOutlineIcon, MailOutlineIcon } from "./authIcons";
+import { EyeIcon, GoogleIcon, LockOutlineIcon, MailOutlineIcon } from "./authIcons";
 import { ConsentChecks, CountryField, DobFields, useDobFields } from "./AgeFields";
 import { PRIVACY_VERSION, TERMS_VERSION, isPlausibleDob, precheckRegistration } from "../lib/agePolicy";
 
@@ -595,14 +595,10 @@ export function SignInScreen({ onBack }: SignInScreenProps) {
             {t("auth.orContinueWith")}
             <span className="h-px flex-1 bg-[#e6e1fa]" />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5">
             <button type="button" onClick={() => void handleProvider("google")} disabled={busy} className={cardSocial}>
               <GoogleIcon className="h-5 w-5" />
               Google
-            </button>
-            <button type="button" onClick={() => void handleProvider("apple")} disabled={busy} className={cardSocial}>
-              <AppleIcon className="h-5 w-5" />
-              Apple
             </button>
           </div>
           </>

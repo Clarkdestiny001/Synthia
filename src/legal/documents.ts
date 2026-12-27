@@ -66,7 +66,7 @@ const terms: LegalDocument = {
       blocks: [
         {
           kind: "p",
-          text: "To register, Synthia asks for your date of birth and the country or region where you live, then an email address and a password. If you sign in with Google or Apple, it asks for your date of birth and country afterwards, before you can use the app.",
+          text: "To register, Synthia asks for your date of birth and the country or region where you live, then an email address and a password. If you sign in with Google, it asks for your date of birth and country afterwards, before you can use the app.",
         },
         {
           kind: "p",
@@ -229,7 +229,7 @@ const privacy: LegalDocument = {
           items: [
             "Your date of birth and the country or region where you live.",
             "Your email address and password if you register with email. Passwords are handled by the sign-in service (Supabase Auth). Synthia's own code does not read or store them.",
-            "If you sign in with Google or Apple, the account details that provider shares, such as your email address.",
+            "If you sign in with Google, the account details that provider shares, such as your email address.",
             "A record that you accepted the Terms and this Policy: which version, when, and where in the app.",
             "Optional profile details you add later, such as your name and gender. Characters are given your name and pronouns so they can talk to you properly.",
           ],
@@ -324,7 +324,7 @@ const privacy: LegalDocument = {
             "Cartesia: receives the text to be read aloud.",
             "Supabase: hosts the database, sign-in and file storage. Synthia's database is in the UK (London) region.",
             "Vercel: hosts the app and the server code that talks to the providers. It processes requests, including your network address.",
-            "Google and Apple: only if you choose to sign in with them.",
+            "Google: only if you choose to sign in with it.",
           ],
         },
         {
