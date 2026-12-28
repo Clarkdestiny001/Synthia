@@ -16,6 +16,8 @@ import { LanguagePage } from "./profile/LanguagePage";
 import { FeedbackPage } from "./profile/FeedbackPage";
 import { DataPrivacyPage, ImportMemoryPage, MemoryPage } from "./profile/MemoryPages";
 import { Row, Section } from "./profile/ui";
+import { AdminCentre } from "../admin/AdminCentre";
+import { useIsPlatformAdmin } from "../admin/useIsPlatformAdmin";
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -40,6 +42,8 @@ const PAGE_TITLES = {
   about: "profile.page.about",
   updates: "profile.page.updates",
   legal: "profile.page.legal",
+  // The Admin Centre has its own English title, see the header below. This key is never shown for it.
+  admin: "profile.title",
 } as const;
 
 type View = keyof typeof PAGE_TITLES;
@@ -56,6 +60,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
   const profile = readUserProfile(user);
   const [pictureOpen, setPictureOpen] = useState(false);
   const { t, language } = useT();
+  const adminAccess = useIsPlatformAdmin(user?.id);
 
   // The address is the truth: browser back, the phone's back action and the swipe all change it, and this follows.
   useEffect(() => {
@@ -81,7 +86,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
           <button type="button" onClick={back} aria-label={t("common.back")} className="flex h-10 w-10 items-center justify-center rounded-full text-text-primary active:scale-90">
             <BackIcon className="h-5 w-5" />
           </button>
-          <h1 className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">{view ? t(PAGE_TITLES[view]) : t("profile.title")}</h1>
+          <h1 className="text-[1.0625rem] font-semibold tracking-tight text-text-primary">{view === "admin" ? "Synthia's Admin Centre" : view ? t(PAGE_TITLES[view]) : t("profile.title")}</h1>
         </div>
       </header>
 
@@ -129,6 +134,12 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
               <Row icon={ShieldIcon} label={t("profile.page.legal")} onClick={() => open("legal")} />
             </Section>
 
+            {adminAccess === "yes" && (
+              <Section title="Administrator">
+                <Row icon={ShieldIcon} label="Synthia's Admin Centre" onClick={() => open("admin")} />
+              </Section>
+            )}
+
             <button
               type="button"
               onClick={() => void signOut().then(onBack)}
@@ -153,6 +164,7 @@ export function ProfileScreen({ onBack, onReportProblem, onReportAvatar }: Profi
         {view === "feedback" && <FeedbackPage onSent={back} />}
         {view === "about" && <AboutPage />}
         {view === "updates" && <UpdatesPage />}
+        {view === "admin" && <AdminCentre />}
         {view === "legal" && <LegalPage onReportAvatar={onReportAvatar} onReportProblem={onReportProblem} />}
       </main>
     </div>
