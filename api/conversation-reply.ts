@@ -15,6 +15,7 @@ import {
   completeCutOff,
   continuationInstruction,
   hasOpenFence,
+  isCodeFollowUp,
   isContinueRequest,
   keepAliveResponse,
   markTruncated,
@@ -951,6 +952,8 @@ async function handlePost(req: Request): Promise<Response> {
   // A message about something coming up needs a little more thought than small talk, so the offer is judged properly.
   if (scheduleOn && tier === "light" && TIME_CUE.test(context.userMessage)) tier = "standard";
   if (continuing) tier = "code";
+  // "Try again" or "make it blue" right after a reply that held code or files needs the long budget too.
+  if (tier !== "code" && isCodeFollowUp(context.userMessage, [...history].reverse().find((turn) => turn.role === "assistant")?.content)) tier = "code";
 
   // Automatic web browsing. The server reads the whole recent conversation, not only the latest message, so a
   // follow up like "try again" keeps the lookup intent of the earlier request. Eligibility is checked here, from the

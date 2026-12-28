@@ -118,6 +118,23 @@ export function isCodeRequest(message: string): boolean {
   return false;
 }
 
+const FOLLOW_UP_VERBS =
+  /\b(again|retry|try|redo|rewrite|regenerate|fix|change|update|add|remove|make|improve|another|different|version|bigger|better|instead|fresh|new one|from scratch|working|works?)\b/i;
+
+/**
+ * A short follow up right after a reply that held code or files ("try again", "make it blue", "add a footer").
+ * On its own words it looks like small talk and would get the small output budget, so the code that came just
+ * before decides. Questions that only ask about the code are not caught, they get an ordinary short answer.
+ */
+export function isCodeFollowUp(message: string, previousReply: string | null | undefined): boolean {
+  if (!previousReply) return false;
+  const text = message.trim();
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words === 0 || words > 30) return false;
+  if (!(fenceCount(previousReply) >= 2 || hasOpenFence(previousReply))) return false;
+  return FOLLOW_UP_VERBS.test(text);
+}
+
 const CONTINUE_REQUEST =
   /\b(continue|carry on|keep going|go on|go ahead|finish( it| this| that| up| the \w+)?|you (stopped|cut off|got cut|didn'?t finish|did not finish|stopped halfway|stopped midway)|stopped (halfway|midway|there|again)|cut (off|short)|complete (it|this|that|the \w+)|the rest|rest of (it|the code|the file|the \w+)|continue from|what happened|more)\b/i;
 
@@ -135,13 +152,14 @@ export function isContinueRequest(message: string): boolean {
 const NOTE_PLAIN = '⚠️ Cut off. This reply stopped before it was finished, so what is above is incomplete. Send "continue" and I will pick up from where it stopped.';
 const NOTE_CODE =
   '⚠️ Cut off in a code block. The code above stops partway and is not complete. Send "continue" and I will pick up from where it stopped.';
+/** No longer added to new replies (people should not hear about providers). Kept so older saved messages still count as cut off. */
 const NOTE_BACKUP = " A backup model answered this time, so it may run out of room sooner than usual. Trying again a little later can work better.";
 
 /** Ends a reply that could not be completed: closes any open code block and adds the plain warning. */
-export function markTruncated(text: string, options: { backup?: boolean } = {}): string {
+export function markTruncated(text: string, _options: { backup?: boolean } = {}): string {
   const open = hasOpenFence(text);
   const body = text.replace(/\s+$/, "") + (open ? "\n```" : "");
-  return `${body}\n\n${open ? NOTE_CODE : NOTE_PLAIN}${options.backup ? NOTE_BACKUP : ""}`;
+  return `${body}\n\n${open ? NOTE_CODE : NOTE_PLAIN}`;
 }
 
 /**

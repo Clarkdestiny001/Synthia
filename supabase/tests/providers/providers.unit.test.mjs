@@ -266,3 +266,17 @@ test("streaming wrapper: a normal finish still delivers the JSON", async () => {
   const res = longform.keepAliveResponse(Promise.resolve(new Response(JSON.stringify({ text: "hi" }))));
   assert.deepEqual(JSON.parse((await res.text()).trim()), { text: "hi" });
 });
+
+test("isCodeFollowUp: a short retry or change right after code gets the long budget, other chat does not", () => {
+  const code = "Here you go.\n\n```html index.html\n<p>hi</p>\n```\n\nDone.";
+  const cut = "Here.\n\n```html index.html\n<p>hi</p>\n```\n\n⚠️ Cut off in a code block. The code above stops partway and is not complete. Send \"continue\" and I will pick up from where it stopped.";
+  assert.equal(longform.isCodeFollowUp("Ok can you try again if you can run it", code), true);
+  assert.equal(longform.isCodeFollowUp("make it blue", code), true);
+  assert.equal(longform.isCodeFollowUp("add a footer please", code), true);
+  assert.equal(longform.isCodeFollowUp("try again", cut), true);
+  // No code before it, or an ordinary question, or a long message: nothing changes.
+  assert.equal(longform.isCodeFollowUp("try again", "Sure, how was your day?"), false);
+  assert.equal(longform.isCodeFollowUp("try again", null), false);
+  assert.equal(longform.isCodeFollowUp("thanks, what does the header do?", code), false);
+  assert.equal(longform.isCodeFollowUp("make ".repeat(40), code), false);
+});
