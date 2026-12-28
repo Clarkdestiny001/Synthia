@@ -5,6 +5,7 @@ import { describeMemoryError, memoryRepository } from "../../memory/memory.repos
 import { kindLabel, memoryKinds, type ImportCandidate, type Memory, type MemoryKind } from "../../memory/memory.model";
 import { MemoryDetailSheet, nameOf, ShareMemorySheet } from "./MemorySheets";
 import { useMemoryData } from "./useMemoryData";
+import { exportMyData } from "../../account/exportData";
 import { InfoCard, PrimaryButton, Section } from "./ui";
 
 /** Memory, Import Memory and Data & Privacy. Everything here reads and writes the signed-in person's own rows. */
@@ -331,6 +332,32 @@ export function ImportMemoryPage() {
   );
 }
 
+function ExportSection() {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    setFailed(false);
+    const result = await exportMyData();
+    setBusy(false);
+    if (!result.ok) setFailed(true);
+  };
+  return (
+    <InfoCard title={t("memory.privacy.exportTitle")}>
+      <p>{t("memory.privacy.exportBody")}</p>
+      <PrimaryButton disabled={busy} onClick={() => void run()}>
+        {busy ? t("memory.privacy.exportWorking") : t("memory.privacy.exportButton")}
+      </PrimaryButton>
+      {failed && (
+        <p role="alert" className="text-coral">
+          {t("memory.privacy.exportFailed")}
+        </p>
+      )}
+    </InfoCard>
+  );
+}
+
 export function DataPrivacyPage() {
   const { t } = useT();
   return (
@@ -345,9 +372,7 @@ export function DataPrivacyPage() {
           <li className="px-4 py-3">{t("memory.privacy.device")}</li>
         </ul>
       </Section>
-      <InfoCard title={t("memory.privacy.exportTitle")}>
-        <p>{t("memory.privacy.exportBody")}</p>
-      </InfoCard>
+      <ExportSection />
     </>
   );
 }

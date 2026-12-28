@@ -36,14 +36,10 @@ export interface LegalDocument {
 /** Marker that LegalDocScreen highlights. Anything that starts with this text is a gap the operator must fill. */
 export const PENDING_PREFIX = "[To be added by the operator";
 
-function pending(what: string): string {
-  return `${PENDING_PREFIX}: ${what}]`;
-}
-
-/** The single place for facts that are not known yet. Replace a value with the real text and the marker disappears. */
+/** The two facts about who runs Synthia. They appear in both legal documents. */
 export const PENDING = {
-  operatorName: pending("the name of the person who runs Synthia"),
-  contactEmail: pending("an email address for questions and requests"),
+  operatorName: "Clark Destiny",
+  contactEmail: "synthiaai001@gmail.com",
 } as const;
 
 const UPDATED = "26 December 2026";
@@ -414,6 +410,7 @@ const privacy: LegalDocument = {
             "edit your profile details and remove your profile picture,",
             "view and delete individual memories, remove memory sharing and pause new memories,",
             "delete unfinished character drafts,",
+            "download a copy of your data (Profile, Data & privacy, Export my data),",
             "delete your account (Profile, Account details, Delete account).",
           ],
         },
@@ -422,7 +419,6 @@ const privacy: LegalDocument = {
           kind: "list",
           items: [
             "delete a chat, a finished character or its avatar picture, a reminder or a report, without deleting the whole account,",
-            "give you a copy of your data (there is no export tool, so it would be prepared by hand),",
             "correct your date of birth or country.",
           ],
         },
