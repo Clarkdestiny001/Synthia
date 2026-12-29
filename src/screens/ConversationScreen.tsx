@@ -5,6 +5,8 @@ import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { useT } from "../i18n";
+import { RestrictionBanner } from "../safety/SafetyNotice";
+import { refreshSafety, useSafetyStatus } from "../safety/safetyStore";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
 import { ImageViewer } from "../components/ImageViewer";
@@ -101,6 +103,7 @@ export function ConversationScreen({
 }: ConversationScreenProps) {
   const { user } = useAuth();
   const { t, tn } = useT();
+  const safety = useSafetyStatus();
   // The person's own picture, shown beside their messages. Without one the chat looks exactly as before.
   const myProfile = readUserProfile(user);
   const myPictureUrl = myProfile.avatarUrl;
@@ -549,7 +552,10 @@ export function ConversationScreen({
       setMessages((prev) => prev.filter((message) => message.id !== optimisticId));
       setDraft(text);
       setPending(sending);
-      setSendError(error instanceof ProviderError ? error.message : t("chat.err.send"));
+      // A paused chat is refused by the database. Look again so the banner appears and say so plainly.
+      const blocked = /safety_chat_restriction|chat_restricted/.test(String((error as { message?: unknown })?.message ?? ""));
+      void refreshSafety();
+      setSendError(blocked ? t("safety.sendBlocked") : error instanceof ProviderError ? error.message : t("chat.err.send"));
     } finally {
       setIsTyping(false);
     }
@@ -949,15 +955,16 @@ export function ConversationScreen({
         </div>
       </div>
 
+      <RestrictionBanner />
       <ChatComposer
-        placeholder={t("chat.composer.placeholder", { name: character.name })}
+        placeholder={safety.restricted ? t("safety.composer.paused") : t("chat.composer.placeholder", { name: character.name })}
         draft={draft}
         onDraftChange={setDraft}
         attachments={pending}
         onAddFiles={addFiles}
         onRemoveAttachment={removeAttachment}
         onSend={handleSend}
-        disabled={!user || loading || switching || Boolean(loadError)}
+        disabled={!user || loading || switching || Boolean(loadError) || safety.restricted}
         busy={isTyping}
         error={sendError}
         keyboardOpen={keyboardOpen}

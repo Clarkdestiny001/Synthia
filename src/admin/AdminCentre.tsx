@@ -7,6 +7,8 @@ import { ActivityView } from "./ActivityView";
 import { CaseCard, EscalationsView } from "./EscalationsView";
 import { ReportsView } from "./ReportsView";
 import { Block, Card, Chip, Heading, Muted, SmallButton } from "./adminUi";
+import { ProposalCard } from "./safetyUi";
+import { effectiveSafetyStatus } from "./adminText";
 import { useIsPlatformAdmin } from "./useIsPlatformAdmin";
 
 type Tab = "overview" | "cases" | "reports" | "synthia";
@@ -69,6 +71,7 @@ function AdminBody() {
   if (!data) return <p className="text-body text-text-secondary">Loading...</p>;
 
   const waiting = data.escalations.filter((e) => e.status === "open").length;
+  const approvals = data.safety.filter((a) => effectiveSafetyStatus(a) === "proposed").length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,7 +87,7 @@ function AdminBody() {
           { value: "overview", label: "Overview" },
           { value: "cases", label: waiting > 0 ? `Cases (${waiting})` : "Cases" },
           { value: "reports", label: "Reports" },
-          { value: "synthia", label: "Synthia" },
+          { value: "synthia", label: approvals > 0 ? `Synthia (${approvals})` : "Synthia" },
         ]}
       />
       {failed && <Muted>The latest refresh failed. You are looking at the last data that loaded.</Muted>}
@@ -100,11 +103,12 @@ function AdminBody() {
             setCaseId(null);
             setTab("cases");
           }}
+          onChanged={load}
         />
       )}
       {tab === "cases" && <EscalationsView data={data} selectedId={caseId} onSelect={setCaseId} onChanged={load} />}
       {tab === "reports" && <ReportsView data={data} selectedId={reportId} onSelect={setReportId} onChanged={load} />}
-      {tab === "synthia" && <ActivityView data={data} onOpenCase={openCase} />}
+      {tab === "synthia" && <ActivityView data={data} onOpenCase={openCase} onChanged={load} />}
     </div>
   );
 }
@@ -124,8 +128,10 @@ function Overview({
   onOpenCase,
   onOpenCases,
   onOpenReports,
+  onChanged,
 }: {
   data: AdminData;
+  onChanged: () => Promise<AdminData | null>;
   onOpenCase: (id: string) => void;
   onOpenCases: () => void;
   onOpenReports: () => void;
@@ -145,6 +151,7 @@ function Overview({
     };
   }, [data]);
   const needsYou = sortCases(stats.open).slice(0, 5);
+  const proposals = data.safety.filter((a) => effectiveSafetyStatus(a) === "proposed").slice(0, 5);
 
   return (
     <div className="flex flex-col gap-5">
@@ -156,10 +163,13 @@ function Overview({
       </div>
 
       <Block title="Needs you">
-        {needsYou.length === 0 ? (
+        {needsYou.length === 0 && proposals.length === 0 ? (
           <Muted>Nothing is waiting for you. Synthia is handling the rest.</Muted>
         ) : (
           <div className="flex flex-col gap-2">
+            {proposals.map((action) => (
+              <ProposalCard key={action.id} action={action} data={data} onChanged={onChanged} />
+            ))}
             {needsYou.map((item) => (
               <CaseCard key={item.id} item={item} onOpen={() => onOpenCase(item.id)} />
             ))}

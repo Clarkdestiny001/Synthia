@@ -476,6 +476,25 @@ async function isVerifiedOwner(token: string): Promise<boolean> {
 }
 
 /**
+ * True while this account has a chat pause in force. The database already refuses to save the message
+ * (that is the real enforcement), so this check only saves provider spend and gives a clear answer.
+ * If the check cannot be made it answers false, because the database rule still applies.
+ */
+async function isChatRestricted(token: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/has_active_chat_restriction`, {
+      method: "POST",
+      headers: { "content-type": "application/json", apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
+      body: "{}",
+    });
+    if (!response.ok) return false;
+    return (await response.json()) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Writes one suspicious attempt against the signed in account and returns the
  * response level (1 to 3). The count lives in the database, keyed to the account,
  * so a new chat does not reset it. If the call fails the answer is level 1, the
@@ -878,6 +897,7 @@ async function handlePost(req: Request): Promise<Response> {
 
   const gate = await requireEligible(req, user.id, "chat", "chat");
   if (!gate.ok) return gate.response;
+  if (await isChatRestricted(user.token)) return json({ error: "chat_restricted" }, 403);
   // Counts this request for billing (shadow mode: it only records, it never limits). Never waits, never fails the reply.
   trackUsage(user.id, "chat", 1);
 

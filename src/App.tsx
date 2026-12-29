@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback, type ReactElement } from "rea
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { I18nProvider, useT } from "./i18n";
+import { SafetyNotice } from "./safety/SafetyNotice";
 import { SignInScreen } from "./auth/SignInScreen";
 import { AppHeader } from "./navigation/AppHeader";
 import { BottomNav, type RouteKey } from "./navigation/BottomNav";
@@ -439,6 +440,7 @@ function AppShell() {
     <>
       {renderScreen()}
       {legalDoc && <LegalDocScreen doc={legalDoc} onClose={closeLegal} />}
+      <SafetyNotice />
       {reportFlow && user && (
         <ReportFlow
           userId={user.id}

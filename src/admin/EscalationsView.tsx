@@ -4,6 +4,7 @@ import { adminErrorText, adminRepository, type AdminData, type Decision, type Es
 import { DECISIONS, categoryLabel, escalationStatusLabel, formatWhen, priorityLabel, reference, reportStatusLabel, sortCases } from "./adminText";
 import { ActionList } from "./ActionList";
 import { EvidenceList } from "./EvidenceList";
+import { InvestigationBlock, SafetyBlock } from "./safetyUi";
 import { BackLink, Block, Card, Chip, ConfirmPanel, Muted, SmallButton } from "./adminUi";
 
 type Filter = "open" | "decided" | "all";
@@ -76,6 +77,7 @@ export function EscalationsView({
 
 function CaseDetail({ item, data, onBack, onChanged }: { item: Escalation; data: AdminData; onBack: () => void; onChanged: () => Promise<AdminData | null> }) {
   const report = item.reportId ? data.reports.find((r) => r.id === item.reportId) ?? null : null;
+  const investigation = data.investigations.find((i) => i.escalationId === item.id || (item.reportId !== null && i.reportId === item.reportId)) ?? null;
   const [actions, setActions] = useState<SynthiaAction[] | null>(null);
   const [actionsFailed, setActionsFailed] = useState(false);
   const [note, setNote] = useState("");
@@ -170,6 +172,9 @@ function CaseDetail({ item, data, onBack, onChanged }: { item: Escalation; data:
         )}
       </Block>
 
+      <InvestigationBlock source={item.reportId ? { reportId: item.reportId } : { escalationId: item.id }} investigation={investigation} onChanged={onChanged} />
+      <SafetyBlock subjectUserId={investigation?.subjectUserId ?? null} investigationId={investigation?.id ?? null} data={data} onChanged={onChanged} />
+
       <Block title="What Synthia recorded about this person">
         {actionsFailed ? (
           <Muted>Could not load the activity.</Muted>
@@ -221,7 +226,7 @@ function CaseDetail({ item, data, onBack, onChanged }: { item: Escalation; data:
                 ))}
               </div>
             )}
-            <Muted>Your decision is recorded on this case. It does not ban, restrict or delete anything by itself.</Muted>
+            <Muted>Your decision is recorded on this case. It does not warn, pause, ban or delete anything by itself. Use the buttons above for that.</Muted>
           </div>
         )}
       </Block>

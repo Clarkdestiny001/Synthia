@@ -10,6 +10,7 @@ export class ProviderError extends Error {}
 /** Turns a failed status and server error code into a message that is safe to show. */
 function errorFor(status: number, code: string): ProviderError {
   if (status === 401) return new ProviderError(tr("chat.err.sessionExpired"));
+  if (code === "chat_restricted") return new ProviderError(tr("safety.sendBlocked"));
   if (code === "ai_unavailable") return new ProviderError(tr("chat.err.aiUnavailable"));
   if (code === "ai_busy") return new ProviderError(tr("chat.err.aiBusy"));
   if (status === 404) return new ProviderError(tr("chat.err.convNotFound"));

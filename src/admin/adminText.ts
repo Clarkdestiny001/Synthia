@@ -1,4 +1,4 @@
-import type { ActionOutcome, CapabilityLevel, Escalation, EscalationStatus, Priority, ReportStatus, SynthiaAction } from "./admin.repository";
+import type { ActionOutcome, CapabilityLevel, Escalation, EscalationStatus, Priority, ReportStatus, SafetyAction, SafetyKind, SynthiaAction } from "./admin.repository";
 
 /** The Admin Centre is for the platform owner only, so its words are plain English and are not translated. */
 
@@ -66,14 +66,16 @@ export const OUTCOME_LABEL: Record<ActionOutcome, string> = {
   failed: "Tried and failed",
 };
 
-export function isOwnerAction(key: string): boolean {
-  return key.startsWith("owner_");
+export function isOwnerAction(action: Pick<SynthiaAction, "key" | "details">): boolean {
+  if (action.key.startsWith("owner_")) return true;
+  // Safety actions record who acted. "synthia" means the automatic process, anything else is a person with admin rights.
+  const actor = action.details?.actor;
+  return typeof actor === "string" && actor !== "synthia";
 }
 
 /** Who carried the action out, so a real action is never confused with a recommendation. */
 export function actorLabel(action: SynthiaAction): string {
-  if (isOwnerAction(action.key)) return "You";
-  return "Synthia";
+  return isOwnerAction(action) ? "You" : "Synthia";
 }
 
 export function actionName(key: string): string {
@@ -85,6 +87,19 @@ export function actionName(key: string): string {
     confidential_probe_flagged: "Flagged repeated attempts to get confidential information",
     owner_decision: "Decision on a case",
     owner_report_status: "Report status changed",
+    owner_refresh_investigation: "Investigation refreshed",
+    owner_set_capability: "Synthia's authority changed",
+    safety_warning_issued: "Warning sent",
+    safety_notice_recorded: "Safety notice recorded",
+    safety_restriction_proposed: "Proposed pausing chat",
+    safety_restriction_applied: "Chat paused",
+    safety_restriction_declined: "Declined a proposed chat pause",
+    safety_restriction_lifted: "Chat pause lifted",
+    safety_restriction_expired: "Chat pause ended (time was up)",
+    safety_action_refused: "Did not act (limit or capability)",
+    issue_warning: "Warn a user",
+    record_safety_notice: "Record a safety notice",
+    apply_temp_restriction: "Pause chat for up to 24 hours",
     delete_user_content: "Delete user content",
     restrict_character: "Restrict a character",
     ban_account: "Ban an account",
@@ -106,8 +121,19 @@ export function actionDetail(action: SynthiaAction): string {
   if (typeof d.priority === "string") parts.push(`Priority: ${d.priority}`);
   if (typeof d.decision === "string") parts.push(`Decision: ${d.decision}`);
   if (typeof d.status === "string") parts.push(`New status: ${d.status.replace(/_/g, " ")}`);
+  if (typeof d.subject_user === "string" && d.subject_user) parts.push(`Account ${reference(d.subject_user)}`);
+  if (typeof d.hours === "number") parts.push(`${d.hours} hours`);
+  if (typeof d.why === "string") parts.push(`Why not: ${REFUSAL_WHY[d.why] ?? d.why.replace(/_/g, " ")}`);
   return parts.join(" · ");
 }
+
+const REFUSAL_WHY: Record<string, string> = {
+  capability_off: "the capability is switched off",
+  needs_approval: "this needs your approval",
+  rate_limited: "a warning was already sent in the last 24 hours",
+  already_open: "the account already has a pause open",
+  monthly_limit: "this account already had a pause in the last 30 days",
+};
 
 export function levelLabel(level: CapabilityLevel): string {
   const labels: Record<CapabilityLevel, string> = {
@@ -138,3 +164,98 @@ export function sortCases(list: Escalation[]): Escalation[] {
   });
 }
 
+
+/* ---------- Phase 2: investigations, warnings and chat pauses ---------- */
+
+export const STEP_LABEL: Record<string, string> = {
+  review_evidence: "Review the evidence yourself",
+  warn: "Send a warning to the account owner",
+  propose_restriction: "Pause chat on this account for up to 24 hours",
+  admin_decision: "Your decision: this is beyond what Synthia may do alone",
+};
+
+export function stepLabel(step: string): string {
+  return STEP_LABEL[step] ?? step.replace(/_/g, " ");
+}
+
+const FACT_LABELS: Record<string, string> = {
+  report_category: "Report category",
+  messages_attached: "Messages attached",
+  reporter_wrote_reason: "Reporter wrote a reason",
+  other_reports_same_character: "Other reports about this character",
+  other_reports_same_character_30d: "Of those, in the last 30 days",
+  other_reports_same_category: "Of those, same category",
+  different_people_reporting_character: "Different people who reported it",
+  reports_about_owners_other_characters: "Reports about the owner's other characters",
+  account_known: "An account is behind it",
+  earlier_warnings: "Earlier warnings on the account",
+  earlier_restrictions: "Earlier chat pauses on the account",
+  automatic_case: "Raised automatically",
+  confidential_attempts_7d: "Attempts to get confidential information, 7 days",
+  confidential_attempts_30d: "Attempts to get confidential information, 30 days",
+  attempts_since_last_warning: "Attempts since the last warning",
+};
+
+export function factLabel(key: string): string {
+  return FACT_LABELS[key] ?? key.replace(/_/g, " ");
+}
+
+/** Only the facts the database recorded and that have a plain label. Nothing else is shown as a fact. */
+export function factLines(facts: Record<string, unknown>): { label: string; value: string }[] {
+  const lines: { label: string; value: string }[] = [];
+  for (const [key, label] of Object.entries(FACT_LABELS)) {
+    if (!(key in facts)) continue;
+    const raw = facts[key];
+    const value = typeof raw === "boolean" ? (raw ? "Yes" : "No") : typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw : null;
+    if (value !== null && value !== "") lines.push({ label, value: key === "report_category" ? categoryLabel(value) : value });
+  }
+  return lines;
+}
+
+export function safetyKindLabel(kind: SafetyKind): string {
+  const labels: Record<SafetyKind, string> = { warning: "Warning", notice: "Safety notice", restriction: "Chat pause" };
+  return labels[kind] ?? kind;
+}
+
+export type EffectiveSafetyStatus = "sent" | "proposed" | "active" | "lifted" | "ended" | "declined";
+
+/** A pause whose end time has passed counts as ended even if the database has not yet been swept. */
+export function effectiveSafetyStatus(action: SafetyAction, now: number = Date.now()): EffectiveSafetyStatus {
+  if (action.kind !== "restriction") return "sent";
+  if (action.status === "proposed") return "proposed";
+  if (action.status === "declined") return "declined";
+  if (action.status === "lifted") return "lifted";
+  if (action.status === "expired") return "ended";
+  const end = action.endsAt ? new Date(action.endsAt).getTime() : 0;
+  return end > now ? "active" : "ended";
+}
+
+export function safetyStatusLabel(action: SafetyAction, now: number = Date.now()): string {
+  const status = effectiveSafetyStatus(action, now);
+  if (status === "sent") return action.acknowledgedAt ? "Sent and read" : "Sent, not read yet";
+  if (status === "proposed") return "Waiting for your approval";
+  if (status === "active") return `Active until ${formatWhen(action.endsAt)}`;
+  if (status === "lifted") return "Lifted early";
+  if (status === "declined") return "Declined";
+  return "Ended, time was up";
+}
+
+export function safetyByLabel(action: SafetyAction): string {
+  return action.createdByKind === "admin" ? "You" : "Synthia";
+}
+
+export function openRestriction(list: SafetyAction[], userId: string, now: number = Date.now()): SafetyAction | null {
+  return (
+    list.find((a) => {
+      if (a.userId !== userId || a.kind !== "restriction") return false;
+      const status = effectiveSafetyStatus(a, now);
+      return status === "active" || status === "proposed";
+    }) ?? null
+  );
+}
+
+export const HOUR_CHOICES = [
+  { value: "24", label: "24 hours", hours: 24 },
+  { value: "72", label: "3 days", hours: 72 },
+  { value: "168", label: "7 days", hours: 168 },
+] as const;

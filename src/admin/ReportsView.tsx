@@ -3,6 +3,7 @@ import { Segmented } from "../screens/profile/ui";
 import { adminErrorText, adminRepository, type AdminData, type AdminReport, type ReportStatus } from "./admin.repository";
 import { categoryLabel, formatWhen, reference, reportStatusLabel } from "./adminText";
 import { EvidenceList } from "./EvidenceList";
+import { InvestigationBlock, SafetyBlock } from "./safetyUi";
 import { BackLink, Block, Card, Chip, ConfirmPanel, Muted, SmallButton } from "./adminUi";
 
 type Filter = "review" | "closed" | "all";
@@ -34,7 +35,7 @@ export function ReportsView({
     [data.reports, filter]
   );
 
-  if (selected) return <ReportDetail report={selected} onBack={() => onSelect(null)} onChanged={onChanged} />;
+  if (selected) return <ReportDetail report={selected} data={data} onBack={() => onSelect(null)} onChanged={onChanged} />;
 
   return (
     <div className="flex flex-col gap-3">
@@ -77,7 +78,8 @@ const STATUS_BUTTONS: { value: ReportStatus; label: string }[] = [
   { value: "dismissed", label: "Dismiss" },
 ];
 
-function ReportDetail({ report, onBack, onChanged }: { report: AdminReport; onBack: () => void; onChanged: () => Promise<AdminData | null> }) {
+function ReportDetail({ report, data, onBack, onChanged }: { report: AdminReport; data: AdminData; onBack: () => void; onChanged: () => Promise<AdminData | null> }) {
+  const investigation = data.investigations.find((i) => i.reportId === report.id) ?? null;
   const [pending, setPending] = useState<ReportStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +130,9 @@ function ReportDetail({ report, onBack, onChanged }: { report: AdminReport; onBa
       <Block title={`Evidence (${report.evidenceCount})`}>
         <EvidenceList messages={report.evidence} characterName={report.characterName} />
       </Block>
+
+      <InvestigationBlock source={{ reportId: report.id }} investigation={investigation} onChanged={onChanged} />
+      <SafetyBlock subjectUserId={investigation?.subjectUserId ?? null} investigationId={investigation?.id ?? null} data={data} onChanged={onChanged} />
 
       <Block title="Report status">
         {pending && chosen ? (
