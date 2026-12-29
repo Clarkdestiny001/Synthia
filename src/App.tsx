@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback, type ReactElement } from "rea
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { I18nProvider, useT } from "./i18n";
-import { SafetyNotice } from "./safety/SafetyNotice";
+import { SafetyNotice } from "./safety/safetyNotice";
 import { SignInScreen } from "./auth/SignInScreen";
 import { AppHeader } from "./navigation/AppHeader";
 import { BottomNav, type RouteKey } from "./navigation/BottomNav";

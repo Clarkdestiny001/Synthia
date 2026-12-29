@@ -5,7 +5,7 @@ import { CharacterPortrait } from "../components/CharacterPortrait";
 import { BackIcon, MoreIcon } from "../components/icons";
 import { ChatHistorySheet } from "../components/ChatHistorySheet";
 import { useT } from "../i18n";
-import { RestrictionBanner } from "../safety/SafetyNotice";
+import { RestrictionBanner } from "../safety/safetyNotice";
 import { refreshSafety, useSafetyStatus } from "../safety/safetyStore";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
 import { AttachmentView } from "../components/AttachmentView";
