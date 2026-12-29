@@ -25,6 +25,16 @@ const LABEL_KEYS: TranslationKey[] = [
   "create.avatarName.11",
   "create.avatarName.12",
   "create.avatarName.13",
+  "create.avatarName.14",
+  "create.avatarName.15",
+  "create.avatarName.16",
+  "create.avatarName.17",
+  "create.avatarName.18",
+  "create.avatarName.19",
+  "create.avatarName.20",
+  "create.avatarName.21",
+  "create.avatarName.22",
+  "create.avatarName.23",
 ];
 
 export const AVATAR_LIBRARY: LibraryAvatar[] = LABEL_KEYS.map((labelKey, index) => {

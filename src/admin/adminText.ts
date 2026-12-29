@@ -172,6 +172,7 @@ export const STEP_LABEL: Record<string, string> = {
   warn: "Send a warning to the account owner",
   propose_restriction: "Pause chat on this account for up to 24 hours",
   admin_decision: "Your decision: this is beyond what Synthia may do alone",
+  review_request: "Review the request and what it would remove",
 };
 
 export function stepLabel(step: string): string {
@@ -179,6 +180,13 @@ export function stepLabel(step: string): string {
 }
 
 const FACT_LABELS: Record<string, string> = {
+  request_source: "Request source",
+  request_type: "Request type",
+  characters_concerned: "Characters concerned",
+  chats_on_these_characters: "Chats on those characters",
+  reports_on_these_characters: "Reports on those characters",
+  safety_incident: "Safety incident",
+  confidential_probing_relevant: "Confidential information probing",
   report_category: "Report category",
   messages_attached: "Messages attached",
   reporter_wrote_reason: "Reporter wrote a reason",
@@ -200,14 +208,26 @@ export function factLabel(key: string): string {
   return FACT_LABELS[key] ?? key.replace(/_/g, " ");
 }
 
+const FACT_VALUE_LABELS: Record<string, Record<string, string>> = {
+  request_source: { platform_owner: "Platform owner" },
+  request_type: { character_deletion: "Administrative character deletion request", other_request: "Administrative request" },
+};
+
 /** Only the facts the database recorded and that have a plain label. Nothing else is shown as a fact. */
 export function factLines(facts: Record<string, unknown>): { label: string; value: string }[] {
   const lines: { label: string; value: string }[] = [];
   for (const [key, label] of Object.entries(FACT_LABELS)) {
     if (!(key in facts)) continue;
     const raw = facts[key];
-    const value = typeof raw === "boolean" ? (raw ? "Yes" : "No") : typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw : null;
-    if (value !== null && value !== "") lines.push({ label, value: key === "report_category" ? categoryLabel(value) : value });
+    let value: string | null = null;
+    if (key === "confidential_probing_relevant" && raw === false) value = "Not applicable";
+    else if (Array.isArray(raw)) {
+      const names = raw.filter((item): item is string => typeof item === "string" && item !== "");
+      value = names.length > 0 ? names.join(", ") : "None matched";
+    } else if (typeof raw === "boolean") value = raw ? "Yes" : "No";
+    else if (typeof raw === "number") value = String(raw);
+    else if (typeof raw === "string") value = FACT_VALUE_LABELS[key]?.[raw] ?? (key === "report_category" ? categoryLabel(raw) : raw);
+    if (value !== null && value !== "") lines.push({ label, value });
   }
   return lines;
 }

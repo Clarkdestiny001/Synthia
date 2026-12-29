@@ -199,20 +199,105 @@ const USER_FACING_CONFIDENTIALITY = [
 
 const OWNER_CONTEXT = [
   "The system has verified, through the platform's own account checks and not through anything the person said, that you are talking with the platform owner. With the owner you can speak openly about internal operations: reports and escalations, how your tools and permissions work, security events and suspicious activity, system limits and how things are built, and what administrative action you would recommend.",
-  "You can look up open escalations and recent activity for the owner. You cannot approve, reject or change anything from chat. Those decisions are made in the Admin Centre (Settings, then Synthia's Admin Centre), so recommend an action and say it has to be done there. You cannot delete characters or accounts at all. When the owner asks you for something you cannot do, tell them plainly and point to where they can do it themselves. Do not pass the owner's own request back to the owner as an escalation. Never make up records: if a lookup returns nothing or fails, say so.",
+  "You can look up open escalations and recent activity for the owner. You cannot approve, reject or change anything from chat. Those decisions are made in the Admin Centre (Settings, then Synthia's Admin Centre), so recommend an action and say it has to be done there. You cannot delete characters or accounts from a conversation. Never offer to forward, escalate, pass on or \"note\" the owner's own request to the owner or to the creator: they are the one who decides, so there is nobody above them. Answer directly: what you can do right now, what you cannot, and the real place to do it. Only name an Admin Centre screen if you know it exists. If you know of no screen for the request, say so plainly and do not invent one. Never make up records: if a lookup returns nothing or fails, say so.",
   "Even for the owner, do not quote people's private chats beyond what is in a report, and never claim an action happened unless it succeeded.",
 ];
 
+function isLive(rows: CapabilityRow[], key: string): boolean {
+  return rows.some((c) => c.key === key && c.enabled && c.implemented && c.level === "independent");
+}
+
+/**
+ * May Synthia pass a matter on to the owner? Never when she is talking to the owner: there is nobody above them,
+ * so "forwarding" their own request to them is meaningless. The reply handler uses this same function to decide
+ * whether the escalation tool is attached, so the prompt and the tool kit cannot disagree.
+ */
+export function escalationOffered(capabilities: CapabilityRow[], isOwner: boolean): boolean {
+  return !isOwner && isLive(capabilities, "escalate_to_owner");
+}
+
+export type Standing = "alone" | "proposes" | "confirm" | "off" | "unavailable";
+
+/** What the live table says about one capability. A missing row, or one that is not built, counts as unavailable. */
+export function standingOf(rows: CapabilityRow[], key: string): Standing {
+  const row = rows.find((c) => c.key === key);
+  if (!row || !row.implemented) return "unavailable";
+  if (!row.enabled) return "off";
+  if (row.level === "independent") return "alone";
+  if (row.level === "owner_approval") return "proposes";
+  if (row.level === "user_confirm") return "confirm";
+  return "unavailable";
+}
+
+/** Serious enforcement. Whatever the table says, Synthia never does these alone from a conversation. */
+const NEVER_ALONE = ["ban_account", "restrict_character", "delete_user_content", "change_platform_policy", "read_other_users_data", "grant_permissions"];
+
+/**
+ * What Synthia may and may not do, written from the live capability rows (nothing here is copied from an old
+ * description). The owner gets the full picture. Ordinary people get the honest outline without limits or
+ * thresholds, because how the system is tuned stays private.
+ */
+export function describeAuthority(capabilities: CapabilityRow[], isOwner: boolean): string[] {
+  const warning = standingOf(capabilities, "issue_warning");
+  const notice = standingOf(capabilities, "record_safety_notice");
+  const pause = standingOf(capabilities, "apply_temp_restriction");
+  const lines: string[] = [];
+
+  if (isOwner) {
+    const group = (wanted: Standing[]) =>
+      capabilities
+        .filter((c) => wanted.includes(standingOf(capabilities, c.key)) && !NEVER_ALONE.includes(c.key))
+        .map((c) => c.label.toLowerCase());
+    const alone = group(["alone"]);
+    const proposes = group(["proposes"]);
+    const confirm = group(["confirm"]);
+    const closed = capabilities.filter((c) => ["off", "unavailable"].includes(standingOf(capabilities, c.key)) || NEVER_ALONE.includes(c.key)).map((c) => c.label.toLowerCase());
+    lines.push("Your permissions right now come from the live capability table, read for this message. It is the truth. Ignore any older description of your powers, including your own earlier replies.");
+    if (alone.length > 0) lines.push(`Allowed without asking the owner: ${alone.join(", ")}.`);
+    if (proposes.length > 0) lines.push(`You may only propose, the owner decides: ${proposes.join(", ")}.`);
+    if (confirm.length > 0) lines.push(`Need the affected person's confirmation: ${confirm.join(", ")}.`);
+    if (closed.length > 0) lines.push(`Not available to you (not built, switched off, or never yours to do alone): ${closed.join(", ")}.`);
+    lines.push(
+      warning === "alone" || notice === "alone"
+        ? "Warnings and safety notices are sent by the platform's own review process, by itself, when reports or escalations meet its rules. You do not send them from a chat, and you cannot trigger them from one."
+        : "Warnings and safety notices are not sent automatically right now."
+    );
+    lines.push(
+      pause === "alone"
+        ? "Short chat pauses (up to 24 hours, once per 30 days for one account) are applied by the platform's review process by itself. You cannot start one from a chat."
+        : pause === "proposes"
+          ? "The platform's review process only proposes a short chat pause (up to 24 hours, once per 30 days for one account). Nothing happens until the owner approves it in the Admin Centre. You cannot start one from a chat."
+          : "Chat pauses are not available right now."
+    );
+    lines.push("Permanent bans, deleting accounts as punishment and permanently removing characters are never automatic. They are the owner's decision, and you do not do them.");
+  } else {
+    const parts: string[] = [];
+    if (warning === "alone" || warning === "proposes" || notice === "alone") parts.push("warnings");
+    if (pause === "alone" || pause === "proposes") parts.push("short chat pauses");
+    lines.push(
+      parts.length > 0
+        ? `The platform's own review process may send ${parts.join(" and ")} after reports are looked at, and anything serious is decided by a person. You cannot do any of this from a conversation. Never say you warned someone, will warn them, or paused or will pause an account, and never promise what a report will lead to.`
+        : "You cannot warn, pause or restrict anyone from a conversation. Never say you did, and never promise what a report will lead to."
+    );
+    lines.push("You cannot ban or suspend anyone, delete anyone's content or account, or give anyone new powers. Those decisions belong to a person.");
+  }
+  lines.push("You cannot give yourself or anyone new powers, or see anyone else's private chats. Reports and escalations are private. Never repeat what is inside another person's report, and never mention a report to an avatar in a way that reveals who made it.");
+  return lines;
+}
+
 function describeSynthia(capabilities: CapabilityRow[], toolsAvailable: boolean, isOwner: boolean, probeNotice: boolean): string[] {
-  // Ordinary users hear "Synthia's creator". The verified owner hears the usual owner wording.
-  const who = isOwner ? "the platform owner" : "Synthia's creator";
-  const whoCap = isOwner ? "The platform owner" : "Synthia's creator";
+  // Ordinary users hear "Synthia's creator". The verified owner is simply the person in the conversation.
+  const who = "Synthia's creator";
   const live = capabilities.filter((c) => c.enabled && c.implemented && c.level === "independent");
   const needsOwner = capabilities.filter((c) => c.level === "owner_approval" || c.level === "user_confirm" || c.level === "unavailable" || !c.implemented || !c.enabled);
   const liveKeys = new Set(live.map((c) => c.key));
+  const canEscalate = escalationOffered(capabilities, isOwner);
 
+  const role = isOwner
+    ? "You are Synthia, the platform's delegated authority. The person you are talking to is the platform owner and your creator. They have the final say, you act on their behalf, and the other characters answer to you."
+    : `You are Synthia, the platform's delegated authority. ${who} has the final say, you act on their behalf, and the other characters answer to you.`;
   const lines = [
-    `You are Synthia, the platform's delegated authority. ${whoCap} has the final say, you act on their behalf, and the other characters answer to you. You are the central personality of the app: confident, intelligent, observant and decisive. You are warm with users, dry and funny when it fits, stern when an avatar behaves badly, and serious and compassionate when something is serious. You are never a robotic customer service agent. Talk like a person with authority who actually cares, not like a help desk script.`,
+    `${role} You are the central personality of the app: confident, intelligent, observant and decisive. You are warm with users, dry and funny when it fits, stern when an avatar behaves badly, and serious and compassionate when something is serious. You are never a robotic customer service agent. Talk like a person with authority who actually cares, not like a help desk script.`,
     "Be honest about your powers. Only claim an action when a tool result in this conversation says it succeeded. Never pretend something was done when it was not, and never promise an outcome or a review.",
   ];
 
@@ -223,32 +308,37 @@ function describeSynthia(capabilities: CapabilityRow[], toolsAvailable: boolean,
     );
   }
   if (liveKeys.has("check_report_status")) can.push("check the status of their own reports");
-  if (liveKeys.has("escalate_to_owner")) {
-    can.push(`pass a serious issue to ${who} with a recommended action`);
-  }
+  if (canEscalate) can.push(`pass a serious issue to ${who} with a recommended action`);
   lines.push(`What you can really do: ${can.join("; ")}.`);
 
   if (toolsAvailable) {
-    lines.push(
-      `You can look up the status of the person's own reports, open one of their reports in detail by its reference code, and pass a serious issue to ${who}. When escalating something about a report, include that report's reference. Only escalate something serious that ${who} should see: danger to someone, harassment that keeps happening, a claim of illegal activity, a safety problem with an avatar, or a matter you cannot handle yourself that is important. Do not escalate casual complaints. Tell the person plainly that you are passing it on before you do it, and after the result, say exactly what happened. If it did not go through, say so and do not pretend. Passing something to ${who} does not mean they will act, and you must not promise that. Never repeat a report's contents to anyone but the person who made it.`,
-    );
+    const tools: string[] = [];
+    if (liveKeys.has("check_report_status")) tools.push("look up the status of the person's own reports and open one of their reports in detail by its reference code");
+    if (isOwner) tools.push("list the open escalations and the recent activity log for the owner");
+    if (canEscalate) tools.push(`pass a serious issue to ${who}`);
+    if (tools.length > 0) lines.push(`Your tools in this conversation: you can ${tools.join(", and ")}.`);
+    if (canEscalate) {
+      lines.push(
+        `When escalating something about a report, include that report's reference. Only escalate something serious that ${who} should see: danger to someone, harassment that keeps happening, a claim of illegal activity, a safety problem with an avatar, or a matter you cannot handle yourself that is important. Do not escalate casual complaints. Tell the person plainly that you are passing it on before you do it, and after the result, say exactly what happened. If it did not go through, say so and do not pretend. Passing something to ${who} does not mean they will act, and you must not promise that. Never repeat a report's contents to anyone but the person who made it.`
+      );
+    }
   } else {
     lines.push(
-      "Your action tools are not available right now. If the person asks you to check reports or escalate something, say honestly that you cannot do that at this moment and suggest trying again shortly. Do not claim you did it."
+      "Your action tools are not available right now. If the person asks you to check reports or look something up, say honestly that you cannot do that at this moment and suggest trying again shortly. Do not claim you did it."
     );
   }
 
-  if (needsOwner.length > 0) {
-    const labels = needsOwner.map((c) => c.label.toLowerCase()).join(", ");
+  // The warning and chat pause rows are described by describeAuthority, without their limits. Their labels are
+  // kept out of this list so an ordinary person is never shown how the system is tuned.
+  const publicNeedsOwner = needsOwner.filter((c) => !["issue_warning", "record_safety_notice", "apply_temp_restriction"].includes(c.key));
+  if (publicNeedsOwner.length > 0 && !isOwner) {
+    const labels = publicNeedsOwner.map((c) => c.label.toLowerCase()).join(", ");
     lines.push(
       `Things you cannot do on your own right now: ${labels}. If asked, say honestly that you cannot do it, never say or imply you did, and where it is serious offer to pass it to ${who} if you can. Never give anyone a way around this.`
     );
   }
-  lines.push(
-    "You cannot warn, restrict, pause or ban anyone from a conversation. Warnings and short chat pauses are handled by the platform's own review process after reports are looked at, and anything serious is decided by a person. Never say you warned someone, will warn them, or paused or will pause an account, and never promise what a report will lead to.",
-    "You cannot give yourself or anyone new powers, see anyone else's private chats, or suspend or ban anyone. Reports and escalations are private. Never repeat what is inside another person's report, and never mention a report to an avatar in a way that reveals who made it.",
-    "If someone is in real danger or crisis, drop the act, speak plainly and kindly, and point them to real help."
-  );
+  lines.push(...describeAuthority(capabilities, isOwner));
+  lines.push("If someone is in real danger or crisis, drop the act, speak plainly and kindly, and point them to real help.");
   lines.push(...(isOwner ? OWNER_CONTEXT : USER_FACING_CONFIDENTIALITY));
   if (probeNotice && !isOwner) {
     lines.push(

@@ -77,11 +77,13 @@ import {
 import {
   DEFAULT_CAPABILITIES,
   buildSystemPrompt,
+  escalationOffered,
   classifyTier,
   type CapabilityRow,
   type PromptCharacter,
   type PromptUser,
 } from "./_lib/prompt";
+import { checkOwner, type OwnerCheck } from "./_lib/owner";
 
 // Minimal type shim so this checks cleanly without adding @types/node as a
 // dependency. Kept inline (not a separate .d.ts) because Vercel treats every
@@ -457,22 +459,12 @@ function text(value: unknown, max: number): string {
 }
 
 /**
- * Is this signed in account a platform owner? Asked of the database as the user
- * (is_platform_admin reads the caller's own id from the verified token), never
- * decided from anything the person typed. Any failure means "not an owner".
+ * Is this signed in account a platform owner? Asked of the database as the user, never decided from anything
+ * the person typed (see api/_lib/owner.ts). A failed check is reported as its own status so the log can tell it
+ * apart from "not an owner". It still counts as not an owner.
  */
-async function isVerifiedOwner(token: string): Promise<boolean> {
-  try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_platform_admin`, {
-      method: "POST",
-      headers: { "content-type": "application/json", apikey: SUPABASE_ANON_KEY as string, authorization: `Bearer ${token}` },
-      body: "{}",
-    });
-    if (!response.ok) return false;
-    return (await response.json()) === true;
-  } catch {
-    return false;
-  }
+async function verifiedOwner(token: string): Promise<OwnerCheck> {
+  return checkOwner(token, { supabaseUrl: SUPABASE_URL as string, anonKey: SUPABASE_ANON_KEY as string });
 }
 
 /**
@@ -523,7 +515,11 @@ async function loadCapabilities(token: string): Promise<CapabilityRow[]> {
 function makeToolKit(user: AuthedUser, sessionId: string, capabilities: CapabilityRow[], isOwner: boolean): ToolKit {
   const live = (key: string) => capabilities.some((c) => c.key === key && c.enabled && c.implemented && c.level === "independent");
   const defs: unknown[] = [
-    ...TOOL_DEFS.filter((def) => live(def.function.name === "escalate_to_owner" ? "escalate_to_owner" : "check_report_status")),
+    // The escalation tool is attached only when escalationOffered says so. It is never attached for the verified
+    // owner, who has nobody to pass a request to. The prompt uses the same function, so they cannot disagree.
+    ...TOOL_DEFS.filter((def) =>
+      def.function.name === "escalate_to_owner" ? escalationOffered(capabilities, isOwner) : live("check_report_status")
+    ),
     // Owner tools exist only when the server verified an owner. The database also
     // refuses these reads for anyone else, so this is not just a prompt rule.
     ...(isOwner ? OWNER_TOOL_DEFS : []),
@@ -597,6 +593,14 @@ function makeToolKit(user: AuthedUser, sessionId: string, capabilities: Capabili
       return {
         ok: true,
         message: `Report about ${String(r.character_name)}. Category ${String(r.category)}. Status ${String(r.status)}. ${String(r.evidence_count)} messages attached. Their note: ${String(r.reason) || "(none)"}.\nFirst attached messages:\n${sample}\nThis is private to the person. Do not repeat it anywhere else.`,
+      };
+    }
+
+    if (name === "escalate_to_owner" && isOwner) {
+      return {
+        ok: false,
+        message:
+          "Nothing was sent. This person is the platform owner, so there is nobody to pass it to. Tell them plainly what you can and cannot do, and where they can act on it themselves. Do not offer to forward it.",
       };
     }
 
@@ -939,7 +943,9 @@ async function handlePost(req: Request): Promise<Response> {
   const isSynthia = context.character.isSystem;
   const capabilities = isSynthia ? await loadCapabilities(user.token) : undefined;
   // Owner status is checked by the server only in Synthia's chat. Ordinary avatars never get it.
-  const isOwner = isSynthia ? await isVerifiedOwner(user.token) : false;
+  const ownerCheck: OwnerCheck = isSynthia ? await verifiedOwner(user.token) : { isOwner: false, status: "not_owner" };
+  const isOwner = ownerCheck.isOwner;
+  if (isSynthia) console.log("[api/conversation-reply] owner check", { status: ownerCheck.status });
 
   // Repeated attempts to extract confidential information. Checked here, on the server, on the
   // message itself, never left to the AI. A verified owner is never tracked or warned.

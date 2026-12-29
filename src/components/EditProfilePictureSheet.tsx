@@ -14,7 +14,8 @@ import {
 } from "../lib/avatarImage";
 import { changeProfilePicture, removeProfilePicture } from "../lib/profilePicture";
 import { readUserProfile } from "../lib/userProfile";
-import { CameraIcon, FileIcon } from "./icons";
+import { CameraIcon } from "./icons";
+import { PictureOptionList, RoundPreview, SAVE_BUTTON_CLASS, SheetHandle, UploadFileIcon } from "./PictureSheetParts";
 import { UserAvatar } from "./UserAvatar";
 
 const FRAME = 256;
@@ -152,6 +153,7 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
         aria-label={t("profile.picture.title")}
         className="enter-rise relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_var(--shadow-color)]"
       >
+        <SheetHandle />
         <div className="flex items-center gap-2">
           <p className="flex-1 text-body font-semibold text-text-primary">{t("profile.picture.title")}</p>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95 disabled:opacity-50">
@@ -184,7 +186,9 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
               <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 400px rgba(0,0,0,0.55)" }} />
             </div>
           ) : (
-            <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? ""} className="h-[10rem] w-[10rem] text-[4rem]" />
+            <RoundPreview>
+              <UserAvatar url={profile.avatarUrl} name={profile.name ?? user?.email ?? ""} className="h-full w-full text-[4rem]" />
+            </RoundPreview>
           )}
           {picked ? (
             <div className="flex w-full max-w-[16rem] flex-col gap-1">
@@ -204,16 +208,12 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={busy} onClick={() => uploadRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
-            <FileIcon className="h-6 w-6" />
-            {t("profile.picture.gallery")}
-          </button>
-          <button type="button" disabled={busy} onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
-            <CameraIcon className="h-6 w-6" />
-            {t("profile.picture.camera")}
-          </button>
-        </div>
+        <PictureOptionList
+          options={[
+            { key: "gallery", label: t("profile.picture.gallery"), icon: <UploadFileIcon className="h-5 w-5" />, onClick: () => uploadRef.current?.click(), disabled: busy },
+            { key: "camera", label: t("profile.picture.camera"), icon: <CameraIcon className="h-5 w-5" />, onClick: () => cameraRef.current?.click(), disabled: busy },
+          ]}
+        />
         <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp" hidden data-testid="gallery-input" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
         <input ref={cameraRef} type="file" accept="image/*" capture="user" hidden data-testid="camera-input" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
 
@@ -222,6 +222,10 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
             {error}
           </p>
         )}
+
+        <button type="button" onClick={() => void save()} disabled={!picked || busy} className={SAVE_BUTTON_CLASS}>
+          {busy ? t("common.saving") : t("profile.picture.savePicture")}
+        </button>
 
         {profile.avatarUrl && !picked && (
           confirmRemove ? (
@@ -241,16 +245,6 @@ export function EditProfilePictureSheet({ onClose }: { onClose: () => void }) {
           )
         )}
 
-        {picked && (
-          <div className="flex gap-2">
-            <button type="button" onClick={() => setPicked(null)} disabled={busy} className="flex-1 rounded-full border border-[var(--glass-1-border)] px-4 py-3 text-caption font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
-              {t("common.back")}
-            </button>
-            <button type="button" onClick={() => void save()} disabled={busy} className="flex-[1.4] rounded-full bg-accent-strong px-4 py-3 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-50">
-              {busy ? t("common.saving") : t("profile.picture.savePicture")}
-            </button>
-          </div>
-        )}
       </div>
     </div>,
     document.body

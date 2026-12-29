@@ -13,7 +13,8 @@ import {
   renderCrop,
   type CropState,
 } from "../lib/avatarImage";
-import { CameraIcon, CheckIcon, FileIcon, ImageIcon } from "./icons";
+import { CameraIcon, CheckIcon, ImageIcon } from "./icons";
+import { PictureOptionList, RoundPreview, SAVE_BUTTON_CLASS, SheetHandle, UploadFileIcon } from "./PictureSheetParts";
 import { CharacterPortrait } from "./CharacterPortrait";
 
 interface EditAvatarSheetProps {
@@ -152,6 +153,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
         aria-label={t("character.changePicture")}
         className="enter-rise relative flex max-h-[92dvh] w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-t-[1.75rem] border border-b-0 border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_40px_var(--shadow-color)]"
       >
+        <SheetHandle />
         <div className="flex items-center gap-2">
           <p className="flex-1 text-body font-semibold text-text-primary">{title ?? t("character.avatar.title", { name: character.name })}</p>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-full px-3 py-1.5 text-caption font-semibold text-text-secondary active:scale-95 disabled:opacity-50">
@@ -181,7 +183,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
               />
             </div>
           ) : (
-            <div className="overflow-hidden rounded-[1.5rem] border border-[var(--glass-1-border)]" style={{ width: FRAME, height: FRAME }}>
+            <RoundPreview>
               <CharacterPortrait
                 id={character.id}
                 name={character.name}
@@ -190,7 +192,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
                 imageUrl={picked?.kind === "library" ? picked.url : character.avatarUrl}
                 size="fill"
               />
-            </div>
+            </RoundPreview>
           )}
           {file ? (
             <div className="flex w-full max-w-[16rem] flex-col gap-1">
@@ -210,20 +212,13 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <button type="button" onClick={() => setShowLibrary((v) => !v)} className={`flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98] ${showLibrary ? "border-accent-strong" : "border-[var(--glass-1-border)]"}`}>
-            <ImageIcon className="h-6 w-6" />
-            {t("character.avatar.chooseAvatar")}
-          </button>
-          <button type="button" onClick={() => uploadRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98]">
-            <FileIcon className="h-6 w-6" />
-            {t("character.avatar.upload")}
-          </button>
-          <button type="button" onClick={() => cameraRef.current?.click()} className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--glass-1-border)] px-2 py-3 text-[0.8rem] font-semibold text-text-primary active:scale-[0.98]">
-            <CameraIcon className="h-6 w-6" />
-            {t("character.avatar.takePhoto")}
-          </button>
-        </div>
+        <PictureOptionList
+          options={[
+            { key: "library", label: t("character.avatar.chooseAvatar"), icon: <ImageIcon className="h-5 w-5" />, onClick: () => setShowLibrary((v) => !v), open: showLibrary },
+            { key: "upload", label: t("character.avatar.upload"), icon: <UploadFileIcon className="h-5 w-5" />, onClick: () => uploadRef.current?.click() },
+            { key: "camera", label: t("character.avatar.takePhoto"), icon: <CameraIcon className="h-5 w-5" />, onClick: () => cameraRef.current?.click() },
+          ]}
+        />
         <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
         <input ref={cameraRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
 
@@ -259,14 +254,9 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
           </p>
         )}
 
-        <div className="flex gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className="flex-1 rounded-full border border-[var(--glass-1-border)] px-4 py-3 text-caption font-semibold text-text-primary active:scale-[0.98] disabled:opacity-50">
-            {t("common.cancel")}
-          </button>
-          <button type="button" onClick={() => void save()} disabled={!picked || busy} className="flex-[1.4] rounded-full bg-accent-strong px-4 py-3 text-caption font-semibold text-white active:scale-[0.98] disabled:opacity-50">
-            {busy ? t("common.saving") : (confirmLabel ?? t("character.avatar.saveChanges"))}
-          </button>
-        </div>
+        <button type="button" onClick={() => void save()} disabled={!picked || busy} className={SAVE_BUTTON_CLASS}>
+          {busy ? t("common.saving") : (confirmLabel ?? t("character.avatar.saveChanges"))}
+        </button>
       </div>
     </div>
   );
