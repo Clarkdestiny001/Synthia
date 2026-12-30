@@ -5,13 +5,14 @@ import { adminRepository, type AdminData } from "./admin.repository";
 import { escalationStatusLabel, formatWhen, isRecent, reference, sortCases } from "./adminText";
 import { ActivityView } from "./ActivityView";
 import { CaseCard, EscalationsView } from "./EscalationsView";
+import { HqView } from "./HqView";
 import { ReportsView } from "./ReportsView";
 import { Block, Card, Chip, Heading, Muted, SmallButton } from "./adminUi";
 import { ProposalCard } from "./safetyUi";
 import { effectiveSafetyStatus } from "./adminText";
 import { useIsPlatformAdmin } from "./useIsPlatformAdmin";
 
-type Tab = "overview" | "cases" | "reports" | "synthia";
+type Tab = "overview" | "cases" | "reports" | "synthia" | "hq";
 
 /** Synthia's Admin Centre. Only platform administrators get past the first check, and the database enforces it again. */
 export function AdminCentre() {
@@ -88,6 +89,7 @@ function AdminBody() {
           { value: "cases", label: waiting > 0 ? `Cases (${waiting})` : "Cases" },
           { value: "reports", label: "Reports" },
           { value: "synthia", label: approvals > 0 ? `Synthia (${approvals})` : "Synthia" },
+          { value: "hq", label: "HQ" },
         ]}
       />
       {failed && <Muted>The latest refresh failed. You are looking at the last data that loaded.</Muted>}
@@ -109,6 +111,7 @@ function AdminBody() {
       {tab === "cases" && <EscalationsView data={data} selectedId={caseId} onSelect={setCaseId} onChanged={load} />}
       {tab === "reports" && <ReportsView data={data} selectedId={reportId} onSelect={setReportId} onChanged={load} />}
       {tab === "synthia" && <ActivityView data={data} onOpenCase={openCase} onChanged={load} />}
+      {tab === "hq" && <HqView />}
     </div>
   );
 }
