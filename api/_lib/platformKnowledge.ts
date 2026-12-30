@@ -6,7 +6,7 @@
 //
 // Three different questions, never mixed up:
 //   IMPLEMENTED  the functionality exists in the code (status "implemented" or "disabled" below)
-//   DEPLOYED     it is in the production application (worked out at run time, see platformKnowledgeView.ts)
+//   DEPLOYED     it is in the production application (worked out at run time, see knowledgeCheck.ts)
 //   AVAILABLE TO HER  Synthia has an authorised tool for it ("tool" below, checked against live capability rows)
 //
 // HOW TO KEEP THIS HONEST

@@ -31,7 +31,7 @@ import {
   type Deployment,
   type LiveFacts,
   type VersionRow,
-} from "./_lib/platformKnowledgeView";
+} from "./_lib/knowledgeCheck";
 
 declare const process: { env: Record<string, string | undefined> };
 
