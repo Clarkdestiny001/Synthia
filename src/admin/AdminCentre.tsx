@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthProvider";
-import { Segmented } from "../screens/profile/ui";
+import { AdminTabs } from "./AdminTabs";
 import { adminRepository, type AdminData } from "./admin.repository";
 import { escalationStatusLabel, formatWhen, isRecent, reference, sortCases } from "./adminText";
 import { ActivityView } from "./ActivityView";
@@ -76,7 +76,7 @@ function AdminBody() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Segmented
+      <AdminTabs
         label="Admin Centre sections"
         value={tab}
         onChange={(next) => {
@@ -86,9 +86,9 @@ function AdminBody() {
         }}
         options={[
           { value: "overview", label: "Overview" },
-          { value: "cases", label: waiting > 0 ? `Cases (${waiting})` : "Cases" },
+          { value: "cases", label: "Cases", badge: waiting },
           { value: "reports", label: "Reports" },
-          { value: "synthia", label: approvals > 0 ? `Synthia (${approvals})` : "Synthia" },
+          { value: "synthia", label: "Synthia", badge: approvals },
           { value: "hq", label: "HQ" },
         ]}
       />

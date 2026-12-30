@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SendIcon } from "../components/icons";
+import { ChevronRightIcon, PlusIcon } from "../components/icons";
 import { hqRepository, type HqMessage, type HqProposal, type HqSendError, type HqThread } from "./hq.repository";
 import { formatWhen } from "./adminText";
 import { Muted, SmallButton } from "./adminUi";
 
 const MAX_CHARS = 4000;
+const SYNTHIA_PICTURE = "/synthia-service.webp";
 
 const SEND_ERRORS: Record<HqSendError, string> = {
   forbidden: "Only the platform owner can use Synthia HQ. Sign in again if this looks wrong.",
@@ -148,18 +149,25 @@ export function HqView() {
   const threadProposals = proposals.filter((p) => p.threadId === activeId);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+    <div className="-mb-8 flex min-h-[calc(100dvh-11.5rem)] flex-col gap-3">
+      <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--glass-1-border)] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-2.5 py-2 shadow-sm">
+        <button
+          type="button"
+          onClick={startNew}
+          disabled={Boolean(pending)}
+          aria-label="Start a new discussion"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-accent-strong shadow-sm transition active:scale-95 disabled:opacity-40"
+        >
+          <PlusIcon className="h-5 w-5" />
+        </button>
         <button
           type="button"
           onClick={() => setShowHistory((v) => !v)}
           aria-expanded={showHistory}
-          className="min-h-[2.5rem] min-w-0 flex-1 truncate rounded-full bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)] px-3.5 text-start text-[0.9rem] font-semibold text-text-primary active:scale-[0.99]"
+          className="flex min-h-[2.5rem] min-w-0 flex-1 items-center gap-2 text-start active:opacity-80"
         >
-          {active ? active.title : "New discussion"}
-        </button>
-        <button type="button" onClick={startNew} disabled={Boolean(pending)} className="min-h-[2.5rem] rounded-full bg-accent-strong px-3.5 text-[0.9rem] font-semibold text-white disabled:opacity-40 active:scale-95">
-          New
+          <span className="min-w-0 flex-1 truncate text-[1rem] font-semibold text-text-primary">{active ? active.title : "New discussion"}</span>
+          <ChevronRightIcon className={`h-4 w-4 shrink-0 text-text-secondary transition-transform ${showHistory ? "rotate-90" : ""}`} />
         </button>
       </div>
 
@@ -189,13 +197,16 @@ export function HqView() {
 
       {loadFailed && <Muted>Could not load this discussion. Check your connection and reopen it.</Muted>}
 
-      <div className="flex min-h-[40vh] flex-col gap-2" aria-live="polite">
+      <div className="flex flex-1 flex-col gap-2" aria-live="polite">
         {messages.length === 0 && !pending && (
-          <div className="flex flex-col gap-1 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3.5 py-3">
-            <p className="text-body font-semibold text-text-primary">Synthia HQ</p>
-            <p className="text-[0.85rem] leading-snug text-text-secondary">
-              A private chat with Synthia about running the platform. She can talk about what she can see (reports, cases, safety, usage) and make recommendations. She cannot change anything from here.
-            </p>
+          <div className="flex items-start gap-3.5 rounded-3xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3.5 py-3.5 shadow-sm">
+            <SynthiaFace className="h-14 w-14" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <p className="text-[1.15rem] font-semibold leading-tight text-text-primary">Synthia HQ</p>
+              <p className="text-[0.85rem] leading-snug text-text-secondary">
+                A private chat with Synthia about running the platform. She can talk about what she can see (reports, cases, safety, usage) and make recommendations. She cannot change anything from here.
+              </p>
+            </div>
           </div>
         )}
         {messages.map((m) => (
@@ -233,7 +244,7 @@ export function HqView() {
       )}
 
       <form
-        className="sticky bottom-2 flex items-end gap-2 rounded-3xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-sm"
+        className="sticky bottom-3 mt-auto flex items-end gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] py-1.5 pe-2 ps-1.5 shadow-sm"
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -252,21 +263,35 @@ export function HqView() {
           type="submit"
           disabled={!draft.trim() || Boolean(pending)}
           aria-label="Send"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-strong text-white transition active:scale-95 disabled:opacity-40"
+          className="flex h-11 w-12 shrink-0 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,var(--accent),var(--accent-strong))] text-white shadow-sm transition active:scale-95 disabled:opacity-40"
         >
-          <SendIcon className="h-5 w-5" />
+          <PaperPlane className="h-5 w-5" />
         </button>
       </form>
     </div>
   );
 }
 
+function SynthiaFace({ className = "" }: { className?: string }) {
+  return <img src={SYNTHIA_PICTURE} alt="Synthia" className={`shrink-0 rounded-full object-cover ring-2 ring-white/70 ${className}`} />;
+}
+
+function PaperPlane({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <path d="M21 3 10 14" />
+      <path d="m21 3-7 18-4-7-7-4 18-7Z" />
+    </svg>
+  );
+}
+
 function Bubble({ role, text }: { role: "owner" | "synthia"; text: string }) {
   const mine = role === "owner";
   return (
-    <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+    <div className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+      {!mine && <SynthiaFace className="h-7 w-7" />}
       <p
-        className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-body leading-snug ${
+        className={`max-w-[82%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-body leading-snug ${
           mine ? "bg-accent-strong text-white" : "border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] text-text-primary"
         }`}
       >
