@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRightIcon, PlusIcon } from "../components/icons";
-import { hqRepository, type HqMessage, type HqProposal, type HqSendError, type HqThread } from "./hq.repository";
+import { hqRepository, type HqMessage, type HqProposal, type HqSendError, type HqSyncInfo, type HqThread } from "./hq.repository";
 import { formatWhen } from "./adminText";
 import { Muted, SmallButton } from "./adminUi";
 
@@ -27,6 +27,7 @@ export function HqView() {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [version, setVersion] = useState<HqSyncInfo | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const refreshProposals = useCallback(async () => {
@@ -70,6 +71,16 @@ export function HqView() {
       alive = false;
     };
   }, [openThread, refreshProposals]);
+
+  useEffect(() => {
+    let alive = true;
+    void hqRepository.sync().then((info) => {
+      if (alive) setVersion(info);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -206,6 +217,13 @@ export function HqView() {
               <p className="text-[0.85rem] leading-snug text-text-secondary">
                 A private chat with Synthia about running the platform. She can talk about what she can see (reports, cases, safety, usage) and make recommendations. She cannot change anything from here.
               </p>
+              {version && (
+                <p className="text-[0.72rem] text-text-tertiary">
+                  {version.verified
+                    ? `Knowledge version ${version.version}, live production build ${version.commit ?? ""}`
+                    : `Knowledge version ${version.version}. This build is not verified as production, so she cannot confirm what is live.`}
+                </p>
+              )}
             </div>
           </div>
         )}

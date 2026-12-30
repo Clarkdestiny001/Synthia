@@ -30,6 +30,14 @@ export interface HqProposal {
   createdAt: string;
 }
 
+export interface HqSyncInfo {
+  version: string;
+  environment: string | null;
+  commit: string | null;
+  verified: boolean;
+  recorded: boolean;
+}
+
 export type HqSendError = "forbidden" | "too_long" | "ai_unavailable" | "network" | "failed";
 
 interface ThreadRow {
@@ -110,6 +118,25 @@ export const hqRepository = {
   async decide(id: string, decision: "approved" | "dismissed"): Promise<void> {
     const { error } = await supabase.rpc("hq_decide_proposal", { p_id: id, p_decision: decision, p_note: null });
     if (error) throw error;
+  },
+
+  /** Asks the server which version it is and records it if it is a verified production deployment. No AI is used. */
+  async sync(): Promise<HqSyncInfo | null> {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return null;
+      const response = await fetch("/api/hq-chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "sync" }),
+      });
+      const body = (await response.json()) as Partial<HqSyncInfo> & { ok?: boolean };
+      if (!response.ok || body.ok !== true || typeof body.version !== "string") return null;
+      return { version: body.version, environment: body.environment ?? null, commit: body.commit ?? null, verified: body.verified === true, recorded: body.recorded === true };
+    } catch {
+      return null;
+    }
   },
 
   /** Sends one message. Both messages are saved by the server, so the caller reloads the thread afterwards. */

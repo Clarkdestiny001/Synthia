@@ -20,6 +20,18 @@ import { keepAliveResponse } from "./_lib/longform";
 import { HISTORY_MAX_CHARS, HISTORY_MAX_MESSAGES } from "./_lib/models";
 import { MAX_OWNER_MESSAGE_CHARS, buildHqSystem, cleanReply, splitProposals } from "./_lib/hq";
 import { generateText, type HistoryTurn } from "./conversation-reply";
+import { REGISTRY_VERSION } from "./_lib/platformKnowledge";
+import {
+  buildKnowledgeBlock,
+  featureSnapshot,
+  readDeployment,
+  registryHash,
+  reviewProposal,
+  type CapabilityRow,
+  type Deployment,
+  type LiveFacts,
+  type VersionRow,
+} from "./_lib/platformKnowledgeView";
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -48,6 +60,36 @@ async function rest<T>(token: string, method: string, path: string, body?: unkno
   }
 }
 
+/** Records the production version this code is, if (and only if) the server says it is a production deployment. */
+async function recordVersion(token: string, deployment: Deployment): Promise<boolean> {
+  if (!deployment.verifiedProduction || !deployment.commit) return false;
+  const done = await rest<unknown>(token, "POST", "rpc/hq_record_platform_version", {
+    p_commit: deployment.commit,
+    p_registry_version: REGISTRY_VERSION,
+    p_registry_hash: registryHash(),
+    p_environment: "production",
+    p_snapshot: featureSnapshot(),
+  });
+  return done.ok;
+}
+
+interface SnapshotShape {
+  synthia?: { capabilities?: CapabilityRow[] } | null;
+  operations?: { age_policy_mode?: string | null; teen_tier_enabled?: boolean | null; billing_mode?: string | null } | null;
+}
+
+/** Only true or false facts about configuration, never a value or a key. */
+function liveFacts(snapshot: SnapshotShape | null): LiveFacts {
+  const env = process.env;
+  return {
+    imageGenerationEnabled: env.IMAGE_GENERATION_ENABLED === "true" && Boolean(env.GEMINI_IMAGE_MODEL),
+    speechConfigured: Boolean(env.CARTESIA_API_KEY),
+    agePolicyMode: snapshot?.operations?.age_policy_mode ?? null,
+    teenTierEnabled: snapshot?.operations?.teen_tier_enabled ?? null,
+    billingMode: snapshot?.operations?.billing_mode ?? null,
+  };
+}
+
 export default async function handler(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return json({ error: "not_configured" }, 503);
@@ -63,11 +105,18 @@ export default async function handler(req: Request): Promise<Response> {
   if (owner.status === "check_failed") return json({ error: "check_failed" }, 503);
   if (!owner.isOwner) return json({ error: "forbidden" }, 403);
 
-  let payload: { threadId?: unknown; message?: unknown };
+  let payload: { threadId?: unknown; message?: unknown; action?: unknown };
   try {
-    payload = (await req.json()) as { threadId?: unknown; message?: unknown };
+    payload = (await req.json()) as { threadId?: unknown; message?: unknown; action?: unknown };
   } catch {
     return json({ error: "bad_request" }, 400);
+  }
+
+  // "sync": no AI. Records this production version (if verified) and says what this deployment is.
+  if (payload.action === "sync") {
+    const deployment = readDeployment(process.env);
+    const recorded = await recordVersion(token, deployment);
+    return json({ ok: true, version: REGISTRY_VERSION, environment: deployment.environment, commit: deployment.commitShort, verified: deployment.verifiedProduction, recorded });
   }
   const threadId = typeof payload.threadId === "string" && UUID.test(payload.threadId) ? payload.threadId : null;
   const message = typeof payload.message === "string" ? payload.message.trim() : "";
@@ -104,8 +153,15 @@ export default async function handler(req: Request): Promise<Response> {
   if (!saved.ok) return json({ error: "save_failed" }, 503);
 
   const work = (async (): Promise<Response> => {
-    const snapshot = await rest<unknown>(token, "POST", "rpc/hq_context", {});
-    const system = buildHqSystem(snapshot.ok ? snapshot.data : null, new Date());
+    const snapshot = await rest<SnapshotShape>(token, "POST", "rpc/hq_context", {});
+    const deployment = readDeployment(process.env);
+    await recordVersion(token, deployment);
+    const versions = await rest<VersionRow[]>(token, "POST", "rpc/hq_platform_history", { p_limit: 5 });
+    const capabilities = snapshot.ok ? (snapshot.data?.synthia?.capabilities ?? []) : [];
+    const live = liveFacts(snapshot.ok ? snapshot.data : null);
+    const topicText = [message, ...history.slice(-2).map((turn) => turn.content)].join("\n");
+    const knowledge = buildKnowledgeBlock({ deployment, live, capabilities, history: versions.ok ? (versions.data ?? []) : [], topicText });
+    const system = buildHqSystem(snapshot.ok ? snapshot.data : null, new Date(), knowledge);
     const result = await generateText(system, history, message, "standard", { access, parentSignal: req.signal });
     if (!result.ok) {
       return json({ error: "ai_unavailable", saved: true }, 503);
@@ -121,7 +177,8 @@ export default async function handler(req: Request): Promise<Response> {
         p_thread: threadId,
         p_message: messageId,
         p_title: proposal.title,
-        p_detail: proposal.detail,
+        // Every recommendation is checked against the platform knowledge on the server and the result is saved with it.
+        p_detail: `${reviewProposal(proposal.title, proposal.detail, live, capabilities, deployment)} ${proposal.detail}`.trim().slice(0, 2000),
       });
       if (done.ok) stored += 1;
     }
