@@ -3,6 +3,7 @@ import { ChevronRightIcon, PlusIcon } from "../components/icons";
 import { hqRepository, type HqMessage, type HqProposal, type HqSendError, type HqSyncInfo, type HqThread } from "./hq.repository";
 import { formatWhen } from "./adminText";
 import { Muted, SmallButton } from "./adminUi";
+import { HqText } from "./hqText";
 
 const MAX_CHARS = 4000;
 const SYNTHIA_PICTURE = "/synthia-service.webp";
@@ -28,6 +29,15 @@ export function HqView() {
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [version, setVersion] = useState<HqSyncInfo | null>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+
+  // Grow the text box as the message gets longer, like the normal chat.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [draft]);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const refreshProposals = useCallback(async () => {
@@ -241,7 +251,11 @@ export function HqView() {
           {threadProposals.map((p) => (
             <div key={p.id} className="flex flex-col gap-1.5 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3.5 py-3">
               <p className="text-[0.9rem] font-semibold text-text-primary">{p.title}</p>
-              {p.detail && <p className="whitespace-pre-wrap break-words text-[0.85rem] leading-snug text-text-secondary">{p.detail}</p>}
+              {p.detail && (
+                <div className="break-words text-[0.85rem] leading-relaxed text-text-secondary">
+                  <HqText text={p.detail} />
+                </div>
+              )}
               <p className="text-[0.72rem] text-text-tertiary">Approving only records your decision. It does not run anything.</p>
               <div className="flex gap-2">
                 <SmallButton onClick={() => void decide(p, "dismissed")}>Dismiss</SmallButton>
@@ -262,20 +276,22 @@ export function HqView() {
       )}
 
       <form
-        className="sticky bottom-3 mt-auto flex items-end gap-2 rounded-full border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] py-1.5 pe-2 ps-1.5 shadow-sm"
+        className="sticky bottom-3 mt-auto flex items-end gap-2 rounded-[1.75rem] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] p-1.5 shadow-sm focus-within:border-[color-mix(in_srgb,var(--accent)_55%,transparent)]"
         onSubmit={(event) => {
           event.preventDefault();
           void send();
         }}
       >
         <textarea
+          ref={boxRef}
+          dir="auto"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           rows={1}
           maxLength={MAX_CHARS + 200}
           placeholder="Talk to Synthia..."
           aria-label="Message to Synthia"
-          className="max-h-32 min-h-[2.75rem] flex-1 resize-none bg-transparent px-3 py-2.5 text-body text-text-primary outline-none placeholder:text-text-tertiary"
+          className="max-h-36 min-w-0 flex-1 resize-none bg-transparent px-3 py-2.5 text-[1rem] leading-snug text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus:outline-none focus-visible:outline-none"
         />
         <button
           type="submit"
@@ -308,13 +324,13 @@ function Bubble({ role, text }: { role: "owner" | "synthia"; text: string }) {
   return (
     <div className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
       {!mine && <SynthiaFace className="h-7 w-7" />}
-      <p
-        className={`max-w-[82%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-body leading-snug ${
-          mine ? "bg-accent-strong text-white" : "border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] text-text-primary"
+      <div
+        className={`min-w-0 break-words rounded-2xl px-4 py-3 text-[0.95rem] leading-relaxed ${
+          mine ? "max-w-[85%] bg-accent-strong text-white" : "max-w-[92%] border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] text-text-primary"
         }`}
       >
-        {text}
-      </p>
+        <HqText text={text} tone={mine ? "light" : "dark"} />
+      </div>
     </div>
   );
 }
