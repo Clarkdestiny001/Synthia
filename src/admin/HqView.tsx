@@ -4,7 +4,8 @@ import { hqRepository, type HqMessage, type HqProposal, type HqSendError, type H
 import { formatWhen } from "./adminText";
 import { Muted, SmallButton } from "./adminUi";
 import { HqText } from "./hqText";
-import { proposalBody, proposalCheckState } from "./proposalCheck";
+import { proposalBasis, proposalBody, proposalCheckState } from "./proposalCheck";
+import { hqGreeting } from "./hqGreeting";
 
 const MAX_CHARS = 4000;
 const SYNTHIA_PICTURE = "/synthia-service.webp";
@@ -238,6 +239,7 @@ export function HqView() {
             </div>
           </div>
         )}
+        {messages.length === 0 && !pending && activeId && <Bubble role="synthia" text={hqGreeting(activeId)} />}
         {messages.map((m) => (
           <Bubble key={m.id} role={m.role} text={m.content} />
         ))}
@@ -257,6 +259,7 @@ export function HqView() {
               ) : (
                 <p className="text-[0.72rem] font-medium text-text-tertiary">Not checked: made before the platform knowledge check existed. Treat it with care.</p>
               )}
+              <BasisLine detail={p.detail} />
               {p.detail && (
                 <div className="break-words text-[0.85rem] leading-relaxed text-text-secondary">
                   <HqText text={proposalBody(p.detail)} />
@@ -308,6 +311,25 @@ export function HqView() {
           <PaperPlane className="h-5 w-5" />
         </button>
       </form>
+    </div>
+  );
+}
+
+const BASIS_TONE: Record<string, string> = {
+  confirmed: "bg-coral/15 text-coral",
+  improvement: "bg-accent/15 text-accent",
+  needs_info: "bg-[var(--bg-base)] text-text-secondary",
+  unstated: "bg-[var(--bg-base)] text-text-tertiary",
+};
+
+function BasisLine({ detail }: { detail: string }) {
+  const basis = proposalBasis(detail);
+  if (basis.kind === "unstated") return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className={`w-fit rounded-full px-2.5 py-0.5 text-[0.72rem] font-semibold ${BASIS_TONE[basis.kind]}`}>{basis.label}</span>
+      <p className="text-[0.8rem] leading-snug text-text-secondary">{basis.evidence ? `Evidence: ${basis.evidence}` : "Evidence: none given."}</p>
+      {basis.serverNote && <p className="text-[0.78rem] leading-snug text-text-tertiary">{basis.serverNote}</p>}
     </div>
   );
 }

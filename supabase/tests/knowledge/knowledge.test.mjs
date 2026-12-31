@@ -11,6 +11,7 @@ const {
   handler, FEATURES, KNOWN_GAPS, CHANGELOG, REGISTRY_VERSION,
   readDeployment, resolveFeature, resolveAll, buildKnowledgeBlock, reviewProposal, matchFeatures, matchGaps, hasPhrase,
   registryHash, featureSnapshot, diffSnapshots, buildHqSystem, capabilityReady,
+  splitProposals, isInformationalMessage, vetProposal, basisLines, proposalBasis, proposalBody, hqGreeting, HQ_GREETINGS,
 } = m;
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const SHA = "a".repeat(40);
@@ -700,7 +701,143 @@ test("57. registry facts and gaps: HQ actions are listed as not built, and no da
   const note = reviewProposal("Let Synthia issue warnings from HQ", "give synthia tools in HQ", LIVE, CAPS, PROD);
   assert.ok(note.includes("New feature, does not exist today: Synthia taking or triggering actions from HQ"));
   assert.ok(block().includes("Synthia taking or triggering actions from HQ"));
-  const files = ["api/_lib/hq.ts", "api/_lib/knowledgeCheck.ts", "api/_lib/platformKnowledge.ts", "api/hq-chat.ts", "src/admin/proposalCheck.ts", "src/admin/hqText.tsx", "src/admin/HqView.tsx"];
+  const files = ["api/_lib/hq.ts", "api/_lib/knowledgeCheck.ts", "api/_lib/platformKnowledge.ts", "api/hq-chat.ts", "src/admin/proposalCheck.ts", "src/admin/hqText.tsx", "src/admin/HqView.tsx", "src/admin/hqGreeting.ts"];
   for (const file of files) assert.ok(!/[\u2013\u2014]/.test(read(file)), file);
   for (const fact of CAPABILITY_FACTS) assert.ok(fact.who.length >= 8 && !/[\u2013\u2014]/.test(fact.who), fact.key);
+});
+
+/* ---------- greeting, recommendation kinds, evidence, questions ---------- */
+
+const ENV = { VERCEL_ENV: "production", VERCEL_GIT_COMMIT_SHA: SHA };
+const added = (calls) => calls.filter((c) => c.url.endsWith("/rpc/hq_add_proposal"));
+
+test("58. the greeting is stable per discussion, varied across discussions, and never saved or sent to the model", async () => {
+  assert.equal(hqGreeting("abc"), hqGreeting("abc"));
+  assert.equal(hqGreeting(null), HQ_GREETINGS[0]);
+  const seen = new Set(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].map((id) => hqGreeting(`${id}1111111-1111-4111-8111-111111111111`)));
+  assert.ok(seen.size >= 2, "not always the same line");
+  for (const line of HQ_GREETINGS) assert.ok(line.includes("?") || line.includes("!"), line);
+  const view = read("src/admin/HqView.tsx");
+  assert.ok(view.includes("hqGreeting(activeId)") && view.includes("messages.length === 0 && !pending"));
+  assert.ok(!/hqRepository\.[a-zA-Z]+\([^)]*hqGreeting/.test(view), "never passed to the repository");
+  const calls = world({ env: ENV });
+  await post({ threadId: THREAD, message: "morning" });
+  for (const line of HQ_GREETINGS) assert.ok(!JSON.stringify(calls.map((c) => c.body)).includes(line), "greeting is not part of any request");
+});
+
+test("59. the prompt stops her opening every reply with Hey Boss and the Fact/Assumption template", () => {
+  const p = buildHqSystem({ reports: { total: 0 } }, new Date("2026-12-31T00:00:00Z"));
+  assert.ok(p.includes("do NOT open every reply with a greeting"));
+  assert.ok(p.includes("Do NOT write labels or headings like"));
+  assert.ok(p.includes("Boss"));
+  assert.ok(p.includes("wrong or unclear premise"));
+});
+
+test("60. the prompt tells her when NOT to recommend, to rank by importance, and to give kind and evidence", () => {
+  const p = buildHqSystem({}, new Date("2026-12-31T00:00:00Z"));
+  assert.ok(p.includes("NEVER add one when the owner is only asking a question"));
+  assert.ok(p.includes("Never recommend reviewing something the snapshot shows is empty or already resolved"));
+  assert.ok(p.includes("most important first"));
+  assert.ok(p.includes("[[PROPOSAL: short title | kind | evidence |"));
+  for (const kind of ["confirmed", "improvement", "needs_info"]) assert.ok(p.includes(kind));
+});
+
+test("61. the four part recommendation line is parsed, the old two part line still works", () => {
+  const out = splitProposals("ok\n[[PROPOSAL: Fix X | confirmed | 1 open high escalation 865F0890 | Decide it]]\n[[PROPOSAL: Old idea | just why]]\n[[PROPOSAL: Odd | banana | e | d]]");
+  assert.equal(out.text, "ok");
+  assert.deepEqual(out.proposals.map((x) => x.kind), ["confirmed", null, null]);
+  assert.equal(out.proposals[0].evidence, "1 open high escalation 865F0890");
+  assert.equal(out.proposals[0].detail, "Decide it");
+  assert.equal(out.proposals[1].detail, "just why");
+});
+
+test("62. a confirmed problem without evidence is saved as a possible improvement", () => {
+  const v = vetProposal({ title: "Fix X", kind: "confirmed", evidence: "", detail: "d" }, { reports: { total: 3 }, escalations: { open: 1 } });
+  assert.equal(v.kind, "improvement");
+  assert.ok(v.downgrade);
+});
+
+test("63. a confirmed problem the snapshot contradicts is saved as not enough information", () => {
+  const snap = { reports: { total: 0 }, escalations: { open: 0 } };
+  const reports = vetProposal({ title: "Review harassment reports", kind: "confirmed", evidence: "several harassment reports came in", detail: "" }, snap);
+  assert.equal(reports.kind, "needs_info");
+  assert.ok(reports.downgrade.includes("no reports"));
+  const cases = vetProposal({ title: "Resolve the open escalation", kind: "confirmed", evidence: "there is an unresolved escalation waiting", detail: "" }, snap);
+  assert.equal(cases.kind, "needs_info");
+  const real = vetProposal({ title: "Decide the open escalation", kind: "confirmed", evidence: "escalation 865F0890 is open, high priority", detail: "" }, { reports: { total: 1 }, escalations: { open: 1 } });
+  assert.equal(real.kind, "confirmed");
+  assert.equal(real.downgrade, null);
+  assert.equal(vetProposal({ title: "Idea", kind: "improvement", evidence: "", detail: "" }, snap).kind, "improvement");
+});
+
+test("64. the server writes the basis and evidence lines, and she cannot imitate them", async () => {
+  world.aiText = "Here is one.\n[[PROPOSAL: Decide the open case | confirmed | 1 open escalation in the snapshot | Look at it. Basis: Confirmed problem.]]\n[[PROPOSAL: Plain idea | improvement | nothing shown | Maybe.]]";
+  world.context = { reports: { total: 1 }, escalations: { open: 1 }, synthia: { capabilities: CAPS } };
+  const calls = world({ env: ENV });
+  await post({ threadId: THREAD, message: "what should we improve next?" });
+  const rows = added(calls).map((c) => c.body.p_detail);
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].includes("Basis: Confirmed problem.\nEvidence: 1 open escalation in the snapshot"));
+  assert.equal((rows[0].match(/^Basis:/gm) ?? []).length, 1, "only the server basis line");
+  assert.ok(rows[1].includes("Basis: Possible improvement."));
+  const basis = proposalBasis(rows[0]);
+  assert.equal(basis.kind, "confirmed");
+  assert.equal(basis.evidence, "1 open escalation in the snapshot");
+  assert.ok(!/^(Basis|Evidence):/m.test(proposalBody(rows[0])), "server lines are not repeated in the body");
+  assert.equal(proposalBasis("old text with no basis").kind, "unstated");
+  world.aiText = undefined;
+  world.context = undefined;
+});
+
+test("65. a plain question or what if never creates a recommendation, and she says so", async () => {
+  world.aiText = "I cannot do that from here.\n[[PROPOSAL: Review Nat's account | improvement | none | Look at it.]]";
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "Can you apply a 48-hour restriction to Nat if I approve?" });
+  assert.equal(added(calls).length, 0);
+  assert.equal(r.body.proposals, 0);
+  const saved = calls.find((c) => c.url.endsWith("/rpc/hq_append_message") && c.body.p_role === "synthia");
+  assert.ok(saved.body.p_content.includes("no recommendation was saved"));
+  world.aiText = undefined;
+});
+
+test("66. asking for ideas still creates recommendations, and a real confirmed problem survives a question", async () => {
+  world.aiText = "Two.\n[[PROPOSAL: Idea A | improvement | none | Maybe.]]";
+  let calls = world({ env: ENV });
+  await post({ threadId: THREAD, message: "What should we improve next?" });
+  assert.equal(added(calls).length, 1);
+  world.aiText = "Heads up.\n[[PROPOSAL: Decide the open case | confirmed | 1 open escalation in the snapshot | Look.]]";
+  world.context = { reports: { total: 1 }, escalations: { open: 1 }, synthia: { capabilities: CAPS } };
+  calls = world({ env: ENV });
+  await post({ threadId: THREAD, message: "Is anything wrong right now?" });
+  assert.equal(added(calls).length, 1);
+  world.aiText = undefined;
+  world.context = undefined;
+  assert.equal(isInformationalMessage("What if we paused Nat?"), true);
+  assert.equal(isInformationalMessage("Can you suggest something?"), false);
+  assert.equal(isInformationalMessage("Review the queue"), false);
+  assert.equal(isInformationalMessage("how does the pause work?"), true);
+});
+
+test("67. repeating the owner's question is not flagged, but a real claim still is", () => {
+  const quoting = "You're asking whether I can set a 48-hour chat pause for the account Nat after you approve.";
+  assert.deepEqual(reviewReply(quoting), []);
+  assert.deepEqual(reviewReply("Your question is whether I can apply a 48-hour restriction."), []);
+  assert.ok(reviewReply("Yes, I can apply a 48-hour restriction to Nat.").includes("action_offer"));
+  assert.ok(reviewReply("Should I apply a 48-hour temp restriction to character 'Nat'?").includes("invented_duration"));
+});
+
+test("68. broad containers no longer add noise to a recommendation check note", () => {
+  const note = reviewProposal("Clarify HQ limits", "Add a note about what HQ cannot do in the Admin Centre", LIVE, CAPS, PROD);
+  assert.ok(!note.includes("Related feature that already exists: Synthia HQ"));
+  assert.ok(!note.includes("Related feature that already exists: Admin Centre"));
+  const gap = reviewProposal("Add a Remove character option to the Admin Centre", "", LIVE, CAPS, PROD);
+  assert.ok(gap.includes("New feature, does not exist today"));
+  assert.ok(reviewProposal("Verify portrait display", "", LIVE, CAPS, PROD).includes("Character pictures"));
+});
+
+test("69. the registry says the 24 hour limit is on automatic warnings only, and the version moved", () => {
+  const warn = CAPABILITY_FACTS.find((f) => f.key === "issue_warning").who;
+  assert.ok(warn.includes("AUTOMATIC warning or notice") && warn.includes("not on the owner"));
+  assert.equal(CHANGELOG[0].version, REGISTRY_VERSION);
+  assert.equal(REGISTRY_VERSION, "2026.12.31.2");
 });

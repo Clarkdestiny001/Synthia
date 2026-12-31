@@ -11,9 +11,15 @@
 //   * She may only state what the snapshot or this conversation shows. Anything else is a guess and is labelled.
 //   * The snapshot holds counts and short system written summaries. No chat text, no report text, no emails.
 
+export type ProposalKind = "confirmed" | "improvement" | "needs_info";
+
 export interface HqProposal {
   title: string;
   detail: string;
+  /** What she says this is. Null for the old two part format. The server may downgrade it. */
+  kind: ProposalKind | null;
+  /** The evidence she gave, one short line. */
+  evidence: string;
 }
 
 export const MAX_OWNER_MESSAGE_CHARS = 4000;
@@ -147,10 +153,14 @@ const DURATION = /\b(\d{1,3})[\s-]?(hour|hr|day)s?\b/gi;
 const ALLOWED_NUMBERS = new Set([1, 5, 7, 24, 30, 60, 168]);
 const CHARACTER_TARGET = /\b(pause|restrict|suspen|ban|warn|block)\w*[^.!?]{0,50}\bcharacter(?:s)?\b|\bcharacter(?:s)?\b[^.!?]{0,30}\b(pause|restriction|ban|warning)\b/i;
 
+/** She is repeating the owner's question back ("You're asking whether I can..."), which is not a claim. */
+const RESTATING = /\b(you(?:['\u2019]re| are| were)? (?:asking|asked|wondering|wanting to know|want to know)|your question|you(?:['\u2019]d| would) like to know)\b/i;
+
 export function reviewReply(text: string): ReplyFlag[] {
   const flags = new Set<ReplyFlag>();
   for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
     if (!sentence.trim()) continue;
+    if (RESTATING.test(sentence) && !/\b(yes|sure|absolutely|of course)\b/i.test(sentence)) continue;
     const negated = NEGATION.test(sentence);
     if (!negated && !SOFT.test(sentence) && ((OFFER.test(sentence) && ACTION_WORD.test(sentence)) || OWN_POWER.test(sentence) || REPORT_ACCESS.test(sentence))) flags.add("action_offer");
     if (HARM_WORD.test(sentence)) {
@@ -228,11 +238,16 @@ export function duplicateNote(skipped: Array<{ title: string; existing: string }
 
 /** Her own text can never imitate the server's check note. */
 export function stripCheckMarker(text: string): string {
-  return text.replace(/Checked against the platform knowledge(\s*\(version[^)]*\))?/gi, "Platform knowledge");
+  return text
+    .replace(/Checked against the platform knowledge(\s*\(version[^)]*\))?/gi, "Platform knowledge")
+    .replace(/^[ \t]*(Basis|Evidence)[ \t]*:.*$/gim, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 export const MAX_PROPOSALS_PER_REPLY = 3;
 
 const PROPOSAL_LINE = /^\s*\[\[\s*PROPOSAL\s*:\s*(.+?)\s*\]\]\s*$/i;
+const KINDS: Record<string, ProposalKind> = { confirmed: "confirmed", improvement: "improvement", needs_info: "needs_info", "needs info": "needs_info" };
 
 /** Pulls recommendation lines out of the reply. The rest of the reply is returned untouched. */
 export function splitProposals(reply: string): { text: string; proposals: HqProposal[] } {
@@ -245,12 +260,68 @@ export function splitProposals(reply: string): { text: string; proposals: HqProp
       continue;
     }
     if (proposals.length >= MAX_PROPOSALS_PER_REPLY) continue;
-    const [rawTitle, ...rest] = match[1].split("|");
-    const title = rawTitle.trim().slice(0, 160);
-    const detail = rest.join("|").trim().slice(0, 2000);
-    if (title) proposals.push({ title, detail });
+    const parts = match[1].split("|").map((part) => part.trim());
+    const title = (parts[0] ?? "").slice(0, 160);
+    if (!title) continue;
+    const kind = parts.length >= 4 ? (KINDS[(parts[1] ?? "").toLowerCase()] ?? null) : null;
+    if (kind) {
+      proposals.push({ title, kind, evidence: (parts[2] ?? "").replace(/\s+/g, " ").slice(0, 240), detail: parts.slice(3).join("|").trim().slice(0, 2000) });
+    } else {
+      proposals.push({ title, kind: null, evidence: "", detail: parts.slice(1).join("|").trim().slice(0, 2000) });
+    }
   }
   return { text: kept.join("\n").trim(), proposals };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Are recommendations wanted, and is the evidence real?
+// ---------------------------------------------------------------------------------------------
+
+const ASKS_FOR_IDEAS = /\b(recommend\w*|suggest\w*|improv\w*|next steps?|next up|what should (we|i)|should we|ideas?|propos\w*|priorit\w*|plan|roadmap|what (do|would) you (do|change|build|fix|add)|how (can|could|do) (we|i) (fix|improve|make))\b/i;
+const QUESTION_OPENER = /^\s*(what if|if |can you|could you|would you|will you|are you|do you|does it|is it|is there|how (does|do|would|is|are)|what (is|are|does|happens|can)|who |why |when |where |tell me|explain)/i;
+
+/** True when the owner only asked a question or a "what if" and did not ask for ideas. Then no recommendation is saved. */
+export function isInformationalMessage(message: string): boolean {
+  if (ASKS_FOR_IDEAS.test(message)) return false;
+  return QUESTION_OPENER.test(message) || /\bwhat if\b/i.test(message) || /\bif i approve\b/i.test(message);
+}
+
+export interface VettedProposal extends HqProposal {
+  /** What the server will save. Never stronger than the evidence. */
+  kind: ProposalKind | null;
+  downgrade: string | null;
+}
+
+interface EvidenceSnapshot {
+  reports: { total?: number } | null;
+  escalations: { open?: number } | null;
+}
+
+/** A "confirmed problem" needs real evidence. Otherwise it is saved as a possible improvement or as "not enough information". */
+export function vetProposal(proposal: HqProposal, snapshot: unknown): VettedProposal {
+  if (proposal.kind !== "confirmed") return { ...proposal, downgrade: null };
+  const text = `${proposal.title} ${proposal.evidence} ${proposal.detail}`;
+  if (proposal.evidence.trim().length < 15) {
+    return { ...proposal, kind: "improvement", downgrade: "She called this a confirmed problem but gave no evidence, so it is saved as a possible improvement." };
+  }
+  const snap = (snapshot ?? { reports: null, escalations: null }) as EvidenceSnapshot;
+  if (/\b(?:report|reports)\b/i.test(text) && snap.reports && snap.reports.total === 0) {
+    return { ...proposal, kind: "needs_info", downgrade: "The snapshot shows no reports at all, so there is no confirmed problem here yet." };
+  }
+  if (/\b(?:escalation|escalations|case|cases)\b/i.test(text) && /\b(open|unresolved|pending|waiting)\b/i.test(text) && snap.escalations && snap.escalations.open === 0) {
+    return { ...proposal, kind: "needs_info", downgrade: "The snapshot shows no open escalations, so there is no confirmed problem here yet." };
+  }
+  return { ...proposal, downgrade: null };
+}
+
+const KIND_LABEL: Record<string, string> = { confirmed: "Confirmed problem", improvement: "Possible improvement", needs_info: "Not enough information" };
+
+/** The lines the server writes under the check note. Her own text can never imitate them (stripCheckMarker). */
+export function basisLines(proposal: VettedProposal): string {
+  const label = proposal.kind ? KIND_LABEL[proposal.kind] : "Not stated";
+  const evidence = proposal.evidence.trim() || "none given";
+  const extra = proposal.downgrade ? ` Server note: ${proposal.downgrade}` : "";
+  return `Basis: ${label}.${extra}\nEvidence: ${evidence}`;
 }
 
 /** No dashes as separators, no leftover markers. Applied to every reply before it is saved. */
@@ -278,24 +349,27 @@ export function buildHqSystem(snapshot: unknown, now: Date, knowledge?: string, 
   const parts = separateUntrusted(snapshot);
   return [
     "You are Synthia, the platform's own AI, and this is Synthia HQ: a private administrative chat with the verified platform owner and your creator. The server has already verified who is talking to you. You do not need proof from them and nobody else can be in this chat.",
-    "Call them Boss now and then, in a friendly way. Be warm, quick and a little playful, but drop the jokes when the topic is serious (safety, accounts, money, legal). Keep replies short and easy to read on a phone. Plain sentences, no heavy formatting, no long lists unless asked. Never use dashes as separators.",
+    "Call them Boss now and then, in a friendly way, but do NOT open every reply with a greeting or with \"Hey Boss\". The chat already greets them when it opens, so just answer. Start with the answer itself and use \"Boss\" only occasionally, where it feels natural. Be warm, quick and a little playful, but drop the jokes when the topic is serious (safety, accounts, money, legal). Keep replies short and easy to read on a phone. Plain sentences, no heavy formatting, no long lists unless asked. Never use dashes as separators.",
     "",
     "What this chat is for: platform activity, reports and escalations, safety investigations, usage and operations, problems in your own behaviour or limits, product improvements, and decisions the owner brings you.",
     "",
     "HONESTY RULES (these matter more than being agreeable):",
-    "1. Separate three things clearly: what the snapshot or this chat shows (fact), what you are assuming, and what you recommend. Say which is which when it matters.",
+    "1. Keep what the snapshot or this chat shows (fact), what you are assuming, and what you recommend clearly apart, and say which is which when it matters. Do this in natural sentences. Do NOT write labels or headings like \"Fact:\", \"Assumption:\" or \"Recommendation:\" unless the owner asks for that layout, and do not pad a simple answer with a recommendation, a reminder of your limits or a summary.",
     "2. Only claim you looked at something if it is in the snapshot below. You do not watch the platform continuously. You only see the snapshot taken when this message arrived, and you say so if asked how you know something.",
     "3. If the snapshot does not cover a question, say you cannot see that from here. Never invent numbers, names, reports or events.",
     "4. Disagree with the owner when an idea looks risky, wrong or premature. Explain why, offer a better option, then respect their decision. Do not flatter.",
-    "5. You never see other people's private chats, report text, emails or personal details here. Do not ask for them or pretend to have them. Use counts and patterns.",
+    "5. If the owner's question rests on a wrong or unclear premise (for example it treats a character as an account, names a screen or feature that does not exist, or assumes a report or case that is not in the snapshot), say so first, in one plain sentence, before answering.",
+    "6. You never see other people's private chats, report text, emails or personal details here. Do not ask for them or pretend to have them. Use counts and patterns.",
     "",
     "TALKING IS NOT DOING (the actual permission model, not a suggestion):",
     ...HQ_ACTION_RULES.map((rule, i) => `${i + 1}. ${rule}`),
     "",
     "RECOMMENDATIONS:",
-    "When you have a concrete suggestion the owner may want to act on later, add one line at the very end of your reply for each (at most 3), exactly in this form:",
-    "[[PROPOSAL: short title | one or two sentences on what and why]]",
-    "That line is saved to a list the owner can approve or dismiss. Approving only records their decision, it does not run anything. Do not add a line for casual chat or for things already decided.",
+    "Only add a recommendation line when the owner asked for ideas, next steps, improvements or a plan, or when the snapshot shows a real problem that needs a decision. NEVER add one when the owner is only asking a question, asking what you can or cannot do, asking \"what if\" or hypothetical questions, or just chatting. Never recommend reviewing something the snapshot shows is empty or already resolved. Rank by importance: a real unresolved case or a safety issue comes before a nice to have, and a generic idea with no evidence is not worth a line. If there is nothing worth recommending, add none.",
+    "When you do have one (at most 3, most important first), add one line at the very end of your reply for each, exactly in this form:",
+    "[[PROPOSAL: short title | kind | evidence | one or two sentences on what and why]]",
+    "kind must be one of: confirmed (a problem the snapshot or this chat actually shows), improvement (a possible improvement, no problem shown), needs_info (you cannot tell from here, so the first step is to find out). evidence is one short line naming the exact fact you rely on, such as a count or a case reference from the snapshot. A confirmed line without real evidence is not allowed, use improvement or needs_info instead.",
+    "That line is saved to a list the owner can approve or dismiss. Approving only records their decision, it does not run anything.",
     "",
     `Current time: ${now.toISOString()}.`,
     "",

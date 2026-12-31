@@ -18,7 +18,7 @@
 //   implemented  works as described when its switches are on
 //   disabled     the code exists but is switched off by default or by configuration (a live check may update this)
 
-export const REGISTRY_VERSION = "2026.12.31.1";
+export const REGISTRY_VERSION = "2026.12.31.2";
 
 /**
  * What each capability setting REALLY means. A capability row says what the platform may do, it is never a power
@@ -32,7 +32,7 @@ export interface CapabilityFact {
 }
 
 export const CAPABILITY_FACTS: CapabilityFact[] = [
-  { key: "issue_warning", kind: "automatic", who: "The platform's automatic investigation issues an in app warning to an ACCOUNT only for repeated confidential information probing (3 or more attempts in 7 days, no warning in the last 30 days), at most one warning or notice per account per 24 hours. Synthia cannot issue one from HQ or ordinary chat. The owner can also warn from the Admin Centre." },
+  { key: "issue_warning", kind: "automatic", who: "The platform's automatic investigation issues an in app warning to an ACCOUNT only for repeated confidential information probing (3 or more attempts in 7 days, no warning in the last 30 days), at most one AUTOMATIC warning or notice per account per 24 hours (that limit is on the automatic process only, not on the owner). Synthia cannot issue one from HQ or ordinary chat. The owner can also warn from the Admin Centre." },
   { key: "record_safety_notice", kind: "owner", who: "Only the owner issues notices, from the Admin Centre. There is no automatic Synthia notice process." },
   { key: "apply_temp_restriction", kind: "automatic", who: "The automatic process can only PROPOSE an account chat pause, maximum 24 hours, once per 30 days per account, after probing continued following a warning. Nothing starts until the owner approves it in the Admin Centre (Cases). The owner can also apply one directly, 1 to 168 hours. Synthia cannot propose or apply a pause from HQ or ordinary chat." },
   { key: "escalate_to_owner", kind: "chat", who: "Created by the platform's automatic process (confidential probing) or by a person's own chat with Synthia (maximum 5 per hour per person). Never from HQ." },
@@ -454,6 +454,16 @@ export interface ChangelogEntry {
 
 /** Newest first. Written by hand with each release, never taken from commit messages. */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2026.12.31.2",
+    date: "2026-12-31",
+    summary: [
+      "Synthia HQ opens a discussion with a greeting from Synthia and no longer starts every reply with one.",
+      "Each recommendation now says whether it is a confirmed problem, a possible improvement or not enough information, with the evidence it relies on. A confirmed problem without evidence is saved as a possible improvement.",
+      "A plain question or a what if no longer creates a recommendation.",
+      "Broad matches such as the whole Admin Centre no longer add noise to a recommendation's check note.",
+    ],
+  },
   {
     version: "2026.12.31.1",
     date: "2026-12-31",

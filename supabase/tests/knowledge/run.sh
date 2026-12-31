@@ -15,6 +15,7 @@ export * from "$root/api/_lib/platformKnowledge";
 export * from "$root/api/_lib/knowledgeCheck";
 export * from "$root/api/_lib/hq";
 export * from "$root/src/admin/proposalCheck";
+export * from "$root/src/admin/hqGreeting";
 ENTRY
 npx esbuild "$out/entry.ts" --bundle --platform=node --format=esm --outfile="$out/entry.mjs" --log-level=error \
   --define:import.meta.env='{"VITE_SUPABASE_URL":"https://example.invalid","VITE_SUPABASE_ANON_KEY":"anon"}'

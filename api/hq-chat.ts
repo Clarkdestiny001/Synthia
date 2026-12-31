@@ -28,6 +28,10 @@ import {
   reviewReply,
   splitProposals,
   stripCheckMarker,
+  isInformationalMessage,
+  vetProposal,
+  basisLines,
+  type VettedProposal,
   type OpenProposalRef,
 } from "./_lib/hq";
 import { generateText, type HistoryTurn } from "./conversation-reply";
@@ -187,9 +191,17 @@ export default async function handler(req: Request): Promise<Response> {
     // Recommendations are compared with the open ones in EVERY discussion, not just this one.
     const open = await rest<OpenProposalRef[]>(token, "GET", "hq_proposals?status=eq.open&select=id,title,thread_id&order=created_at.desc&limit=200");
     const known: OpenProposalRef[] = open.ok ? (open.data ?? []) : [];
-    const fresh: typeof proposals = [];
+    const fresh: VettedProposal[] = [];
     const skipped: Array<{ title: string; existing: string }> = [];
-    for (const proposal of proposals) {
+    // A plain question or "what if" never creates a recommendation, and a "confirmed problem" needs real evidence.
+    const informational = isInformationalMessage(message);
+    let dropped = 0;
+    for (const raw of proposals) {
+      const proposal = vetProposal(raw, snapshot.ok ? snapshot.data : null);
+      if (informational && proposal.kind !== "confirmed") {
+        dropped += 1;
+        continue;
+      }
       const twin = findDuplicateProposal(proposal.title, known);
       if (twin) {
         skipped.push({ title: proposal.title, existing: twin.title });
@@ -198,7 +210,9 @@ export default async function handler(req: Request): Promise<Response> {
       fresh.push(proposal);
       known.push({ id: "new", title: proposal.title, thread_id: threadId });
     }
-    const note = duplicateNote(skipped);
+    const notes = [duplicateNote(skipped)];
+    if (dropped > 0) notes.push("Platform note: no recommendation was saved because your message was a question, not a request for ideas. Ask what we should improve next if you want some.");
+    const note = notes.filter(Boolean).join("\n\n");
     if (note) reply = `${reply}\n\n${note}`;
 
     const replyId = await rest<string>(token, "POST", "rpc/hq_append_message", { p_thread: threadId, p_role: "synthia", p_content: reply });
@@ -212,7 +226,7 @@ export default async function handler(req: Request): Promise<Response> {
         p_message: messageId,
         p_title: stripCheckMarker(proposal.title),
         // Every recommendation is checked against the platform knowledge on the server and the result is saved with it.
-        p_detail: `${reviewProposal(proposal.title, detail, live, capabilities, deployment)} ${detail}`.trim().slice(0, 2000),
+        p_detail: `${reviewProposal(proposal.title, detail, live, capabilities, deployment)}\n${basisLines({ ...proposal, evidence: stripCheckMarker(proposal.evidence).replace(/\s+/g, " ") })}\n${detail}`.trim().slice(0, 2000),
       });
       if (done.ok) stored += 1;
     }

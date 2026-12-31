@@ -154,10 +154,13 @@ export function matchGaps(text: string): Gap[] {
  * Checks one of her recommendations against the knowledge and returns a plain note that is saved with it.
  * This runs on the server for every recommendation, so it does not depend on her remembering to check.
  */
+const BROAD_FEATURES = new Set(["admin_centre", "synthia_hq", "accounts", "profile_settings"]);
+
 export function reviewProposal(title: string, detail: string, live: LiveFacts, rows: CapabilityRow[], deployment: Deployment): string {
   const text = `${title} ${detail}`;
   const gaps = matchGaps(text);
-  const features = matchFeatures(text, 2).map((f) => resolveFeature(f, live, rows, deployment));
+  // Broad containers (the whole Admin Centre, HQ itself, accounts, settings) match almost any sentence, so they add noise, not information.
+  const features = matchFeatures(text, 6).filter((f) => !BROAD_FEATURES.has(f.id)).slice(0, 2).map((f) => resolveFeature(f, live, rows, deployment));
   const lines: string[] = [];
   for (const gap of gaps) lines.push(`New feature, does not exist today: ${gap.name}. ${gap.note}`);
   for (const item of features) {
