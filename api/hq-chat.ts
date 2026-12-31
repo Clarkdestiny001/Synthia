@@ -42,6 +42,10 @@ import {
   readDeployment,
   registryHash,
   reviewProposal,
+  conceptText,
+  matchGaps,
+  matchDecision,
+  findConceptDuplicate,
   type CapabilityRow,
   type Deployment,
   type LiveFacts,
@@ -189,28 +193,39 @@ export default async function handler(req: Request): Promise<Response> {
     if (correction) reply = `${reply}\n\n${correction}`;
 
     // Recommendations are compared with the open ones in EVERY discussion, not just this one.
-    const open = await rest<OpenProposalRef[]>(token, "GET", "hq_proposals?status=eq.open&select=id,title,thread_id&order=created_at.desc&limit=200");
+    const open = await rest<OpenProposalRef[]>(token, "GET", "hq_proposals?status=eq.open&select=id,title,thread_id,detail&order=created_at.desc&limit=200");
     const known: OpenProposalRef[] = open.ok ? (open.data ?? []) : [];
     const fresh: VettedProposal[] = [];
     const skipped: Array<{ title: string; existing: string }> = [];
     // A plain question or "what if" never creates a recommendation, and a "confirmed problem" needs real evidence.
     const informational = isInformationalMessage(message);
     let dropped = 0;
+    const blocked: Array<{ title: string; why: string }> = [];
     for (const raw of proposals) {
       const proposal = vetProposal(raw, snapshot.ok ? snapshot.data : null);
       if (informational && proposal.kind !== "confirmed") {
         dropped += 1;
         continue;
       }
-      const twin = findDuplicateProposal(proposal.title, known);
+      // Gaps in the platform knowledge are real missing capabilities, so the backlog rule does not apply to them.
+      const ownWords = conceptText(proposal.title, proposal.detail);
+      const gapBased = matchGaps(ownWords).length > 0;
+      const decision = matchDecision(proposal.title, proposal.detail);
+      const why = decision ? `it works against a deliberate decision. ${decision.statement}` : !gapBased && proposal.reject ? proposal.reject : null;
+      if (why) {
+        blocked.push({ title: proposal.title, why });
+        continue;
+      }
+      const twin = findDuplicateProposal(proposal.title, known) ?? findConceptDuplicate(proposal.title, proposal.detail, known);
       if (twin) {
         skipped.push({ title: proposal.title, existing: twin.title });
         continue;
       }
       fresh.push(proposal);
-      known.push({ id: "new", title: proposal.title, thread_id: threadId });
+      known.push({ id: "new", title: proposal.title, thread_id: threadId, detail: proposal.detail });
     }
     const notes = [duplicateNote(skipped)];
+    if (blocked.length > 0) notes.push(`Platform note: ${blocked.map((b) => `"${b.title.slice(0, 80)}" was not saved because ${b.why}`).join(" ")}`);
     if (dropped > 0) notes.push("Platform note: no recommendation was saved because your message was a question, not a request for ideas. Ask what we should improve next if you want some.");
     const note = notes.filter(Boolean).join("\n\n");
     if (note) reply = `${reply}\n\n${note}`;
@@ -230,7 +245,7 @@ export default async function handler(req: Request): Promise<Response> {
       });
       if (done.ok) stored += 1;
     }
-    return json({ ok: true, proposals: stored, skipped: skipped.length });
+    return json({ ok: true, proposals: stored, skipped: skipped.length, blocked: blocked.length });
   })();
 
   return keepAliveResponse(work);

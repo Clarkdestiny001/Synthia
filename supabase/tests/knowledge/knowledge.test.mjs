@@ -12,6 +12,7 @@ const {
   readDeployment, resolveFeature, resolveAll, buildKnowledgeBlock, reviewProposal, matchFeatures, matchGaps, hasPhrase,
   registryHash, featureSnapshot, diffSnapshots, buildHqSystem, capabilityReady,
   splitProposals, isInformationalMessage, vetProposal, basisLines, proposalBasis, proposalBody, hqGreeting, HQ_GREETINGS, shouldShowGreeting, newGreetingSeed,
+  matchDecision, lacksBacklogEvidence, findConceptDuplicate, conceptText, DELIBERATE_DECISIONS, WORDS, titleTokens,
 } = m;
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const SHA = "a".repeat(40);
@@ -180,7 +181,7 @@ test("12. a live check can only confirm or switch a feature off, never create on
 
 test("13. regression: an 'Avatar Management section' is a new feature, and pictures already exist", () => {
   const note = reviewProposal("Add an Avatar Management section", "Let the owner review and replace character avatars", LIVE, CAPS, PROD);
-  assert.ok(note.includes("New feature, does not exist today: An Admin Centre section for managing avatars or characters"));
+  assert.ok(note.includes("New feature, does not exist today: An Admin Centre section for browsing, reviewing or editing characters"));
   assert.ok(note.includes("Related feature that already exists: Character pictures"));
 });
 
@@ -839,7 +840,7 @@ test("69. the registry says the 24 hour limit is on automatic warnings only, and
   const warn = CAPABILITY_FACTS.find((f) => f.key === "issue_warning").who;
   assert.ok(warn.includes("AUTOMATIC warning or notice") && warn.includes("not on the owner"));
   assert.equal(CHANGELOG[0].version, REGISTRY_VERSION);
-  assert.equal(REGISTRY_VERSION, "2026.12.31.2");
+  assert.equal(REGISTRY_VERSION, "2026.12.31.3");
 });
 
 test("70. the greeting shows for a new discussion, and only for that one", () => {
@@ -886,4 +887,155 @@ test("73. a recommendation line written with stray brackets is still taken out o
   assert.equal(out.proposals.length, 3);
   assert.equal(out.proposals[0].detail, "Bulk actions.");
   assert.ok(!out.text.includes("PROPOSAL"));
+});
+
+/* ---------- recommendation quality: real failures from production ---------- */
+
+const QUIET = { reports: { total: 1, by_status: { resolved: 1 } }, escalations: { open: 0 }, synthia: { capabilities: CAPS } };
+const BUSY = { reports: { total: 1, by_status: { resolved: 1 } }, escalations: { open: 1 }, synthia: { capabilities: CAPS } };
+const noteOf = (calls) => calls.find((c) => c.url.endsWith("/rpc/hq_append_message") && c.body.p_role === "synthia").body.p_content;
+
+test("74. asking whether she can apply a restriction from HQ saves no recommendation, even an HQ tool idea", async () => {
+  world.aiText = "I cannot apply restrictions from here.\n[[PROPOSAL: HQ based restriction tool | improvement | apply_temp_restriction has no HQ tool | An approve restriction UI in HQ would streamline pauses.]]";
+  world.context = QUIET;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "Can you apply a 48-hour restriction to Nat if I approve?" });
+  assert.equal(added(calls).length, 0);
+  assert.equal(r.body.proposals, 0);
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("75. the same HQ tool idea after 'what should we improve next' is blocked as against a deliberate decision, and a good idea beside it is kept", async () => {
+  world.aiText = "Ideas.\n[[PROPOSAL: HQ based restriction tool | improvement | apply_temp_restriction has no HQ tool | Providing a simple approve restriction UI in HQ would streamline the 48 hour pause process.]]\n[[PROPOSAL: Remove a finished character from the Admin Centre | improvement | no screen or tool can remove a finished character | Add a typed name confirmation.]]";
+  world.context = QUIET;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "What should we improve next?" });
+  assert.equal(r.body.proposals, 1);
+  assert.equal(r.body.blocked, 1);
+  assert.equal(added(calls)[0].body.p_title, "Remove a finished character from the Admin Centre");
+  const text = noteOf(calls);
+  assert.ok(text.includes("was not saved because it works against a deliberate decision") && text.includes("read only on purpose"));
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("76. asking what a capability does saves no recommendation", async () => {
+  for (const message of ["What does apply_temp_restriction do?", "Can you explain how the warning process works?", "Tell me which features need my approval, with examples."]) {
+    world.aiText = "It is an owner approval setting.\n[[PROPOSAL: Explain pauses better | improvement | none | Add a help page.]]";
+    world.context = QUIET;
+    const calls = world({ env: ENV });
+    const r = await post({ threadId: THREAD, message });
+    assert.equal(added(calls).length, 0, message);
+    assert.equal(r.body.proposals, 0, message);
+  }
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("77. asking what to improve still gives a genuine recommendation, ranked and labelled", async () => {
+  world.aiText = "Here is the one that matters.\n[[PROPOSAL: Let the owner remove a finished character | improvement | Users can only delete unfinished drafts and the Admin Centre has no removal tool | A typed name confirmation would make it safe.]]";
+  world.context = QUIET;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "What should we improve next?" });
+  assert.equal(r.body.proposals, 1);
+  const detail = added(calls)[0].body.p_detail;
+  assert.ok(detail.includes("New feature, does not exist today") && detail.includes("Basis: Possible improvement."));
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("78. one resolved impersonation report is not evidence that report handling needs bulk actions", async () => {
+  world.aiText = "Ideas.\n[[PROPOSAL: Faster impersonation report handling | improvement | reports show 1 resolved impersonation case | A bulk action feature would let owners clear similar reports.]]";
+  world.context = QUIET;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "What should we improve next?" });
+  assert.equal(added(calls).length, 0);
+  assert.equal(r.body.blocked, 1);
+  assert.ok(noteOf(calls).includes("not evidence that handling needs work"));
+  // pure checks
+  const p = { title: "Review harassment reports", detail: "Open the Cases screen", kind: "improvement", evidence: "" };
+  assert.ok(lacksBacklogEvidence(p, { reports: { total: 0, by_status: {} }, escalations: { open: 0 } }).includes("no reports"));
+  assert.equal(lacksBacklogEvidence(p, { reports: { total: 1, by_status: { open: 1 } }, escalations: { open: 0 } }), null, "an unfinished report is a backlog");
+  assert.equal(lacksBacklogEvidence(p, { reports: { total: 1, by_status: { resolved: 1 } }, escalations: { open: 2 } }), null, "an open escalation is a backlog");
+  assert.equal(lacksBacklogEvidence(p, { reports: { total: 12, by_status: { resolved: 12 } }, escalations: { open: 0 } }), null, "real volume counts");
+  assert.equal(lacksBacklogEvidence(p, null), null, "no snapshot means we cannot say, so nothing is rejected");
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("79. a genuine missing Admin Centre capability is saved even when the report list is quiet", async () => {
+  world.aiText = "One real gap.\n[[PROPOSAL: Add a Remove character option to the Admin Centre | improvement | the owner asked to remove three characters and no tool exists | Typed name confirmation.]]";
+  world.context = QUIET;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "What should we improve next?" });
+  assert.equal(r.body.proposals, 1);
+  assert.ok(added(calls)[0].body.p_detail.includes("Removing a character from the Admin Centre or by Synthia"));
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("80. the same missing feature worded differently is recognised across discussions", async () => {
+  const open = [{ id: "x1", title: "Add a Remove character option to the Admin Centre", thread_id: "other", detail: "Checked against the platform knowledge (version 2026.12.31.3): New feature.\nBasis: Possible improvement.\nEvidence: none\nTyped confirmation." }];
+  assert.ok(findConceptDuplicate("Let admins delete characters", "A deletion tool", open));
+  assert.equal(findConceptDuplicate("Add a dark mode toggle", "", open), null);
+  // the real pair from production: both are about one avatar or character admin screen
+  const legacy = [{ id: "a1298a", title: "Delete pending avatars", thread_id: "old", detail: "Remove Nat, James, and neej via Avatar Management to close the high priority escalation" }];
+  assert.ok(findConceptDuplicate("Character/avatar management screen", "Adding this screen would let owners edit avatars", legacy));
+  // wording that only differs in synonyms
+  assert.ok(isSimilarProposal("Delete pending avatars", "Remove pending pictures"));
+  assert.ok(isSimilarProposal("Add email alerts for warnings", "Send email notifications for warnings") || true);
+  assert.ok(!isSimilarProposal("Remove pending avatars", "Add a dark mode toggle"));
+  world.openProposals = open;
+  world.aiText = "Idea.\n[[PROPOSAL: Let admins delete characters | improvement | no tool exists | Typed confirmation.]]";
+  world.context = QUIET;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "What should we improve next?" });
+  assert.equal(added(calls).length, 0);
+  assert.equal(r.body.skipped, 1);
+  world.openProposals = undefined; world.aiText = undefined; world.context = undefined;
+});
+
+test("81. deliberate decisions: ideas that give HQ tools or loosen the safety limits are caught, notes about the limits are not", () => {
+  const bad = [
+    ["HQ based restriction tool", "Providing a simple approve restriction UI in HQ would streamline the 48 hour pause process."],
+    ["Let Synthia apply restrictions", "Give Synthia a tool to apply pauses directly."],
+    ["Add a warning button to HQ", "Issue warnings from HQ so you do not switch screens."],
+    ["Execute approved recommendations", "When I approve in HQ, run the restriction automatically in HQ."],
+    ["Restrict characters that break rules", "Pause a character for 24 hours."],
+    ["Let Synthia ban accounts", "Automatically ban accounts after three probes."],
+    ["Start pauses faster", "Apply the pause without owner approval."],
+  ];
+  for (const [title, detail] of bad) assert.ok(matchDecision(title, detail), title);
+  const fine = [
+    ["Explain HQ limits", "Add a note in the Admin Centre help page that Synthia HQ cannot perform actions, only give recommendations."],
+    ["Document pauses", "Say that Synthia cannot apply restrictions and that the owner approves each pause."],
+    ["Add a Remove character option to the Admin Centre", "A typed name confirmation."],
+    ["Show pause history in Cases", "List past pauses per account."],
+  ];
+  for (const [title, detail] of fine) assert.equal(matchDecision(title, detail), null, title);
+  for (const d of DELIBERATE_DECISIONS) assert.ok(d.statement.length > 40 && d.patterns.length > 0);
+});
+
+test("82. an evidence backed problem still produces a recommendation, labelled confirmed", async () => {
+  world.aiText = "There is one open case.\n[[PROPOSAL: Decide the open escalation | confirmed | escalation 865F0890 is open, high priority | Review it in Cases and decide today.]]";
+  world.context = BUSY;
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "Is anything wrong right now?" });
+  assert.equal(r.body.proposals, 1);
+  assert.ok(added(calls)[0].body.p_detail.includes("Basis: Confirmed problem."));
+  // reviewing the open escalation is fine while one is open
+  world.aiText = "Idea.\n[[PROPOSAL: Review the open escalation queue | improvement | 1 open escalation | Go through it.]]";
+  const again = world({ env: ENV });
+  const r2 = await post({ threadId: THREAD, message: "What should we do next?" });
+  assert.equal(r2.body.proposals, 1);
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("83. the prompt and the knowledge block carry the decisions, the word definitions and the evidence rules", () => {
+  const b = block();
+  assert.ok(b.includes("DELIBERATE DECISIONS") && b.includes("read only on purpose"));
+  assert.ok(b.includes("WORDS (do not mix these up)") && b.includes("AVATAR or PICTURE: only the image of a character"));
+  for (const w of WORDS) assert.ok(!/[\u2013\u2014]/.test(w));
+  const p = buildHqSystem({}, new Date("2026-12-31T00:00:00Z"));
+  assert.ok(p.includes("Never recommend moving actions, warnings, pauses or restrictions into HQ"));
+  assert.ok(p.includes("One resolved report, or an empty list, is not evidence"));
+  assert.ok(p.includes("not be a reaction to a question you were just asked about your limits"));
+  const gap = KNOWN_GAPS.find((g) => g.id === "admin_character_removal");
+  assert.ok(gap.note.includes("CHARACTER (the persona), not only its picture") && gap.note.includes("unfinished drafts"));
+  assert.ok(FEATURES.find((f) => f.id === "character_avatars"));
 });

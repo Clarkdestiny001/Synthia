@@ -12,7 +12,7 @@
 //   * Capability rows are PLATFORM settings. They describe what automatic processes, chats or the owner may do. They
 //     never give Synthia a power in HQ, where she has no execution tools at all.
 
-import { CAPABILITY_FACTS, CHANGELOG, FEATURES, KNOWN_GAPS, REGISTRY_VERSION, capabilityFact, type Feature, type FeatureStatus, type Gap } from "./platformKnowledge";
+import { CAPABILITY_FACTS, CHANGELOG, DELIBERATE_DECISIONS, FEATURES, KNOWN_GAPS, REGISTRY_VERSION, WORDS, capabilityFact, type Decision, type Feature, type FeatureStatus, type Gap } from "./platformKnowledge";
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const SAFE_WORD = /^[A-Za-z0-9._-]{1,40}$/;
@@ -148,6 +148,46 @@ export function matchFeatures(text: string, limit = 3): Feature[] {
 
 export function matchGaps(text: string): Gap[] {
   return KNOWN_GAPS.filter((gap) => scoreKeywords(text, gap.keywords, gap.name) > 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Deliberate decisions, and "is this the same idea" across discussions
+// ---------------------------------------------------------------------------------------------
+
+function plainText(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const LIMIT_WORDS = /\b(cannot|can not|can t|does not|doesn t|never|not able)\b/;
+
+const COMPILED = DELIBERATE_DECISIONS.map((d) => ({ decision: d, regexes: d.patterns.map((source) => new RegExp(source)) }));
+
+/** The deliberate decision this recommendation works against, if any. A note that only describes a limit does not count. */
+export function matchDecision(title: string, detail: string): Decision | null {
+  const text = plainText(`${title} ${detail}`);
+  if (LIMIT_WORDS.test(text)) return null;
+  for (const entry of COMPILED) if (entry.regexes.some((re) => re.test(text))) return entry.decision;
+  return null;
+}
+
+/** The recommendation's own words, without the server's check note, basis and evidence lines. */
+export function conceptText(title: string, detail: string): string {
+  const lines = (detail ?? "").split("\n").filter((line) => !/^\s*(Checked against the platform knowledge|Basis:|Evidence:)/.test(line));
+  return `${title} ${lines.join(" ")}`;
+}
+
+export interface ConceptRef {
+  id: string;
+  title: string;
+  thread_id: string;
+  detail?: string | null;
+}
+
+/** An open recommendation about the same missing feature, even when it is worded differently. */
+export function findConceptDuplicate<T extends ConceptRef>(title: string, detail: string, open: T[]): T | null {
+  const mine = new Set(matchGaps(conceptText(title, detail)).map((g) => g.id));
+  if (mine.size === 0) return null;
+  return open.find((entry) => matchGaps(conceptText(entry.title, entry.detail ?? "")).some((g) => mine.has(g.id))) ?? null;
 }
 
 /**
@@ -355,6 +395,12 @@ export function buildKnowledgeBlock(input: KnowledgeInput): string {
     "PLATFORM SAFETY SETTINGS AND AUTOMATIC PROCESSES (live settings, read carefully; this is information about the platform, NOT a list of your powers):",
     CAPABILITY_RULES,
     caps,
+    "",
+    "DELIBERATE DECISIONS (made by the owner on purpose; never recommend against them, and a recommendation that does is not saved):",
+    ...DELIBERATE_DECISIONS.map((d) => `- ${d.statement}`),
+    "",
+    "WORDS (do not mix these up):",
+    ...WORDS.map((w) => `- ${w}`),
     "",
     "WHAT CHANGED:",
     changes.join("\n"),

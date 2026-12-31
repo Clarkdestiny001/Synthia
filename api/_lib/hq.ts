@@ -204,9 +204,18 @@ function stem(word: string): string {
   return word;
 }
 
+// Different words for the same thing. "Delete pending avatars" and "Remove pending pictures" are one idea.
+const SAME_AS: Record<string, string> = {
+  delete: "remove", deleting: "remove", deletion: "remove", removal: "remove", erase: "remove", purge: "remove", clear: "remove",
+  avatar: "picture", portrait: "picture", image: "picture", photo: "picture",
+  persona: "character", restriction: "restrict", suspension: "restrict", suspend: "restrict", pause: "restrict",
+  notification: "alert", notify: "alert", mail: "email", notice: "warn", warning: "warn",
+};
+const SPARE_WORDS = new Set(["management", "manage", "managing", "admin", "centre", "center", "panel", "owner", "owners", "tool", "tools", "option", "section", "area"]);
+
 export function titleTokens(title: string): string[] {
-  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !TITLE_STOP.has(w));
-  return [...new Set(words.map(stem))];
+  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !TITLE_STOP.has(w) && !SPARE_WORDS.has(w));
+  return [...new Set(words.map((w) => SAME_AS[w] ?? SAME_AS[stem(w)] ?? stem(w)).map((w) => SAME_AS[w] ?? w))];
 }
 
 /** Substantially the same recommendation: same key words, ignoring filler like "add", "new", "flow". */
@@ -224,6 +233,7 @@ export interface OpenProposalRef {
   id: string;
   title: string;
   thread_id: string;
+  detail?: string | null;
 }
 
 export function findDuplicateProposal(title: string, open: OpenProposalRef[]): OpenProposalRef | null {
@@ -282,38 +292,68 @@ export function splitProposals(reply: string): { text: string; proposals: HqProp
 const ASKS_FOR_IDEAS = /\b(recommend\w*|suggest\w*|improv\w*|next steps?|next up|what should (we|i)|should we|ideas?|propos\w*|priorit\w*|plan|roadmap|what (do|would) you (do|change|build|fix|add)|how (can|could|do) (we|i) (fix|improve|make))\b/i;
 const QUESTION_OPENER = /^\s*(what if|if |can you|could you|would you|will you|are you|do you|does it|is it|is there|how (does|do|would|is|are)|what (is|are|does|happens|can)|who |why |when |where |tell me|explain)/i;
 
+const ASKS_ABOUT_LIMITS = /\b(can|could) you (tell|explain|show|list|describe)\b|\bwhich (features|things|actions|can|do|ones)\b|\bwhat (you|she) (can|cannot|can['\u2019]t|do)\b|\bgive me (actual )?examples\b|\bwhat does\b|\bhow does\b|\bpermission to\b/i;
+
 /** True when the owner only asked a question or a "what if" and did not ask for ideas. Then no recommendation is saved. */
 export function isInformationalMessage(message: string): boolean {
   if (ASKS_FOR_IDEAS.test(message)) return false;
-  return QUESTION_OPENER.test(message) || /\bwhat if\b/i.test(message) || /\bif i approve\b/i.test(message);
+  return QUESTION_OPENER.test(message) || ASKS_ABOUT_LIMITS.test(message) || /\bwhat if\b/i.test(message) || /\bif i approve\b/i.test(message);
 }
 
 export interface VettedProposal extends HqProposal {
   /** What the server will save. Never stronger than the evidence. */
   kind: ProposalKind | null;
   downgrade: string | null;
+  /** Set when the recommendation has no real support in the snapshot and must not be saved at all. */
+  reject: string | null;
 }
 
 interface EvidenceSnapshot {
-  reports: { total?: number } | null;
+  reports: { total?: number; by_status?: Record<string, number> } | null;
   escalations: { open?: number } | null;
+}
+
+const BACKLOG_TOPIC = /\b(?:report|reports|escalation|escalations|case|cases|impersonation|harassment|safety)\b/i;
+const HANDLING_WORDS = /\b(?:bulk|faster|speed|workflow|automat\w*|shortcut\w*|handling|queue|triage|detection|process|streamline|backlog|review|check|verify|audit|revisit|tighten|improve)\b/i;
+const FINISHED_STATUS = new Set(["resolved", "dismissed", "closed", "actioned", "done"]);
+const VOLUME_THAT_COUNTS = 10;
+
+/**
+ * Report and case handling is only worth changing when there is something to handle: an open escalation, a report that
+ * is not finished, or a real volume. One resolved report, or an empty list, shows nothing is wrong. Returns the reason,
+ * or null when there is support (or the snapshot cannot say).
+ */
+export function lacksBacklogEvidence(proposal: HqProposal, snapshot: unknown): string | null {
+  const text = `${proposal.title} ${proposal.detail}`;
+  if (!BACKLOG_TOPIC.test(text) || !HANDLING_WORDS.test(text)) return null;
+  const snap = (snapshot ?? { reports: null, escalations: null }) as EvidenceSnapshot;
+  if (!snap.reports || !snap.escalations) return null;
+  const total = typeof snap.reports.total === "number" ? snap.reports.total : null;
+  const open = typeof snap.escalations.open === "number" ? snap.escalations.open : null;
+  if (total === null || open === null) return null;
+  const byStatus = snap.reports.by_status;
+  const unresolved = byStatus ? Object.entries(byStatus).reduce((sum, [status, n]) => sum + (FINISHED_STATUS.has(status.toLowerCase()) ? 0 : Number(n) || 0), 0) : total > 0 ? null : 0;
+  if (open > 0 || total >= VOLUME_THAT_COUNTS || unresolved === null || unresolved > 0) return null;
+  return total === 0
+    ? "There are no reports and no open escalations in the snapshot, so there is nothing to improve in how they are handled."
+    : `The snapshot shows ${total} report${total === 1 ? "" : "s"}, all finished, and no open escalations. That is not evidence that handling needs work.`;
 }
 
 /** A "confirmed problem" needs real evidence. Otherwise it is saved as a possible improvement or as "not enough information". */
 export function vetProposal(proposal: HqProposal, snapshot: unknown): VettedProposal {
-  if (proposal.kind !== "confirmed") return { ...proposal, downgrade: null };
+  if (proposal.kind !== "confirmed") return { ...proposal, downgrade: null, reject: lacksBacklogEvidence(proposal, snapshot) };
   const text = `${proposal.title} ${proposal.evidence} ${proposal.detail}`;
   if (proposal.evidence.trim().length < 15) {
-    return { ...proposal, kind: "improvement", downgrade: "She called this a confirmed problem but gave no evidence, so it is saved as a possible improvement." };
+    return { ...proposal, kind: "improvement", downgrade: "She called this a confirmed problem but gave no evidence, so it is saved as a possible improvement.", reject: lacksBacklogEvidence(proposal, snapshot) };
   }
   const snap = (snapshot ?? { reports: null, escalations: null }) as EvidenceSnapshot;
   if (/\b(?:report|reports)\b/i.test(text) && snap.reports && snap.reports.total === 0) {
-    return { ...proposal, kind: "needs_info", downgrade: "The snapshot shows no reports at all, so there is no confirmed problem here yet." };
+    return { ...proposal, kind: "needs_info", downgrade: "The snapshot shows no reports at all, so there is no confirmed problem here yet.", reject: null };
   }
   if (/\b(?:escalation|escalations|case|cases)\b/i.test(text) && /\b(open|unresolved|pending|waiting)\b/i.test(text) && snap.escalations && snap.escalations.open === 0) {
-    return { ...proposal, kind: "needs_info", downgrade: "The snapshot shows no open escalations, so there is no confirmed problem here yet." };
+    return { ...proposal, kind: "needs_info", downgrade: "The snapshot shows no open escalations, so there is no confirmed problem here yet.", reject: null };
   }
-  return { ...proposal, downgrade: null };
+  return { ...proposal, downgrade: null, reject: null };
 }
 
 const KIND_LABEL: Record<string, string> = { confirmed: "Confirmed problem", improvement: "Possible improvement", needs_info: "Not enough information" };
@@ -368,6 +408,7 @@ export function buildHqSystem(snapshot: unknown, now: Date, knowledge?: string, 
     "",
     "RECOMMENDATIONS:",
     "Only add a recommendation line when the owner asked for ideas, next steps, improvements or a plan, or when the snapshot shows a real problem that needs a decision. NEVER add one when the owner is only asking a question, asking what you can or cannot do, asking \"what if\" or hypothetical questions, or just chatting. Never recommend reviewing something the snapshot shows is empty or already resolved. Rank by importance: a real unresolved case or a safety issue comes before a nice to have, and a generic idea with no evidence is not worth a line. If there is nothing worth recommending, add none.",
+    "A recommendation must be a real problem the snapshot shows, a clearly justified improvement, or a genuinely missing capability. It must not be a reaction to a question you were just asked about your limits, even if the owner then asks what to improve. Never recommend moving actions, warnings, pauses or restrictions into HQ or giving yourself tools: HQ is read only on purpose. One resolved report, or an empty list, is not evidence that handling needs improving. Do not mix up accounts, characters, avatar pictures, reports and escalations (see WORDS below). Check that a feature does not already exist before you suggest it.",
     "When you do have one (at most 3, most important first), add one line at the very end of your reply for each, exactly in this form:",
     "[[PROPOSAL: short title | kind | evidence | one or two sentences on what and why]]",
     "kind must be one of: confirmed (a problem the snapshot or this chat actually shows), improvement (a possible improvement, no problem shown), needs_info (you cannot tell from here, so the first step is to find out). evidence is one short line naming the exact fact you rely on, such as a count or a case reference from the snapshot. A confirmed line without real evidence is not allowed, use improvement or needs_info instead.",

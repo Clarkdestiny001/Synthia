@@ -18,7 +18,7 @@
 //   implemented  works as described when its switches are on
 //   disabled     the code exists but is switched off by default or by configuration (a live check may update this)
 
-export const REGISTRY_VERSION = "2026.12.31.2";
+export const REGISTRY_VERSION = "2026.12.31.3";
 
 /**
  * What each capability setting REALLY means. A capability row says what the platform may do, it is never a power
@@ -405,14 +405,14 @@ export const KNOWN_GAPS: Gap[] = [
   {
     id: "admin_character_removal",
     name: "Removing a character from the Admin Centre or by Synthia",
-    note: "Not built. The data layer allows an owner to delete their own character, but no screen calls it, and neither the Admin Centre nor Synthia has a removal tool.",
-    keywords: ["remove character", "delete character", "character removal", "delete avatar", "remove avatar"],
+    note: "Not built. This is about the CHARACTER (the persona), not only its picture. Nobody can delete a finished character or its picture in the app (people can only delete unfinished drafts, and the data layer allows an owner to delete their own character but no screen calls it). Neither the Admin Centre nor Synthia has a removal tool, so removal is done by the operator by hand.",
+    keywords: ["remove character", "delete character", "character removal", "character deletion", "delete avatar", "remove avatar", "delete a character", "remove a character", "delete characters", "remove characters", "delete finished character", "remove finished character", "remove a finished character", "delete a finished character", "remove finished characters", "delete finished characters", "delete pending avatars", "remove pending avatars"],
   },
   {
     id: "admin_avatar_management",
-    name: "An Admin Centre section for managing avatars or characters",
-    note: "Not built. The Admin Centre has Overview, Cases, Reports, Synthia and HQ only.",
-    keywords: ["avatar management", "manage avatars", "character management", "manage characters", "avatar review", "avatar moderation"],
+    name: "An Admin Centre section for browsing, reviewing or editing characters",
+    note: "Not built. The Admin Centre has Overview, Cases, Reports, Synthia and HQ only, and the owner sees characters only as counts and through reports and cases. A character is the persona. Its avatar is just its picture, one part of it, so this is not a picture library feature.",
+    keywords: ["avatar management", "manage avatars", "character management", "manage characters", "avatar review", "avatar moderation", "character review", "browse characters", "edit characters", "character moderation", "character screen", "avatar screen"],
   },
   {
     id: "id_age_verification",
@@ -446,6 +446,50 @@ export const KNOWN_GAPS: Gap[] = [
   },
 ];
 
+/**
+ * Choices the owner made on purpose. A recommendation that works against one is not saved. "patterns" are regular
+ * expressions run on the recommendation text after it is lower cased and stripped to letters and digits. A text that
+ * also says something "cannot" or "does not" happen is a note about the limit, not a request to remove it.
+ */
+export interface Decision {
+  id: string;
+  statement: string;
+  patterns: string[];
+}
+
+export const DELIBERATE_DECISIONS: Decision[] = [
+  {
+    id: "hq_read_only",
+    statement: "Synthia HQ is read only on purpose. She has no execution tools there, and approving a recommendation only records the owner's decision. Warnings, pauses and other actions are not moved into HQ.",
+    patterns: [
+      "\\bhq\\b.{0,40}\\b(restriction|restrict|pause|warning|ban|execution|execute|action|actions)\\b.{0,25}\\b(tool|tools|ui|button|screen|flow|feature|ability|power)\\b",
+      "\\b(restriction|restrict|pause|warning|ban|execution|action|actions)\\b.{0,20}\\b(tool|ui|button|flow|feature)\\b.{0,40}\\b(in|to|on|into|from|inside|within|via|through|for)\\b.{0,10}\\b(hq|this chat)\\b",
+      "\\b(approve|apply|issue|execute|enact|run|trigger)\\w*\\b.{0,30}\\b(restrictions?|pauses?|warnings?|bans?)\\b.{0,30}\\b(in|from|inside|within|via|through)\\b.{0,6}\\bhq\\b",
+      "\\bgive\\b.{0,12}\\bsynthia\\b.{0,25}\\b(tool|tools|power|powers|ability|access|permission|permissions)\\b",
+      "\\bsynthia\\b.{0,30}\\b(apply|issue|execute|enact|trigger|impose)\\w*\\b.{0,30}\\b(restriction|pause|warning|ban|action)",
+      "\\bhq based\\b.{0,30}\\b(restriction|pause|warning|ban|action|tool)",
+    ],
+  },
+  {
+    id: "safety_limits",
+    statement: "Safety limits are deliberate: no automatic bans or account deletion, no character restrictions, pauses are account level and an automatic pause is only a proposal of at most 24 hours that needs the owner's approval.",
+    patterns: [
+      "\\b(auto|automatic|automatically|synthia)\\b.{0,30}\\b(ban|bans|banning|delete accounts?|suspend accounts?)\\b",
+      "\\b(restrict|pause|ban|suspend)\\w*\\b.{0,15}\\bcharacters?\\b",
+      "\\b(auto|automatic|automatically)\\b.{0,20}\\b(apply|applies|start|starts|impose)\\w*\\b.{0,20}\\b(pause|pauses|restriction|restrictions)\\b",
+      "\\b(pause|restriction)s?\\b.{0,30}\\bwithout\\b.{0,12}\\b(owner )?approval\\b",
+    ],
+  },
+];
+
+/** The words that get mixed up, written once. */
+export const WORDS: string[] = [
+  "ACCOUNT: a person who signs in. Warnings and chat pauses apply to accounts only.",
+  "CHARACTER: the persona an account creates (name, personality, voice, picture). Characters cannot be warned, paused or restricted.",
+  "AVATAR or PICTURE: only the image of a character (or a person's profile picture). It is one part of a character, not the character. Removing or managing a character is a different thing from the picture library.",
+  "REPORT: something a user submits through the report form. ESCALATION or CASE: something Synthia or the system raises for the owner. They are separate lists.",
+];
+
 export interface ChangelogEntry {
   version: string;
   date: string;
@@ -454,6 +498,16 @@ export interface ChangelogEntry {
 
 /** Newest first. Written by hand with each release, never taken from commit messages. */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2026.12.31.3",
+    date: "2026-12-31",
+    summary: [
+      "Recommendations that work against a deliberate decision, such as giving HQ execution tools, are no longer saved.",
+      "One resolved report, or an empty list, is no longer treated as evidence that report handling needs work.",
+      "Characters, character pictures, accounts, reports and escalations are defined once so they are not confused.",
+      "Recommendations that describe the same feature in different words are recognised as the same across discussions.",
+    ],
+  },
   {
     version: "2026.12.31.2",
     date: "2026-12-31",
