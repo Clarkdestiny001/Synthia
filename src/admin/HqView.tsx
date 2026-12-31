@@ -4,6 +4,7 @@ import { hqRepository, type HqMessage, type HqProposal, type HqSendError, type H
 import { formatWhen } from "./adminText";
 import { Muted, SmallButton } from "./adminUi";
 import { HqText } from "./hqText";
+import { proposalBody, proposalCheckState } from "./proposalCheck";
 
 const MAX_CHARS = 4000;
 const SYNTHIA_PICTURE = "/synthia-service.webp";
@@ -251,9 +252,14 @@ export function HqView() {
           {threadProposals.map((p) => (
             <div key={p.id} className="flex flex-col gap-1.5 rounded-2xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3.5 py-3">
               <p className="text-[0.9rem] font-semibold text-text-primary">{p.title}</p>
+              {proposalCheckState(p.detail).checked ? (
+                <p className="text-[0.72rem] font-medium text-accent">Checked against the platform knowledge (version {proposalCheckState(p.detail).version})</p>
+              ) : (
+                <p className="text-[0.72rem] font-medium text-text-tertiary">Not checked: made before the platform knowledge check existed. Treat it with care.</p>
+              )}
               {p.detail && (
                 <div className="break-words text-[0.85rem] leading-relaxed text-text-secondary">
-                  <HqText text={p.detail} />
+                  <HqText text={proposalBody(p.detail)} />
                 </div>
               )}
               <p className="text-[0.72rem] text-text-tertiary">Approving only records your decision. It does not run anything.</p>

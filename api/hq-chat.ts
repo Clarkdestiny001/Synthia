@@ -18,7 +18,18 @@ import { fetchAuthUser } from "./_lib/providerCall";
 import { providerAccess, requireEligible } from "./_lib/policy";
 import { keepAliveResponse } from "./_lib/longform";
 import { HISTORY_MAX_CHARS, HISTORY_MAX_MESSAGES } from "./_lib/models";
-import { MAX_OWNER_MESSAGE_CHARS, buildHqSystem, cleanReply, splitProposals } from "./_lib/hq";
+import {
+  MAX_OWNER_MESSAGE_CHARS,
+  buildHqSystem,
+  cleanReply,
+  duplicateNote,
+  findDuplicateProposal,
+  replyCorrection,
+  reviewReply,
+  splitProposals,
+  stripCheckMarker,
+  type OpenProposalRef,
+} from "./_lib/hq";
 import { generateText, type HistoryTurn } from "./conversation-reply";
 import { REGISTRY_VERSION } from "./_lib/platformKnowledge";
 import {
@@ -167,22 +178,45 @@ export default async function handler(req: Request): Promise<Response> {
       return json({ error: "ai_unavailable", saved: true }, 503);
     }
     const { text, proposals } = splitProposals(cleanReply(result.text));
-    const reply = text || "I could not put that into words just now, Boss. Try asking again.";
+    let reply = text || "I could not put that into words just now, Boss. Try asking again.";
+
+    // Any unsupported claim about actions, durations or targets gets a visible correction from the server.
+    const correction = replyCorrection(reviewReply(reply));
+    if (correction) reply = `${reply}\n\n${correction}`;
+
+    // Recommendations are compared with the open ones in EVERY discussion, not just this one.
+    const open = await rest<OpenProposalRef[]>(token, "GET", "hq_proposals?status=eq.open&select=id,title,thread_id&order=created_at.desc&limit=200");
+    const known: OpenProposalRef[] = open.ok ? (open.data ?? []) : [];
+    const fresh: typeof proposals = [];
+    const skipped: Array<{ title: string; existing: string }> = [];
+    for (const proposal of proposals) {
+      const twin = findDuplicateProposal(proposal.title, known);
+      if (twin) {
+        skipped.push({ title: proposal.title, existing: twin.title });
+        continue;
+      }
+      fresh.push(proposal);
+      known.push({ id: "new", title: proposal.title, thread_id: threadId });
+    }
+    const note = duplicateNote(skipped);
+    if (note) reply = `${reply}\n\n${note}`;
+
     const replyId = await rest<string>(token, "POST", "rpc/hq_append_message", { p_thread: threadId, p_role: "synthia", p_content: reply });
     if (!replyId.ok) return json({ error: "save_failed", saved: true }, 503);
     const messageId = typeof replyId.data === "string" ? replyId.data : null;
     let stored = 0;
-    for (const proposal of proposals) {
+    for (const proposal of fresh) {
+      const detail = stripCheckMarker(proposal.detail);
       const done = await rest<string>(token, "POST", "rpc/hq_add_proposal", {
         p_thread: threadId,
         p_message: messageId,
-        p_title: proposal.title,
+        p_title: stripCheckMarker(proposal.title),
         // Every recommendation is checked against the platform knowledge on the server and the result is saved with it.
-        p_detail: `${reviewProposal(proposal.title, proposal.detail, live, capabilities, deployment)} ${proposal.detail}`.trim().slice(0, 2000),
+        p_detail: `${reviewProposal(proposal.title, detail, live, capabilities, deployment)} ${detail}`.trim().slice(0, 2000),
       });
       if (done.ok) stored += 1;
     }
-    return json({ ok: true, proposals: stored });
+    return json({ ok: true, proposals: stored, skipped: skipped.length });
   })();
 
   return keepAliveResponse(work);

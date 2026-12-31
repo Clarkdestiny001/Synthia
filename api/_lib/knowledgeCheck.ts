@@ -9,13 +9,14 @@
 //     Commit messages are never read. Nothing from outside the registry becomes an instruction.
 //   * Live switches (image generation paused, speech key missing, age policy off) can only make a feature look
 //     MORE disabled or confirm it. They never invent a feature.
-//   * Her tools come from the live capability rows, not from the registry's wishes.
+//   * Capability rows are PLATFORM settings. They describe what automatic processes, chats or the owner may do. They
+//     never give Synthia a power in HQ, where she has no execution tools at all.
 
-import { CHANGELOG, FEATURES, KNOWN_GAPS, REGISTRY_VERSION, type Feature, type FeatureStatus, type Gap } from "./platformKnowledge";
+import { CAPABILITY_FACTS, CHANGELOG, FEATURES, KNOWN_GAPS, REGISTRY_VERSION, capabilityFact, type Feature, type FeatureStatus, type Gap } from "./platformKnowledge";
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const SAFE_WORD = /^[A-Za-z0-9._-]{1,40}$/;
-const MAX_BLOCK_CHARS = 12000;
+const MAX_BLOCK_CHARS = 16000;
 
 export interface Deployment {
   environment: string | null;
@@ -61,7 +62,7 @@ export interface ResolvedFeature {
 }
 
 const LEVEL_WORDS: Record<string, string> = {
-  independent: "on her own",
+  independent: "runs without approval inside the platform process",
   owner_approval: "only with the owner's approval",
   user_confirm: "only with the person's confirmation",
   unavailable: "not available",
@@ -84,7 +85,7 @@ function resolveTool(feature: Feature, rows: CapabilityRow[]): { text: string; h
     } else if (!row.enabled) {
       parts.push(`${key}: switched off`);
     } else if (row.level === "unavailable") {
-      parts.push(`${key}: not available to her`);
+      parts.push(`${key}: not available`);
     } else {
       has = true;
       parts.push(`${key}: ${LEVEL_WORDS[row.level] ?? row.level}`);
@@ -242,7 +243,7 @@ export interface KnowledgeInput {
 
 function featureLine(item: ResolvedFeature): string {
   const deployed = item.deployed === "yes" ? (item.state === "disabled" ? "in production but switched off" : "live in production") : "deployment not verified";
-  const tool = item.hasTool ? "she has a tool" : item.toolText === "none" ? "no tool" : "chat tools only";
+  const tool = item.hasTool ? "platform setting on, HQ tools: none" : item.toolText === "none" ? "HQ tools: none" : "chat tools only, HQ tools: none";
   return `- ${item.feature.id} | ${item.feature.name} | ${item.state === "disabled" ? "DISABLED" : "implemented"} | ${deployed} | ${tool}`;
 }
 
@@ -255,9 +256,33 @@ function featureDetail(item: ResolvedFeature): string {
     `  state: ${item.state}${item.stateNote ? ` (${item.stateNote})` : ""}; deployed: ${item.deployed === "yes" ? "yes" : "unverified"}`,
     `  who can use it: ${f.access}`,
     `  limits: ${f.limits}`,
-    `  her tools for it: ${item.toolText}`,
+    `  platform settings for it (these describe the platform, they are not powers you hold): ${item.toolText}`,
+    "  your tools for it in HQ: none",
   ].join("\n");
 }
+
+/** One line per capability row: the live setting, who really runs it, and the fixed fact that HQ has no access. */
+export function capabilityLines(rows: CapabilityRow[]): string {
+  const known = new Set(CAPABILITY_FACTS.map((fact) => fact.key));
+  const seen = rows.map((row) => safeWord(row.key));
+  const lines = rows.map((row) => {
+    const key = safeWord(row.key);
+    const fact = capabilityFact(row.key);
+    const setting = `${LEVEL_WORDS[row.level] ?? safeWord(row.level)}; ${row.enabled ? "switched on" : "switched off"}; ${row.implemented ? "built" : "NOT built"}`;
+    const who = fact ? fact.who : "Not described in the platform knowledge, so say you cannot verify what it does.";
+    return `- ${key} | setting: ${setting} | who really runs it: ${who} | your access from HQ: none`;
+  });
+  // A fact for a row the database no longer has is still reported, so a missing row is never read as "allowed".
+  for (const fact of CAPABILITY_FACTS) if (!seen.includes(fact.key) && known.has(fact.key)) lines.push(`- ${fact.key} | setting: no row in the database right now | your access from HQ: none`);
+  return lines.join("\n");
+}
+
+export const CAPABILITY_RULES = [
+  "A capability row is information about the PLATFORM (an automatic process, a feature inside a person's own chat, or an owner action). It does NOT give you access to anything. A row being on, built or independent is not proof that an action happened or that you can do it.",
+  "In HQ you have NO execution tools. You cannot issue warnings, record notices, propose or apply pauses, restrict characters or accounts, ban, delete, read or change reports, escalate, or change policy or settings.",
+  "Approving or dismissing a recommendation in HQ only records the owner's decision. It runs nothing and there is no approval in HQ that executes an action.",
+  "Describe automatic processes as what the PLATFORM does (\"the platform automatically...\"), never as something you can or will do. Say who really performs each action: the automatic process, the owner in the Admin Centre, or a person in their own chat.",
+].join("\n");
 
 export function buildKnowledgeBlock(input: KnowledgeInput): string {
   const { deployment, live, capabilities, history, topicText } = input;
@@ -284,9 +309,7 @@ export function buildKnowledgeBlock(input: KnowledgeInput): string {
 
   const gaps = KNOWN_GAPS.map((gap) => `- ${gap.name}: ${gap.note}`).join("\n");
 
-  const caps = capabilities
-    .map((row) => `- ${safeWord(row.key)}: ${capabilityReady(row) ? LEVEL_WORDS[row.level] ?? "ready" : !row.implemented ? "not built yet" : !row.enabled ? "switched off" : "not available"}`)
-    .join("\n");
+  const caps = capabilityLines(capabilities);
 
   const previous = previousVersion(history, deployment, hash);
   const changes: string[] = [];
@@ -326,17 +349,22 @@ export function buildKnowledgeBlock(input: KnowledgeInput): string {
     "NOT BUILT (these do not exist today, so call them new features if you suggest them):",
     gaps,
     "",
-    "YOUR CAPABILITIES RIGHT NOW (from the live settings; these are your only real powers):",
+    "PLATFORM SAFETY SETTINGS AND AUTOMATIC PROCESSES (live settings, read carefully; this is information about the platform, NOT a list of your powers):",
+    CAPABILITY_RULES,
     caps,
     "",
     "WHAT CHANGED:",
     changes.join("\n"),
     "",
-    "BEFORE YOU RECOMMEND ANYTHING, check in this order: does it already exist (index above), is it deployed, is it switched on, is the change really needed, do you have the authority and a tool (you do not in HQ, so the owner acts), and is there evidence of a real problem in the snapshot. If it exists, recommend checking or improving it, not building a duplicate. If it is in the not built list, say it is a new feature. If you cannot verify, say so. Never state a feature, a setting or a limit that is not written above.",
+    "BEFORE YOU RECOMMEND ANYTHING, check in this order: does it already exist (index above), is it deployed, is it switched on, is the change really needed, do you have the authority and a tool (you do not in HQ, so only the owner or an existing platform process acts), and is there evidence of a real problem in the snapshot. If it exists, recommend checking or improving it, not building a duplicate. If it is in the not built list, say it is a new feature. If you cannot verify, say so. Never state a feature, a setting or a limit that is not written above.",
   ].filter((line) => line !== "");
 
   const text = parts.join("\n");
   if (text.length <= MAX_BLOCK_CHARS) return text;
   // Over budget: drop the long details first. The index, the not built list and your capabilities always stay.
-  return parts.filter((line) => !line.startsWith("DETAIL for what is being discussed")).join("\n").slice(0, MAX_BLOCK_CHARS);
+  const trimmed = parts.filter((line) => !line.startsWith("DETAIL for what is being discussed")).join("\n");
+  if (trimmed.length <= MAX_BLOCK_CHARS) return trimmed;
+  // Still too long: cut from the middle (the feature index), never the safety rules at the end.
+  const tail = parts.slice(parts.findIndex((line) => line.startsWith("PLATFORM SAFETY SETTINGS"))).join("\n");
+  return `${parts.slice(0, 2).join("\n")}\n${tail}`.slice(0, MAX_BLOCK_CHARS);
 }

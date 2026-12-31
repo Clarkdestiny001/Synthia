@@ -42,6 +42,7 @@ function world({ who = "owner", adminAnswer, aiOk = true, aiText = "Hey Boss. Al
       return ok(threads.includes(id) ? [{ id }] : []);
     }
     if (url.includes("/rest/v1/hq_messages")) return ok(history);
+    if (url.includes("/rest/v1/hq_proposals")) return ok([]);
     if (url.endsWith("/rpc/hq_append_message")) {
       saved.push({ role: body.p_role, content: body.p_content, thread: body.p_thread });
       return ok("33333333-3333-4333-8333-333333333333");
@@ -185,6 +186,7 @@ test("11. the route only touches HQ tables and HQ functions, never ordinary chat
     /\/rpc\/policy_check_server$/,
     /\/rest\/v1\/hq_threads\?/,
     /\/rest\/v1\/hq_messages\?/,
+    /\/rest\/v1\/hq_proposals\?/,
     /\/rpc\/hq_append_message$/,
     /\/rpc\/hq_context$/,
     /\/rpc\/hq_add_proposal$/,
@@ -195,7 +197,7 @@ test("11. the route only touches HQ tables and HQ functions, never ordinary chat
   for (const c of w.calls) assert.ok(allowed.some((re) => re.test(c.url)), `unexpected call: ${c.method} ${c.url}`);
   const src = read("api/hq-chat.ts") + read("api/_lib/hq.ts");
   assert.ok(!/admin_(decide|issue|apply|lift|sweep|set|billing)/.test(src));
-  assert.ok(!/(sessions|characters|messages|reports|escalations|safety_actions)\?/.test(src.replace(/hq_messages/g, "")));
+  assert.ok(!/(sessions|characters|messages|reports|escalations|safety_actions)\?/.test(src.replace(/hq_messages/g, "").replace(/hq_proposals/g, "")));
 });
 
 /* ---------- persistence ---------- */
@@ -252,7 +254,7 @@ test("17. approving only records a decision: the decision function touches nothi
 
 test("18. the prompt tells her she cannot change anything and must not claim it did", () => {
   const p = buildHqSystem({ reports: { total: 0 } }, new Date("2026-12-30T00:00:00Z"));
-  assert.ok(p.includes("You cannot change anything from this chat"));
+  assert.ok(p.includes("You have NO execution tools in HQ"));
   assert.ok(p.includes("Never say or imply that something was done"));
   assert.ok(p.includes("Disagree with the owner"));
   assert.ok(p.includes("fact") && p.includes("assuming") && p.includes("recommend"));

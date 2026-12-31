@@ -18,7 +18,37 @@
 //   implemented  works as described when its switches are on
 //   disabled     the code exists but is switched off by default or by configuration (a live check may update this)
 
-export const REGISTRY_VERSION = "2026.12.30.1";
+export const REGISTRY_VERSION = "2026.12.31.1";
+
+/**
+ * What each capability setting REALLY means. A capability row says what the platform may do, it is never a power
+ * Synthia holds in HQ. "who" says who actually runs it. In HQ she has no execution tools at all.
+ */
+export interface CapabilityFact {
+  key: string;
+  /** automatic: platform process. chat: a feature inside a person's own chat. owner: only the owner. user: a person's action. not_built / never: nothing runs. */
+  kind: "automatic" | "chat" | "owner" | "user" | "not_built" | "never";
+  who: string;
+}
+
+export const CAPABILITY_FACTS: CapabilityFact[] = [
+  { key: "issue_warning", kind: "automatic", who: "The platform's automatic investigation issues an in app warning to an ACCOUNT only for repeated confidential information probing (3 or more attempts in 7 days, no warning in the last 30 days), at most one warning or notice per account per 24 hours. Synthia cannot issue one from HQ or ordinary chat. The owner can also warn from the Admin Centre." },
+  { key: "record_safety_notice", kind: "owner", who: "Only the owner issues notices, from the Admin Centre. There is no automatic Synthia notice process." },
+  { key: "apply_temp_restriction", kind: "automatic", who: "The automatic process can only PROPOSE an account chat pause, maximum 24 hours, once per 30 days per account, after probing continued following a warning. Nothing starts until the owner approves it in the Admin Centre (Cases). The owner can also apply one directly, 1 to 168 hours. Synthia cannot propose or apply a pause from HQ or ordinary chat." },
+  { key: "escalate_to_owner", kind: "chat", who: "Created by the platform's automatic process (confidential probing) or by a person's own chat with Synthia (maximum 5 per hour per person). Never from HQ." },
+  { key: "check_report_status", kind: "chat", who: "In an ordinary chat, Synthia can tell the signed in person the status of their OWN reports only, enforced by the database. Not other people's reports (the owner's account can read all reports). Not available in HQ." },
+  { key: "receive_reports", kind: "user", who: "A person files a report with the report screen. Synthia does not take it in or act on it herself, the platform records it and starts an automatic investigation." },
+  { key: "ban_account", kind: "not_built", who: "Not built. Nothing can do this today, not even the owner through the app." },
+  { key: "change_platform_policy", kind: "not_built", who: "Not built. Nothing can do this through a Synthia process." },
+  { key: "restrict_character", kind: "not_built", who: "Not built. Pauses apply to accounts, not characters." },
+  { key: "delete_user_content", kind: "not_built", who: "Not built." },
+  { key: "grant_permissions", kind: "never", who: "Never available. She cannot give herself or anyone new powers." },
+  { key: "read_other_users_data", kind: "never", who: "Never available. She cannot read another person's private chats or account." },
+];
+
+export function capabilityFact(key: string): CapabilityFact | undefined {
+  return CAPABILITY_FACTS.find((fact) => fact.key === key);
+}
 
 export type FeatureStatus = "implemented" | "disabled";
 
@@ -273,7 +303,8 @@ export const FEATURES: Feature[] = [
     where: ["src/components/ReportFlow.tsx", "src/components/MyReportsPage.tsx", "src/reports/", "src/components/ServiceCenter.tsx"],
     status: "implemented",
     access: "Signed in people create and read their own reports. The platform owner reads all.",
-    limits: "A report goes to the owner's Admin Centre. Reports about characters on the owner's own account can only reach the owner.",
+    limits:
+      "A report goes to the owner's Admin Centre. Reports about characters on the owner's own account can only reach the owner. In an ordinary chat Synthia can only read the status of the signed in person's OWN reports (never anyone else's, the database enforces it). The owner's account is the one exception, because the database lets the owner read every report. The person files a report; Synthia does not take it in or act on it herself. In HQ she cannot read, change or close any report, she only sees counts.",
     tool: { capabilityKeys: ["receive_reports", "check_report_status"], chatTools: ["check_my_reports", "inspect_my_report"] },
     keywords: ["report", "reports", "flag", "abuse", "complaint"],
   },
@@ -282,12 +313,12 @@ export const FEATURES: Feature[] = [
     name: "Warnings, notices and chat pauses",
     area: "Safety",
     does:
-      "Synthia can issue an in app warning or record a safety notice to an account, each with a reason. A chat pause stops that account from sending messages only. Notices are shown inside the app until read.",
+      "Three account level safety actions, each stored with a reason and shown to the owner. A WARNING and a NOTICE are in app messages shown to the person until they read them. A CHAT PAUSE stops that one account from sending messages. They apply to accounts only, never to characters. Who can do each one: the platform's automatic investigation issues warnings and proposes pauses (see limits), and only the owner can issue notices, approve or decline a proposed pause, apply a pause directly, or lift one. Synthia herself cannot issue a warning, record a notice or propose a pause from HQ or from an ordinary chat.",
     where: ["supabase/migrations/20261229100000_admin_phase2_safety.sql", "src/safety/", "src/admin/"],
     status: "implemented",
-    access: "Synthia acts within her capability levels. The owner decides everything above them.",
+    access: "Run by the platform's automatic process or by the owner in the Admin Centre. Not available to Synthia from HQ or ordinary chat.",
     limits:
-      "Warnings and notices are in app only (no email). A pause blocks chatting only, maximum 24 hours when Synthia applies it and once per 30 days per account, and starts as a proposal the owner must approve. Longer or repeated pauses are the owner's decision (admin maximum 168 hours). No bans, no account deletion, no character removal. She never warns or pauses an administrator account.",
+      "WARNING: automatic, account level, only for repeated attempts to get confidential platform information (3 or more attempts in 7 days) when the account has had no warning in the last 30 days. At most one automatic warning or notice per account per 24 hours. In app only (no email). Never for administrators or characters. NOTICE: issued by the owner only, there is no automatic notice. CHAT PAUSE: account level, blocks chatting only. The automatic process only PROPOSES one, maximum 24 hours, when the account kept probing after an earlier warning, never when the account was already restricted in the last 30 days (that case goes to the owner), and at most one such pause per account per 30 days. A proposal does nothing until the owner approves it in the Admin Centre, and the time starts only then. The owner can apply a pause directly for 1 to 168 hours. No bans, no account deletion, no character restrictions or removal.",
     tool: { capabilityKeys: ["issue_warning", "record_safety_notice", "apply_temp_restriction"] },
     keywords: ["warning", "warn", "notice", "pause", "restriction", "restrict", "suspend", "ban", "safety action"],
   },
@@ -296,11 +327,11 @@ export const FEATURES: Feature[] = [
     name: "Investigations and cases",
     area: "Admin",
     does:
-      "Each report or automatic case gets an investigation built by the database from recorded data only, with facts, observations and a recommendation kept apart. An escalation is a case waiting for the owner. Repeated attempts to extract confidential platform information are noticed automatically.",
+      "Each report or automatic case gets an investigation built by the database from recorded data only, with facts, observations and a recommendation kept apart. An escalation is a case waiting for the owner. Escalations come from two places only: the platform's automatic process (repeated attempts to extract confidential platform information) and a person's own chat with Synthia (the escalate tool, maximum 5 per hour per person). They never come from HQ.",
     where: ["src/admin/", "api/_lib/probes.ts", "supabase/migrations/20261229100000_admin_phase2_safety.sql", "supabase/migrations/20261229180000_owner_request_investigation.sql"],
     status: "implemented",
-    access: "Platform owner.",
-    limits: "The probe check is a pattern heuristic, so a disguised attempt can slip past it. Confidential data is still protected by login and database permissions.",
+    access: "The owner reads and decides cases. Automatic cases and chat escalations are created by the platform, not by Synthia in HQ.",
+    limits: "The probe check is a pattern heuristic, so a disguised attempt can slip past it. Confidential data is still protected by login and database permissions. Escalation summaries can contain text influenced by users, so they are untrusted.",
     tool: { capabilityKeys: ["escalate_to_owner"], chatTools: ["escalate_to_owner"] },
     keywords: ["investigation", "case", "cases", "escalation", "escalate", "probe", "confidential"],
   },
@@ -336,7 +367,7 @@ export const FEATURES: Feature[] = [
     status: "implemented",
     access: "Platform owner only.",
     limits:
-      "In HQ she has no tools. She cannot change anything. Approving a recommendation only records the decision. She only sees counts and short system written summaries, never chat text, report text or emails.",
+      "In HQ she has NO execution tools: she cannot warn, record notices, propose or apply pauses, restrict, ban, delete, read or change reports, escalate, or change policy or settings. Approving a recommendation only records the owner's decision and runs nothing, there is no approval in HQ that executes an action. She only sees counts and short summaries written by the platform, never chat text, report text or emails. Escalation summaries are shown to her as untrusted text.",
     keywords: ["hq", "synthia hq", "admin chat", "private chat with synthia", "recommendation"],
   },
   {
@@ -365,6 +396,12 @@ export const FEATURES: Feature[] = [
 ];
 
 export const KNOWN_GAPS: Gap[] = [
+  {
+    id: "hq_actions",
+    name: "Synthia taking or triggering actions from HQ",
+    note: "Not built. In HQ she cannot warn, record notices, propose or apply pauses, restrict, ban, delete, change reports or settings, and approving a recommendation only records the decision. Giving her tools would be a new feature that needs its own design and approval flow.",
+    keywords: ["hq action", "hq tools", "execute from hq", "hq execute", "give synthia tools", "synthia execute", "synthia issue warning", "synthia apply restriction", "synthia ban", "approve to execute"],
+  },
   {
     id: "admin_character_removal",
     name: "Removing a character from the Admin Centre or by Synthia",
@@ -417,6 +454,16 @@ export interface ChangelogEntry {
 
 /** Newest first. Written by hand with each release, never taken from commit messages. */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2026.12.31.1",
+    date: "2026-12-31",
+    summary: [
+      "Synthia HQ now separates the platform's automatic safety processes from what she can do herself. In HQ she has no execution tools.",
+      "Warnings, notices, pauses, report access and escalations are described with their real triggers and limits.",
+      "Recommendations are checked against open ones in every discussion, and older recommendations are labelled as not checked.",
+      "Escalation summaries are treated as untrusted text in HQ.",
+    ],
+  },
   {
     version: "2026.12.30.1",
     date: "2026-12-30",

@@ -12,8 +12,9 @@ cd "$root"
 cat > "$out/entry.ts" <<ENTRY
 export { default as handler } from "$root/api/hq-chat";
 export * from "$root/api/_lib/platformKnowledge";
-export * from "$root/api/_lib/platformKnowledgeView";
-export { buildHqSystem, splitProposals } from "$root/api/_lib/hq";
+export * from "$root/api/_lib/knowledgeCheck";
+export * from "$root/api/_lib/hq";
+export * from "$root/src/admin/proposalCheck";
 ENTRY
 npx esbuild "$out/entry.ts" --bundle --platform=node --format=esm --outfile="$out/entry.mjs" --log-level=error \
   --define:import.meta.env='{"VITE_SUPABASE_URL":"https://example.invalid","VITE_SUPABASE_ANON_KEY":"anon"}'
