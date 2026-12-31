@@ -11,7 +11,7 @@ const {
   handler, FEATURES, KNOWN_GAPS, CHANGELOG, REGISTRY_VERSION,
   readDeployment, resolveFeature, resolveAll, buildKnowledgeBlock, reviewProposal, matchFeatures, matchGaps, hasPhrase,
   registryHash, featureSnapshot, diffSnapshots, buildHqSystem, capabilityReady,
-  splitProposals, isInformationalMessage, vetProposal, basisLines, proposalBasis, proposalBody, hqGreeting, HQ_GREETINGS,
+  splitProposals, isInformationalMessage, vetProposal, basisLines, proposalBasis, proposalBody, hqGreeting, HQ_GREETINGS, shouldShowGreeting, newGreetingSeed,
 } = m;
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const SHA = "a".repeat(40);
@@ -718,7 +718,7 @@ test("58. the greeting is stable per discussion, varied across discussions, and 
   assert.ok(seen.size >= 2, "not always the same line");
   for (const line of HQ_GREETINGS) assert.ok(line.includes("?") || line.includes("!"), line);
   const view = read("src/admin/HqView.tsx");
-  assert.ok(view.includes("hqGreeting(activeId)") && view.includes("messages.length === 0 && !pending"));
+  assert.ok(view.includes("hqGreeting(greetSeed)") && view.includes("shouldShowGreeting("));
   assert.ok(!/hqRepository\.[a-zA-Z]+\([^)]*hqGreeting/.test(view), "never passed to the repository");
   const calls = world({ env: ENV });
   await post({ threadId: THREAD, message: "morning" });
@@ -840,4 +840,50 @@ test("69. the registry says the 24 hour limit is on automatic warnings only, and
   assert.ok(warn.includes("AUTOMATIC warning or notice") && warn.includes("not on the owner"));
   assert.equal(CHANGELOG[0].version, REGISTRY_VERSION);
   assert.equal(REGISTRY_VERSION, "2026.12.31.2");
+});
+
+test("70. the greeting shows for a new discussion, and only for that one", () => {
+  const ready = true;
+  // new discussion: nothing open yet, nothing saved, no response needed
+  assert.equal(shouldShowGreeting({ activeId: null, greetedId: null, ready }), true);
+  // the discussion that was just started from the greeting keeps it while you are in it
+  assert.equal(shouldShowGreeting({ activeId: "t9", greetedId: "t9", ready }), true);
+  // an existing discussion, loading, loaded or empty: never (this was the flash on entering HQ)
+  assert.equal(shouldShowGreeting({ activeId: "t1", greetedId: null, ready }), false);
+  // after opening a different discussion the greeted one is cleared, so going back does not show it again
+  assert.equal(shouldShowGreeting({ activeId: "t9", greetedId: null, ready }), false);
+  assert.equal(shouldShowGreeting({ activeId: "t1", greetedId: "t9", ready }), false);
+  // before the list has loaded there is nothing to decide yet
+  assert.equal(shouldShowGreeting({ activeId: null, greetedId: null, ready: false }), false);
+});
+
+test("71. the view wires the greeting to those conditions, not to saved messages or responses", () => {
+  const view = read("src/admin/HqView.tsx");
+  const open = view.split("const openThread = useCallback")[1].split("}, []);")[0];
+  assert.ok(open.includes("setGreetedId(null)") && open.includes("setLoadedId(null)"), "opening a discussion clears the greeting");
+  const start = view.split("const startNew = () =>")[1].split("};")[0];
+  assert.ok(start.includes("setActiveId(null)") && start.includes("setGreetSeed(newGreetingSeed())"), "a new discussion gets a fresh line");
+  const send = view.split("const send = async () =>")[1].split("const startNew")[0];
+  assert.ok(send.includes("setGreetedId(threadId)"), "the discussion started from the greeting keeps it");
+  const line = view.split("\n").find((l) => l.includes("hqGreeting(greetSeed)"));
+  assert.ok(line.includes("showGreeting") && !/messages|pending|loadFailed/.test(line), "the greeting line depends on nothing saved");
+  assert.ok(view.includes("shouldShowGreeting({ activeId, greetedId, ready: true })"));
+  const intro = view.split("const showIntro =")[1].split(";")[0];
+  assert.ok(intro.includes("loadedId === activeId"), "the intro card waits for an existing discussion to load");
+  assert.ok(!/hqRepository\.[a-zA-Z]+\([^)]*(greet|Greeting)/.test(view), "never passed to the repository");
+});
+
+test("72. each new discussion gets its own seed, and one seed always gives one line", () => {
+  const seeds = new Set(Array.from({ length: 20 }, () => newGreetingSeed()));
+  assert.ok(seeds.size > 1);
+  for (const seed of seeds) assert.equal(hqGreeting(seed), hqGreeting(seed));
+  assert.equal(HQ_GREETINGS.length, 5);
+});
+
+test("73. a recommendation line written with stray brackets is still taken out of the reply", () => {
+  const out = splitProposals("Ideas.\n\n[[PROPOSAL: Faster handling | improvement | 1 resolved report | Bulk actions.] ]\n[[PROPOSAL: Second | improvement | none | Later.]\n[[PROPOSAL: Third | improvement | none | Later.");
+  assert.equal(out.text, "Ideas.");
+  assert.equal(out.proposals.length, 3);
+  assert.equal(out.proposals[0].detail, "Bulk actions.");
+  assert.ok(!out.text.includes("PROPOSAL"));
 });

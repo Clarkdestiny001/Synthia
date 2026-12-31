@@ -246,7 +246,9 @@ export function stripCheckMarker(text: string): string {
 }
 export const MAX_PROPOSALS_PER_REPLY = 3;
 
-const PROPOSAL_LINE = /^\s*\[\[\s*PROPOSAL\s*:\s*(.+?)\s*\]\]\s*$/i;
+// Tolerant on purpose: she sometimes writes "] ]" or forgets the closing brackets. A line that starts a recommendation
+// is always taken out of the visible reply, so the raw marker never shows up in the chat.
+const PROPOSAL_LINE = /^\s*\[\[\s*PROPOSAL\s*:\s*(.+?)\s*(?:\]\s*\]|\])?\s*$/i;
 const KINDS: Record<string, ProposalKind> = { confirmed: "confirmed", improvement: "improvement", needs_info: "needs_info", "needs info": "needs_info" };
 
 /** Pulls recommendation lines out of the reply. The rest of the reply is returned untouched. */

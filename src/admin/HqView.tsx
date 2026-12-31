@@ -5,7 +5,7 @@ import { formatWhen } from "./adminText";
 import { Muted, SmallButton } from "./adminUi";
 import { HqText } from "./hqText";
 import { proposalBasis, proposalBody, proposalCheckState } from "./proposalCheck";
-import { hqGreeting } from "./hqGreeting";
+import { hqGreeting, newGreetingSeed, shouldShowGreeting } from "./hqGreeting";
 
 const MAX_CHARS = 4000;
 const SYNTHIA_PICTURE = "/synthia-service.webp";
@@ -31,6 +31,11 @@ export function HqView() {
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [version, setVersion] = useState<HqSyncInfo | null>(null);
+  // The greeting belongs to a new discussion only. The seed is fixed for that discussion so the line never changes.
+  const [greetSeed, setGreetSeed] = useState(newGreetingSeed);
+  const [greetedId, setGreetedId] = useState<string | null>(null);
+  // The discussion whose messages have finished loading. Until then its (still empty) message list means nothing.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
   // Grow the text box as the message gets longer, like the normal chat.
@@ -52,10 +57,14 @@ export function HqView() {
 
   const openThread = useCallback(async (id: string) => {
     setActiveId(id);
+    setGreetedId(null);
+    setLoadedId(null);
+    setMessages([]);
     setShowHistory(false);
     setError(null);
     try {
       setMessages(await hqRepository.listMessages(id));
+      setLoadedId(id);
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);
@@ -121,6 +130,8 @@ export function HqView() {
       if (!threadId) {
         threadId = await hqRepository.newThread(text.slice(0, 60));
         setActiveId(threadId);
+        setGreetedId(threadId);
+        setLoadedId(threadId);
       }
     } catch {
       setPending(null);
@@ -142,6 +153,9 @@ export function HqView() {
   const startNew = () => {
     if (pending) return;
     setActiveId(null);
+    setGreetedId(null);
+    setLoadedId(null);
+    setGreetSeed(newGreetingSeed());
     setMessages([]);
     setShowHistory(false);
     setError(null);
@@ -170,6 +184,9 @@ export function HqView() {
   const active = threads.find((t) => t.id === activeId) ?? null;
   const visible = threads.filter((t) => showArchived || !t.archivedAt);
   const threadProposals = proposals.filter((p) => p.threadId === activeId);
+  const showGreeting = shouldShowGreeting({ activeId, greetedId, ready: true });
+  // The intro card only shows once we know the discussion really is empty, never while an existing one is loading.
+  const showIntro = messages.length === 0 && !pending && (activeId === null || loadedId === activeId);
 
   return (
     <div className="-mb-8 flex min-h-[calc(100dvh-11.5rem)] flex-col gap-3">
@@ -221,7 +238,7 @@ export function HqView() {
       {loadFailed && <Muted>Could not load this discussion. Check your connection and reopen it.</Muted>}
 
       <div className="flex flex-1 flex-col gap-2" aria-live="polite">
-        {messages.length === 0 && !pending && (
+        {showIntro && (
           <div className="flex items-start gap-3.5 rounded-3xl border border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-3.5 py-3.5 shadow-sm">
             <SynthiaFace className="h-14 w-14" />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -239,7 +256,7 @@ export function HqView() {
             </div>
           </div>
         )}
-        {messages.length === 0 && !pending && activeId && <Bubble role="synthia" text={hqGreeting(activeId)} />}
+        {showGreeting && <Bubble role="synthia" text={hqGreeting(greetSeed)} />}
         {messages.map((m) => (
           <Bubble key={m.id} role={m.role} text={m.content} />
         ))}
