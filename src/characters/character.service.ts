@@ -97,10 +97,6 @@ export async function updateCharacter(id: string, input: CharacterUpdateInput): 
   return toPreview(row);
 }
 
-export async function deleteCharacter(id: string): Promise < void > {
-  await characterRepository.deleteCharacter(id);
-}
-
 export type AvatarChoice = { kind: "url"; url: string } | { kind: "file"; blob: Blob };
 
 /**

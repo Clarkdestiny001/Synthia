@@ -1,6 +1,6 @@
 -- Character and avatar removal: database tests.
 --
--- Run this AFTER the migration 20270101100000_character_removal.sql, in one go. It builds its own fixtures
+-- Run this AFTER the migration 20270101100000_character_removal.sql AND 20270102100000_character_hard_delete_block.sql, in one go. It builds its own fixtures
 -- (characters, chats, a report, a reminder) inside a transaction, checks every rule as the right person, and ends by
 -- raising an error whose message is the result, so NOTHING it does is kept. It never touches existing rows.
 --
@@ -71,7 +71,7 @@ begin
   if inv is null then
     insert into public.synthia_investigations (report_id, escalation_id, subject_character_id, summary) values (rep, esc, c_rep, 'look at it') returning id into inv;
   else
-    update public.synthia_investigations set subject_character_id = c_rep where id = inv;
+    update public.synthia_investigations set subject_character_id = c_rep, escalation_id = esc where id = inv;
   end if;
   insert into auth.users (id, email, aud, role, raw_app_meta_data) values (u, 'removal-test-' || u || '@example.invalid', 'authenticated', 'authenticated', '{"provider":"google"}'::jsonb);  -- non-email provider skips the sign-up age gate; the gate itself is untouched
   insert into public.characters (id, owner_id, name, visibility) values (c_u_priv, u, 'T UPriv', 'private'), (c_u_pub, u, 'T UPub', 'public');
@@ -178,13 +178,13 @@ begin
 
   -- ---------- 3. hard delete hole ----------
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
-  total := total + 1; -- 18 cannot hard delete a character that has chats, can delete one that never had any
+  total := total + 1; -- 18 cannot hard delete a character that has chats, and (since the hard delete block migration) not one that never had any either
   delete from public.characters where id = c_pub;
-  delete from public.characters where id = c_empty;
+  begin delete from public.characters where id = c_empty; exception when others then null; end;
   reset role;   -- check as the database owner, because the creator cannot see other people's chats
   if exists (select 1 from public.characters where id = c_pub) and exists (select 1 from public.sessions where id = s_pub)
      and (select count(*) from public.messages where session_id = s_pub) = 1
-     and not exists (select 1 from public.characters where id = c_empty) then passed := passed + 1; else fails := fails || ' 18'; end if;
+     and exists (select 1 from public.characters where id = c_empty) then passed := passed + 1; else fails := fails || ' 18'; end if;
   set local role authenticated;
 
   -- ---------- 4. admin ----------

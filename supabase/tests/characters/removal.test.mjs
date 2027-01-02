@@ -167,3 +167,23 @@ test("12. no screen calls a hard delete, and the screens use the service, not th
   assert.ok(read("src/screens/ConversationScreen.tsx").includes("character.retiredAt"));
   assert.ok(read("src/admin/AdminCentre.tsx").includes('"characters"'));
 });
+
+test("13. nothing in the app or the API deletes a character row, and the old helper is gone", () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, name.name);
+      if (name.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(name.name)) files.push(full);
+    }
+  };
+  walk(path.join(root, "src"));
+  walk(path.join(root, "api"));
+  assert.ok(files.length > 50, "the scan really found the source files");
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(!/deleteCharacter/.test(text), `${file} still mentions deleteCharacter`);
+    assert.ok(!/from\(\s*(["']characters["']|TABLE)\s*\)\s*\.delete/.test(text.replace(/\s+/g, " ")) || /draft/i.test(file), `${file} deletes from the characters table`);
+  }
+  assert.ok(!/\.delete\(\)/.test(read("src/characters/character.repository.ts")), "the character repository has no delete call at all");
+});

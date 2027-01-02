@@ -237,9 +237,4 @@ export const characterRepository = {
     if (!path.startsWith(`${userId}/`)) return;
     await supabase.storage.from(AVATAR_BUCKET).remove([path]);
   },
-
-  async deleteCharacter(id: string): Promise<void> {
-    const { error } = await supabase.from(TABLE).delete().eq("id", id);
-    if (error) throw error;
-  },
 };
