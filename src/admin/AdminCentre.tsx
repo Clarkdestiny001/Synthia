@@ -114,7 +114,20 @@ function AdminBody() {
       {tab === "reports" && <ReportsView data={data} selectedId={reportId} onSelect={setReportId} onChanged={load} />}
       {tab === "characters" && <CharactersView />}
       {tab === "synthia" && <ActivityView data={data} onOpenCase={openCase} onChanged={load} />}
-      {tab === "hq" && <HqView />}
+      {tab === "hq" && (
+        <HqView
+          navigation={{
+            caseIds: data.escalations.map((e) => e.id),
+            reportIds: data.reports.map((r) => r.id),
+            onOpenCase: openCase,
+            onOpenReport: (id) => {
+              setReportId(id);
+              setTab("reports");
+            },
+            onOpenCharacters: () => setTab("characters"),
+          }}
+        />
+      )}
     </div>
   );
 }

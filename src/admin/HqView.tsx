@@ -6,6 +6,7 @@ import { Muted, SmallButton } from "./adminUi";
 import { HqText } from "./hqText";
 import { proposalBasis, proposalBody, proposalCheckState } from "./proposalCheck";
 import { hqGreeting, newGreetingSeed, shouldShowGreeting } from "./hqGreeting";
+import { findHqShortcuts, shortcutLabel, type HqShortcut } from "./hqShortcuts";
 
 const MAX_CHARS = 4000;
 const SYNTHIA_PICTURE = "/synthia-service.webp";
@@ -18,8 +19,17 @@ const SEND_ERRORS: Record<HqSendError, string> = {
   failed: "Something went wrong. Please try again.",
 };
 
+/** Where the shortcut buttons can take the owner. All optional, so the chat also works on its own. */
+export interface HqNavigation {
+  caseIds: string[];
+  reportIds: string[];
+  onOpenCase: (id: string) => void;
+  onOpenReport: (id: string) => void;
+  onOpenCharacters: () => void;
+}
+
 /** Synthia HQ: a private chat between the platform owner and Synthia. Compact, phone first. */
-export function HqView() {
+export function HqView({ navigation }: { navigation?: HqNavigation } = {}) {
   const [threads, setThreads] = useState<HqThread[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<HqMessage[]>([]);
@@ -258,7 +268,10 @@ export function HqView() {
         )}
         {showGreeting && <Bubble role="synthia" text={hqGreeting(greetSeed)} />}
         {messages.map((m) => (
-          <Bubble key={m.id} role={m.role} text={m.content} />
+          <div key={m.id} className="flex flex-col gap-1.5">
+            <Bubble role={m.role} text={m.content} />
+            {m.role === "synthia" && navigation && <Shortcuts text={m.content} navigation={navigation} />}
+          </div>
         ))}
         {pending && <Bubble role="owner" text={pending} />}
         {pending && <p className="px-1 text-[0.82rem] text-text-tertiary">Synthia is thinking...</p>}
@@ -328,6 +341,31 @@ export function HqView() {
           <PaperPlane className="h-5 w-5" />
         </button>
       </form>
+    </div>
+  );
+}
+
+function Shortcuts({ text, navigation }: { text: string; navigation: HqNavigation }) {
+  const shortcuts = findHqShortcuts(text, { caseIds: navigation.caseIds, reportIds: navigation.reportIds });
+  if (shortcuts.length === 0) return null;
+  const go = (shortcut: HqShortcut) => {
+    if (shortcut.kind === "case") navigation.onOpenCase(shortcut.id);
+    else if (shortcut.kind === "report") navigation.onOpenReport(shortcut.id);
+    else navigation.onOpenCharacters();
+  };
+  return (
+    <div className="flex flex-wrap gap-1.5 ps-9" aria-label="Shortcuts">
+      {shortcuts.map((shortcut) => (
+        <button
+          key={shortcut.kind === "characters" ? "characters" : `${shortcut.kind}-${shortcut.id}`}
+          type="button"
+          onClick={() => go(shortcut)}
+          className="flex min-h-[2.5rem] items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3.5 text-[0.82rem] font-semibold text-accent-strong transition active:scale-95"
+        >
+          {shortcutLabel(shortcut)}
+          <ChevronRightIcon className="h-3.5 w-3.5" />
+        </button>
+      ))}
     </div>
   );
 }
