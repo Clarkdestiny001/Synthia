@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "../i18n";
 import { AVATAR_LIBRARY } from "../characters/avatarLibrary";
-import { changeCharacterAvatar, type AvatarChoice } from "../characters/character.service";
+import { changeCharacterAvatar, removeCharacterPicture, type AvatarChoice } from "../characters/character.service";
+import { removalCopy } from "../characters/removalCopy";
 import type { CharacterPreview } from "../data/characters";
 import {
   checkImageFile,
@@ -13,7 +14,7 @@ import {
   renderCrop,
   type CropState,
 } from "../lib/avatarImage";
-import { CameraIcon, CheckIcon, ImageIcon } from "./icons";
+import { CameraIcon, CheckIcon, CloseIcon, ImageIcon } from "./icons";
 import { PictureOptionList, RoundPreview, SAVE_BUTTON_CLASS, SheetHandle, UploadFileIcon } from "./PictureSheetParts";
 import { CharacterPortrait } from "./CharacterPortrait";
 
@@ -49,6 +50,7 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
   const [crop, setCrop] = useState<CropState>({ zoom: 1, x: 0, y: 0 });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -142,6 +144,21 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
     }
   }
 
+  async function removePicture() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await removeCharacterPicture(userId, character);
+      onSaved(updated);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "";
+      setError(message === "not_owner" ? t("character.avatar.errNotOwner") : removalCopy.removePictureFailed);
+      setBusy(false);
+    }
+  }
+
+  const canRemove = !choose && Boolean(character.avatarUrl);
   const file = picked?.kind === "file" ? picked : null;
   const shown = file ? displayedSize(file.img.naturalWidth, file.img.naturalHeight, FRAME, crop.zoom) : null;
 
@@ -217,6 +234,9 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
             { key: "library", label: t("character.avatar.chooseAvatar"), icon: <ImageIcon className="h-5 w-5" />, onClick: () => setShowLibrary((v) => !v), open: showLibrary },
             { key: "upload", label: t("character.avatar.upload"), icon: <UploadFileIcon className="h-5 w-5" />, onClick: () => uploadRef.current?.click() },
             { key: "camera", label: t("character.avatar.takePhoto"), icon: <CameraIcon className="h-5 w-5" />, onClick: () => cameraRef.current?.click() },
+            ...(canRemove
+              ? [{ key: "remove", label: removalCopy.removePicture, icon: <CloseIcon className="h-5 w-5" />, onClick: () => setConfirmRemove(true), disabled: busy }]
+              : []),
           ]}
         />
         <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
@@ -254,9 +274,24 @@ export function EditAvatarSheet({ userId, character, onSaved, onClose, choose, t
           </p>
         )}
 
-        <button type="button" onClick={() => void save()} disabled={!picked || busy} className={SAVE_BUTTON_CLASS}>
-          {busy ? t("common.saving") : (confirmLabel ?? t("character.avatar.saveChanges"))}
-        </button>
+        {confirmRemove ? (
+          <div className="flex flex-col gap-3 rounded-[1.25rem] border border-[var(--glass-1-border)] p-3.5">
+            <p className="text-body font-semibold text-text-primary">{removalCopy.removePictureTitle(character.name)}</p>
+            {removalCopy.removePictureLines(character.name).map((line) => (
+              <p key={line} className="text-caption text-text-secondary">{line}</p>
+            ))}
+            <button type="button" onClick={() => void removePicture()} disabled={busy} className="w-full rounded-full bg-[#c0392b] py-3 text-body font-semibold text-white active:scale-[0.98] disabled:opacity-50">
+              {busy ? removalCopy.removePictureBusy : removalCopy.removePictureConfirm}
+            </button>
+            <button type="button" onClick={() => setConfirmRemove(false)} disabled={busy} className="w-full rounded-full py-2 text-body font-semibold text-text-secondary active:scale-[0.98] disabled:opacity-50">
+              {removalCopy.removePictureKeep}
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => void save()} disabled={!picked || busy} className={SAVE_BUTTON_CLASS}>
+            {busy ? t("common.saving") : (confirmLabel ?? t("character.avatar.saveChanges"))}
+          </button>
+        )}
       </div>
     </div>
   );

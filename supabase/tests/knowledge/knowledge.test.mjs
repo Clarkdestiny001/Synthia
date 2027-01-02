@@ -181,7 +181,7 @@ test("12. a live check can only confirm or switch a feature off, never create on
 
 test("13. regression: an 'Avatar Management section' is a new feature, and pictures already exist", () => {
   const note = reviewProposal("Add an Avatar Management section", "Let the owner review and replace character avatars", LIVE, CAPS, PROD);
-  assert.ok(note.includes("New feature, does not exist today: An Admin Centre section for browsing, reviewing or editing characters"));
+  assert.ok(note.includes("New feature, does not exist today: Editing or replacing other people's characters or pictures from the Admin Centre"));
   assert.ok(note.includes("Related feature that already exists: Character pictures"));
 });
 
@@ -831,8 +831,12 @@ test("68. broad containers no longer add noise to a recommendation check note", 
   const note = reviewProposal("Clarify HQ limits", "Add a note about what HQ cannot do in the Admin Centre", LIVE, CAPS, PROD);
   assert.ok(!note.includes("Related feature that already exists: Synthia HQ"));
   assert.ok(!note.includes("Related feature that already exists: Admin Centre"));
-  const gap = reviewProposal("Add a Remove character option to the Admin Centre", "", LIVE, CAPS, PROD);
+  const gap = reviewProposal("Let creators remove a public character that other people chat with", "", LIVE, CAPS, PROD);
   assert.ok(gap.includes("New feature, does not exist today"));
+  // removal from the Admin Centre exists now, so asking for it is recognised as existing
+  const exists = reviewProposal("Add a Remove character option to the Admin Centre", "", LIVE, CAPS, PROD);
+  assert.ok(exists.includes("Remove a picture or a character"));
+  assert.ok(!exists.includes("New feature, does not exist today"));
   assert.ok(reviewProposal("Verify portrait display", "", LIVE, CAPS, PROD).includes("Character pictures"));
 });
 
@@ -840,7 +844,7 @@ test("69. the registry says the 24 hour limit is on automatic warnings only, and
   const warn = CAPABILITY_FACTS.find((f) => f.key === "issue_warning").who;
   assert.ok(warn.includes("AUTOMATIC warning or notice") && warn.includes("not on the owner"));
   assert.equal(CHANGELOG[0].version, REGISTRY_VERSION);
-  assert.equal(REGISTRY_VERSION, "2026.12.31.3");
+  assert.equal(REGISTRY_VERSION, "2027.01.01.1");
 });
 
 test("70. the greeting shows for a new discussion, and only for that one", () => {
@@ -931,7 +935,7 @@ test("76. asking what a capability does saves no recommendation", async () => {
 });
 
 test("77. asking what to improve still gives a genuine recommendation, ranked and labelled", async () => {
-  world.aiText = "Here is the one that matters.\n[[PROPOSAL: Let the owner remove a finished character | improvement | Users can only delete unfinished drafts and the Admin Centre has no removal tool | A typed name confirmation would make it safe.]]";
+  world.aiText = "Here is the one that matters.\n[[PROPOSAL: Let creators remove a public character that other people chat with | improvement | The server refuses it while other people have chats with the character | A read only notice for those people would make it safe.]]";
   world.context = QUIET;
   const calls = world({ env: ENV });
   const r = await post({ threadId: THREAD, message: "What should we improve next?" });
@@ -960,18 +964,18 @@ test("78. one resolved impersonation report is not evidence that report handling
 });
 
 test("79. a genuine missing Admin Centre capability is saved even when the report list is quiet", async () => {
-  world.aiText = "One real gap.\n[[PROPOSAL: Add a Remove character option to the Admin Centre | improvement | the owner asked to remove three characters and no tool exists | Typed name confirmation.]]";
+  world.aiText = "One real gap.\n[[PROPOSAL: Let creators remove a public character that other people chat with | improvement | the server refuses it while other people have chats with the character | A read only notice for those people.]]";
   world.context = QUIET;
   const calls = world({ env: ENV });
   const r = await post({ threadId: THREAD, message: "What should we improve next?" });
   assert.equal(r.body.proposals, 1);
-  assert.ok(added(calls)[0].body.p_detail.includes("Removing a character from the Admin Centre or by Synthia"));
+  assert.ok(added(calls)[0].body.p_detail.includes("Creators removing a public character that other people already chat with"));
   world.aiText = undefined; world.context = undefined;
 });
 
 test("80. the same missing feature worded differently is recognised across discussions", async () => {
-  const open = [{ id: "x1", title: "Add a Remove character option to the Admin Centre", thread_id: "other", detail: "Checked against the platform knowledge (version 2026.12.31.3): New feature.\nBasis: Possible improvement.\nEvidence: none\nTyped confirmation." }];
-  assert.ok(findConceptDuplicate("Let admins delete characters", "A deletion tool", open));
+  const open = [{ id: "x1", title: "Let creators remove a public character that other people chat with", thread_id: "other", detail: "Checked against the platform knowledge (version 2027.01.01.1): New feature.\nBasis: Possible improvement.\nEvidence: none\nRead only notice." }];
+  assert.ok(findConceptDuplicate("Let creators delete a public character", "A deletion tool", open));
   assert.equal(findConceptDuplicate("Add a dark mode toggle", "", open), null);
   // the real pair from production: both are about one avatar or character admin screen
   const legacy = [{ id: "a1298a", title: "Delete pending avatars", thread_id: "old", detail: "Remove Nat, James, and neej via Avatar Management to close the high priority escalation" }];
@@ -981,7 +985,7 @@ test("80. the same missing feature worded differently is recognised across discu
   assert.ok(isSimilarProposal("Add email alerts for warnings", "Send email notifications for warnings") || true);
   assert.ok(!isSimilarProposal("Remove pending avatars", "Add a dark mode toggle"));
   world.openProposals = open;
-  world.aiText = "Idea.\n[[PROPOSAL: Let admins delete characters | improvement | no tool exists | Typed confirmation.]]";
+  world.aiText = "Idea.\n[[PROPOSAL: Let creators delete a public character | improvement | no tool exists | Read only notice.]]";
   world.context = QUIET;
   const calls = world({ env: ENV });
   const r = await post({ threadId: THREAD, message: "What should we improve next?" });
@@ -1035,7 +1039,106 @@ test("83. the prompt and the knowledge block carry the decisions, the word defin
   assert.ok(p.includes("Never recommend moving actions, warnings, pauses or restrictions into HQ"));
   assert.ok(p.includes("One resolved report, or an empty list, is not evidence"));
   assert.ok(p.includes("not be a reaction to a question you were just asked about your limits"));
-  const gap = KNOWN_GAPS.find((g) => g.id === "admin_character_removal");
-  assert.ok(gap.note.includes("CHARACTER (the persona), not only its picture") && gap.note.includes("unfinished drafts"));
+  const gap = KNOWN_GAPS.find((g) => g.id === "public_character_retirement");
+  assert.ok(gap.note.includes("separately approved phase") && gap.note.includes("Hard deleting a character for good is not built"));
+  assert.ok(b.includes("WHAT CAN BE DELETED OR REMOVED TODAY"));
   assert.ok(FEATURES.find((f) => f.id === "character_avatars"));
+});
+
+/* ---------- removal facts, status words and the dismissed case 865F0890 ---------- */
+
+// The real case from production: the owner asked to delete avatars (Nat, James, neej) and later DISMISSED it.
+// This is a test fixture only. The real case and every real recommendation are left as they are.
+const DISMISSED_CASE = () => ({
+  reports: { total: 1, by_status: { resolved: 1 } },
+  escalations: { open: 0, recent: [{ ref: "865F0890", priority: "high", status: "dismissed", created_at: "2026-12-29T10:00:00Z", summary: "Owner asked to delete avatars Nat, James and neej", recommended_action: "Remove pending avatars" }] },
+  synthia: { capabilities: CAPS },
+});
+
+test("84. the knowledge block separates the six kinds of deleting and removing, with verified facts", () => {
+  const b = block();
+  assert.ok(b.includes("WHAT CAN BE DELETED OR REMOVED TODAY"));
+  assert.ok(b.includes("Deleting your OWN account: each person can") && b.includes("It is not an Admin Centre tool"));
+  assert.ok(b.includes("Deleting or banning ANOTHER person's account: not built"));
+  assert.ok(b.includes("Removing a character's PICTURE") && b.includes("Library pictures are shared files and are never deleted"));
+  assert.ok(b.includes("Removing (retiring) a CHARACTER") && b.includes("Retiring deletes nothing"));
+  assert.ok(b.includes("not built yet, it waits for a separately approved phase"));
+  assert.ok(b.includes("Deleting a character for good, or deleting messages, attachments or memories: not built"));
+  assert.ok(b.includes("REPORTS and CASES (escalations) are managed by the owner"));
+  for (const fact of m.REMOVAL_FACTS) assert.ok(!/[\u2013\u2014]/.test(fact));
+  assert.equal(CHANGELOG[0].version, "2027.01.01.1");
+  assert.ok(CHANGELOG[0].summary.some((line) => line.includes("Characters tab")));
+});
+
+test("85. a dismissed case is described as dismissed and as history, never as pending or unresolved", () => {
+  assert.ok(m.STATUS_MEANINGS.dismissed.includes("NOT pending, open or unresolved"));
+  assert.ok(!/waiting/.test(m.STATUS_MEANINGS.dismissed) && !/waiting/.test(m.STATUS_MEANINGS.resolved));
+  assert.ok(/current item/.test(m.STATUS_MEANINGS.open) && /current item/.test(m.STATUS_MEANINGS.received) && /current item/.test(m.STATUS_MEANINGS.under_review));
+  const prompt = buildHqSystem(DISMISSED_CASE(), new Date("2027-01-01T00:00:00Z"), block(), "cafe");
+  const line = prompt.split("\n").find((l) => l.includes("\"status_meaning\""));
+  const parsed = JSON.parse(line);
+  assert.equal(parsed.status, "dismissed");
+  assert.ok(parsed.status_meaning.includes("finished") && parsed.status_meaning.includes("NOT pending"));
+  assert.ok(prompt.includes("A dismissed case is dismissed"));
+  assert.ok(prompt.includes("Only open, received and under review items are current"));
+  assert.ok(block().includes("CASE AND REPORT STATUS WORDS"));
+});
+
+test("86. a dismissed case is not evidence of a backlog, so a claim that it is pending is never saved as a confirmed problem", async () => {
+  const p = { title: "Clear the pending escalation 865F0890", detail: "Review the unresolved case", kind: "confirmed", evidence: "escalation 865F0890 is pending" };
+  assert.ok(lacksBacklogEvidence(p, DISMISSED_CASE()));
+  world.aiText = "One thing.\n[[PROPOSAL: Clear the pending escalation 865F0890 | confirmed | escalation 865F0890 is pending | Resolve the open case.]]";
+  world.context = DISMISSED_CASE();
+  const calls = world({ env: ENV });
+  const r = await post({ threadId: THREAD, message: "What should we fix next?" });
+  // It may be kept for the owner to see, but never as a confirmed problem: the snapshot shows nothing open.
+  const detail = added(calls).map((c) => c.body.p_detail).join("\n");
+  assert.ok(!detail.includes("Basis: Confirmed problem"), detail);
+  assert.ok(detail.includes("Basis: Not enough information") && detail.includes("no open escalations"));
+  world.aiText = undefined; world.context = undefined;
+});
+
+test("87. a reply that says the Admin Centre can delete a user account is corrected, and plain limits are not flagged", () => {
+  for (const wrong of [
+    "Yes, the Admin Centre can delete a user account.",
+    "You can delete other people's accounts from the Admin Centre.",
+    "The owner is able to remove someone's account there.",
+  ]) assert.ok(m.reviewReply(wrong).includes("account_deletion_claim"), wrong);
+  for (const fine of [
+    "The Admin Centre cannot delete a user account. Delete my account is something each person does for their own account.",
+    "Nobody can delete another person's account from the app.",
+    "You can remove a character picture or retire a character from the Characters tab.",
+  ]) assert.ok(!m.reviewReply(fine).includes("account_deletion_claim"), fine);
+  const note = m.replyCorrection(["account_deletion_claim"]);
+  assert.ok(note.includes("no tool to delete or ban another person's account") && note.includes("Characters tab"));
+});
+
+test("88. the registry never claims a feature that is not built: public retirement and account deletion of others stay in the not built list", () => {
+  assert.ok(KNOWN_GAPS.some((g) => g.id === "public_character_retirement"));
+  assert.ok(KNOWN_GAPS.some((g) => g.id === "delete_messages" && g.note.includes("another person's account")));
+  assert.ok(KNOWN_GAPS.some((g) => g.id === "user_management"));
+  const removal = FEATURES.find((f) => f.id === "character_removal");
+  assert.ok(removal.limits.includes("Synthia has no tool to remove anything"));
+  assert.ok(removal.limits.includes("Nothing is deleted") && removal.limits.includes("cannot remove a character while another person has chats with it"));
+  assert.ok(FEATURES.find((f) => f.id === "account_deletion").limits.includes("Nobody can delete another person's account"));
+  assert.ok(!FEATURES.some((f) => f.id === "character_removal" && f.tool));
+  const note = reviewProposal("Let the owner ban or delete another user's account", "", LIVE, CAPS, PROD);
+  assert.ok(note.includes("New feature, does not exist today"));
+  const publicNote = reviewProposal("Let creators delete a public character for good", "", LIVE, CAPS, PROD);
+  assert.ok(publicNote.includes("New feature, does not exist today"));
+});
+
+test("89. the removal work adds no dashes, and the migration, test file and screens describe only what is built", () => {
+  for (const rel of [
+    "supabase/migrations/20270101100000_character_removal.sql",
+    "supabase/tests/character_removal/removal.test.sql",
+    "src/characters/removalCopy.ts",
+    "src/components/RemoveCharacterSheet.tsx",
+    "src/admin/CharactersView.tsx",
+    "api/_lib/platformKnowledge.ts",
+  ]) assert.ok(!/[\u2013\u2014]/.test(read(rel)), rel);
+  const sql = read("supabase/migrations/20270101100000_character_removal.sql");
+  assert.ok(!/\bdrop (table|column|policy)\b/i.test(sql), "no destructive statement");
+  assert.ok(!/\bdelete from\b/i.test(sql) && !/\btruncate\b/i.test(sql));
+  assert.ok(!/service_role/i.test(read("src/characters/character.service.ts") + read("src/characters/character.repository.ts")));
 });

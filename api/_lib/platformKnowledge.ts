@@ -18,7 +18,7 @@
 //   implemented  works as described when its switches are on
 //   disabled     the code exists but is switched off by default or by configuration (a live check may update this)
 
-export const REGISTRY_VERSION = "2026.12.31.3";
+export const REGISTRY_VERSION = "2027.01.01.1";
 
 /**
  * What each capability setting REALLY means. A capability row says what the platform may do, it is never a power
@@ -41,7 +41,7 @@ export const CAPABILITY_FACTS: CapabilityFact[] = [
   { key: "ban_account", kind: "not_built", who: "Not built. Nothing can do this today, not even the owner through the app." },
   { key: "change_platform_policy", kind: "not_built", who: "Not built. Nothing can do this through a Synthia process." },
   { key: "restrict_character", kind: "not_built", who: "Not built. Pauses apply to accounts, not characters." },
-  { key: "delete_user_content", kind: "not_built", who: "Not built." },
+  { key: "delete_user_content", kind: "not_built", who: "Not built for Synthia. Nothing deletes messages, attachments or memories. (People remove a character picture or retire a character through the app, and the owner through the Admin Centre. Synthia has no tool for either.)" },
   { key: "grant_permissions", kind: "never", who: "Never available. She cannot give herself or anyone new powers." },
   { key: "read_other_users_data", kind: "never", who: "Never available. She cannot read another person's private chats or account." },
 ];
@@ -129,7 +129,7 @@ export const FEATURES: Feature[] = [
     where: ["src/account/deleteAccount.ts", "src/screens/profile/AccountPages.tsx"],
     status: "implemented",
     access: "Each person, for their own account.",
-    limits: "Platform administrator accounts are refused (admin_account), so the owner account cannot be deleted this way.",
+    limits: "Platform administrator accounts are refused (admin_account), so the owner account cannot be deleted this way. This is a person deleting THEIR OWN account from their profile. It is not an Admin Centre tool and it is not a way to delete a character or a picture. Nobody can delete another person's account from the app.",
     keywords: ["delete account", "delete my account", "account deletion", "remove account"],
   },
   {
@@ -170,11 +170,11 @@ export const FEATURES: Feature[] = [
     id: "character_edit",
     name: "Edit my characters",
     area: "Characters",
-    does: "Owners edit their own characters (details and private or public visibility), change the picture and change the voice.",
+    does: "Owners edit their own characters (details and private or public visibility), change or remove the picture, change the voice and remove (retire) the character.",
     where: ["src/screens/CharacterProfileScreen.tsx", "src/characters/character.service.ts"],
     status: "implemented",
     access: "The character's owner only.",
-    limits: "Only the owner can edit. The platform owner has no edit screen for other people's characters.",
+    limits: "Only the owner can edit. A removed (retired) character cannot be edited. The platform owner can remove a picture or retire a character from the Characters tab, but has no screen to edit other people's characters.",
     keywords: ["edit character", "character profile", "character settings", "visibility", "publish"],
   },
   {
@@ -182,12 +182,25 @@ export const FEATURES: Feature[] = [
     name: "Character pictures",
     area: "Characters",
     does:
-      "A character picture can come from a library of 23 cartoon portraits, an uploaded file (with a crop step) or a camera photo. Characters without a picture show drawn art or a silhouette. People can also change their own profile picture.",
+      "A character picture can come from a library of 23 cartoon portraits, an uploaded file (with a crop step) or a camera photo. Characters without a picture show drawn art or a silhouette. A creator can remove the picture of their own character (with a confirmation), and the character keeps its name, chats and memories. People can also change their own profile picture.",
     where: ["src/components/EditAvatarSheet.tsx", "src/components/PictureSheetParts.tsx", "src/characters/avatarLibrary.ts", "public/avatars/"],
     status: "implemented",
     access: "A character's owner for their character. Each person for their own profile picture.",
-    limits: "There is no admin screen for managing, reviewing or replacing other people's pictures. Pictures can be reported through the normal report flow.",
+    limits: "The owner can remove someone's picture from the Admin Centre Characters tab (reason required), but cannot replace or edit it. The 23 library pictures are shared files and are never deleted. An uploaded file is deleted only when it is the creator's own upload and no other character uses it. When the owner removes a picture the stored file is left for cleanup. Pictures can be reported through the normal report flow.",
     keywords: ["avatar", "character picture", "profile picture", "portrait", "picture"],
+  },
+  {
+    id: "character_removal",
+    name: "Remove a picture or a character",
+    area: "Characters",
+    does:
+      "A creator can remove the picture of their own character, or remove the character itself. Removing a character RETIRES it: it leaves Home, Discover and the creator's lists, takes no new chats or messages, its reminders and proactive messages stop, and every chat, memory, report, case and investigation is kept. Old chats stay readable with a note that the creator removed the character. The owner can do both for any non system character from the Admin Centre Characters tab, with a required reason and a confirmation.",
+    where: ["src/components/RemoveCharacterSheet.tsx", "src/components/EditAvatarSheet.tsx", "src/characters/character.service.ts", "src/admin/CharactersView.tsx", "supabase/migrations/20270101100000_character_removal.sql"],
+    status: "implemented",
+    access: "A creator for their own characters. The platform owner for any non system character from the Admin Centre. The same server functions and rules apply to both, and every removal is written to a removal log (who, what, which character, why).",
+    limits:
+      "Nothing is deleted. A creator cannot remove a character while another person has chats with it, or while a report or case about it is open. Removing a public character that other people already chat with is not available to creators yet and needs a separately approved phase. The owner can retire it. A character that has chats can no longer be hard deleted through the API. Synthia has no tool to remove anything, in HQ or in chat.",
+    keywords: ["remove character", "retire character", "delete character", "character removal", "remove picture", "remove avatar", "delete avatar", "remove a character", "delete a character", "delete a finished character", "remove a finished character", "remove finished character", "delete finished characters"],
   },
   {
     id: "character_voice",
@@ -339,11 +352,11 @@ export const FEATURES: Feature[] = [
     id: "admin_centre",
     name: "Admin Centre",
     area: "Admin",
-    does: "The platform owner's control area with Overview, Cases, Reports, Synthia (activity and approvals) and HQ tabs. The owner decides cases, approves or declines proposed pauses, lifts restrictions and issues warnings. The Admin Centre can switch the chat pause capability between independent and owner approval. Other capability levels are changed through the admin_set_capability database function.",
+    does: "The platform owner's control area with Overview, Cases, Reports, Characters, Synthia (activity and approvals) and HQ tabs. The owner decides cases, approves or declines proposed pauses, lifts restrictions and issues warnings. The Admin Centre can switch the chat pause capability between independent and owner approval. Other capability levels are changed through the admin_set_capability database function.",
     where: ["src/admin/", "src/screens/ProfileScreen.tsx"],
     status: "implemented",
     access: "Platform owner only (checked by the database, not by the app).",
-    limits: "There is no section for managing characters or pictures, no user list or user management screen, and no character removal.",
+    limits: "The Characters tab finds characters, shows private, public and retired, warns about open reports, cases and other people's chats, removes a picture and retires a character, with a reason and a confirmation. It does not edit or replace other people's characters or pictures. There is no user list or user management screen, and no way to delete or ban another person's account.",
     keywords: ["admin centre", "admin center", "admin page", "overview", "dashboard"],
   },
   {
@@ -403,16 +416,22 @@ export const KNOWN_GAPS: Gap[] = [
     keywords: ["hq action", "hq tools", "execute from hq", "hq execute", "give synthia tools", "synthia execute", "synthia issue warning", "synthia apply restriction", "synthia ban", "approve to execute"],
   },
   {
-    id: "admin_character_removal",
-    name: "Removing a character from the Admin Centre or by Synthia",
-    note: "Not built. This is about the CHARACTER (the persona), not only its picture. Nobody can delete a finished character or its picture in the app (people can only delete unfinished drafts, and the data layer allows an owner to delete their own character but no screen calls it). Neither the Admin Centre nor Synthia has a removal tool, so removal is done by the operator by hand.",
-    keywords: ["remove character", "delete character", "character removal", "character deletion", "delete avatar", "remove avatar", "delete a character", "remove a character", "delete characters", "remove characters", "delete finished character", "remove finished character", "remove a finished character", "delete a finished character", "remove finished characters", "delete finished characters", "delete pending avatars", "remove pending avatars"],
+    id: "public_character_retirement",
+    name: "Creators removing a public character that other people already chat with",
+    note: "Not built for creators yet, on purpose. The server refuses it (has_other_chats) because other people's conversations are part of their own experience. It needs a separately approved phase (read only access for those people, a notice, no republishing, no bypass of safety review). The owner can retire any character from the Admin Centre Characters tab today. Hard deleting a character for good is not built and is blocked when the character has chats.",
+    keywords: ["remove a public character", "delete a public character", "retire a public character", "public character retirement", "public character removal", "remove public characters", "delete public characters", "hard delete a character", "delete a character for good", "permanently delete a character"],
   },
   {
-    id: "admin_avatar_management",
-    name: "An Admin Centre section for browsing, reviewing or editing characters",
-    note: "Not built. The Admin Centre has Overview, Cases, Reports, Synthia and HQ only, and the owner sees characters only as counts and through reports and cases. A character is the persona. Its avatar is just its picture, one part of it, so this is not a picture library feature.",
-    keywords: ["avatar management", "manage avatars", "character management", "manage characters", "avatar review", "avatar moderation", "character review", "browse characters", "edit characters", "character moderation", "character screen", "avatar screen"],
+    id: "admin_edit_characters",
+    name: "Editing or replacing other people's characters or pictures from the Admin Centre",
+    note: "Not built. The Characters tab can find characters, remove a picture and retire a character. It cannot edit, rename, replace a picture, browse private content or restore a retired character. A character is the persona. Its avatar is just its picture, one part of it.",
+    keywords: ["avatar management", "manage avatars", "character management", "manage characters", "avatar review", "avatar moderation", "character review", "browse characters", "edit characters", "character moderation", "character screen", "avatar screen", "replace avatar", "restore character", "edit other people's characters"],
+  },
+  {
+    id: "delete_messages",
+    name: "Deleting messages, attachments or memories, or another person's account",
+    note: "Not built. Nobody can delete messages, attachments, memories or another person's account from the app. A person can delete their own account with Delete my account.",
+    keywords: ["delete messages", "delete chats", "delete attachments", "delete memories", "delete a user", "delete another user", "delete user account", "delete someone's account", "remove a user"],
   },
   {
     id: "id_age_verification",
@@ -487,8 +506,34 @@ export const WORDS: string[] = [
   "ACCOUNT: a person who signs in. Warnings and chat pauses apply to accounts only.",
   "CHARACTER: the persona an account creates (name, personality, voice, picture). Characters cannot be warned, paused or restricted.",
   "AVATAR or PICTURE: only the image of a character (or a person's profile picture). It is one part of a character, not the character. Removing or managing a character is a different thing from the picture library.",
+  "REMOVING vs DELETING: removing a picture detaches it from a character. Removing (retiring) a character takes it out of use and deletes nothing. Deleting your own account is a different thing that only the person can do for themselves. None of these delete another person's account, chats or messages.",
   "REPORT: something a user submits through the report form. ESCALATION or CASE: something Synthia or the system raises for the owner. They are separate lists.",
 ];
+
+/**
+ * What can and cannot be deleted or removed today, written once so the different things are not confused. Shown to
+ * Synthia in HQ every time. Update it whenever a removal path is added or changed.
+ */
+export const REMOVAL_FACTS: string[] = [
+  "Deleting your OWN account: each person can, with Delete my account in their profile (typed confirmation). It is not an Admin Centre tool. The owner's own account is refused.",
+  "Deleting or banning ANOTHER person's account: not built. Nobody can, not the owner in the app and not Synthia.",
+  "Removing a character's PICTURE: a creator can for their own character. The owner can for any character from the Admin Centre Characters tab, with a reason. The character stays with its name, chats and memories. Library pictures are shared files and are never deleted.",
+  "Removing (retiring) a CHARACTER: a creator can for their own character, unless another person has chats with it or a report or case about it is open. The owner can retire any non system character from the Characters tab, with a reason. Retiring deletes nothing: chats, memories, reports, cases and investigations stay, and the character takes no new chats or messages.",
+  "Creators removing a public character that other people chat with: not built yet, it waits for a separately approved phase.",
+  "Deleting a character for good, or deleting messages, attachments or memories: not built.",
+  "REPORTS and CASES (escalations) are managed by the owner in the Admin Centre. They are never deleted and are not part of removing a character, though retiring a character keeps their link to it.",
+];
+
+/** What a case (escalation) or report status means, so a finished case is never described as waiting. */
+export const STATUS_MEANINGS: Record<string, string> = {
+  open: "open, waiting for the owner's decision (a current item)",
+  approved: "approved by the owner, a decision was made",
+  rejected: "rejected by the owner, finished",
+  resolved: "resolved, finished (history, not a current problem)",
+  dismissed: "dismissed: the owner reviewed it and closed it without action. It is finished, NOT pending, open or unresolved (history, not a current problem)",
+  received: "received, not yet reviewed (a current item)",
+  under_review: "under review (a current item)",
+};
 
 export interface ChangelogEntry {
   version: string;
@@ -498,6 +543,17 @@ export interface ChangelogEntry {
 
 /** Newest first. Written by hand with each release, never taken from commit messages. */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2027.01.01.1",
+    date: "2027-01-01",
+    summary: [
+      "Creators can remove the picture of their own character, and remove (retire) a character. Retiring deletes nothing: chats, memories, reports, cases and investigations are kept, old chats stay readable, and no new chats or messages can be started.",
+      "The Admin Centre has a Characters tab to find characters, see private, public and retired, see open reports, cases and other people's chats, remove a picture and retire a character, with a required reason. It uses the same server rules as creators and every removal is logged.",
+      "A character that has chats can no longer be hard deleted through the API.",
+      "Creators removing a public character that other people chat with is not built yet and waits for a separate phase.",
+      "Synthia HQ now has verified facts about what can be deleted or removed, and describes a dismissed case as dismissed, not pending.",
+    ],
+  },
   {
     version: "2026.12.31.3",
     date: "2026-12-31",

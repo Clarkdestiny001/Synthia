@@ -50,6 +50,8 @@ export interface CharacterPreview {
   voice?: CharacterVoice | null;
   /** Matches the `gender` column. Absent or "unspecified" when the creator never chose one. */
   gender?: Gender;
+  /** Matches the `retired_at` column. Set when the character has been removed: its chats stay readable, nothing new can be said. */
+  retiredAt?: string;
 }
 
 export interface ConversationPreview {

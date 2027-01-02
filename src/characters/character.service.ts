@@ -53,6 +53,7 @@ function toPreview(row: CharacterRow): CharacterPreview {
     createdAt: row.created_at,
     voice: parseCharacterVoice(row.voice),
     gender: parseGender(row.gender),
+    retiredAt: row.retired_at ?? undefined,
   };
 }
 
@@ -61,14 +62,15 @@ export async function listDiscoverCharacters(): Promise < CharacterPreview[] > {
   if (!isSupabaseConfigured) return [];
 
   const rows = await characterRepository.getPublicCharacters();
-  return rows.filter((row) => !row.is_system).map(toPreview);
+  return rows.filter((row) => !row.is_system && !row.retired_at).map(toPreview);
 }
 
 /** A signed-in user's own characters (private + public), newest first. */
 export async function listOwnCharacters(ownerId: string): Promise < CharacterPreview[] > {
   if (!isSupabaseConfigured) return [];
   const rows = await characterRepository.getOwnCharacters(ownerId);
-  return rows.map(toPreview);
+  // A removed character leaves the lists. Its row and chats stay, and getCharacter still finds it so old chats open.
+  return rows.filter((row) => !row.retired_at).map(toPreview);
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -143,7 +145,66 @@ export async function changeCharacterVoiceProfile(userId: string, character: Cha
   return toPreview(row);
 }
 
-/** Whether this person may edit this character's picture. Used to decide if the pencil is shown. */
+/** Whether this person may edit this character's picture. Used to decide if the pencil is shown. A removed character cannot be edited. */
 export function canEditCharacter(userId: string | undefined, character: CharacterPreview): boolean {
-  return Boolean(userId && !character.isSystem && character.ownerId && character.ownerId === userId);
+  return Boolean(userId && !character.isSystem && !character.retiredAt && character.ownerId && character.ownerId === userId);
+}
+
+/**
+ * The short code the server gives when it refuses a removal (for example "has_other_chats"), or "unknown".
+ * The server is the one that decides, this only reads its answer.
+ */
+export function removalErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === "object" && error !== null && "message" in error ? String((error as { message: unknown }).message) : "";
+  const known = ["has_other_chats", "under_review", "not_allowed", "character_retired", "system_character", "character_not_found", "invalid_reason", "not_owner", "not_signed_in"];
+  return known.find((code) => message.includes(code)) ?? "unknown";
+}
+
+/**
+ * Takes a character's picture off, and nothing else. The character keeps its name, chats and memories and shows
+ * its drawn art again. The server decides whether the stored file may go: only the creator's own upload that no
+ * other character uses. The shared library pictures are never deleted. If deleting the file fails the character is
+ * already fine, so that failure is ignored and the file is simply left for cleanup.
+ */
+export async function removeCharacterPicture(userId: string, character: CharacterPreview): Promise<CharacterPreview> {
+  if (!canEditCharacter(userId, character)) throw new Error("not_owner");
+  const result = await characterRepository.removePicture(character.id);
+  if (result.filePath) await characterRepository.removeAvatarFileAt(userId, result.filePath).catch(() => undefined);
+  const row = await characterRepository.getCharacterById(character.id);
+  if (!row) throw new Error("character_not_found");
+  return toPreview(row);
+}
+
+/**
+ * Removes a character the creator no longer wants, by retiring it: it leaves the lists, takes no new chats, its
+ * reminders stop, and everything already said is kept and stays readable. Nothing is deleted. The server refuses
+ * while someone else has chats with it or a report about it is open.
+ */
+export async function retireCharacter(userId: string, character: CharacterPreview): Promise<CharacterPreview> {
+  if (!canEditCharacter(userId, character)) throw new Error("not_owner");
+  await characterRepository.retire(character.id, "");
+  const row = await characterRepository.getCharacterById(character.id);
+  if (!row) throw new Error("character_not_found");
+  return toPreview(row);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Owner tools. These call the very same server functions the creator uses, so there is one set of rules. The server
+// lets a platform admin through, requires a reason, and writes who did it to the removal log.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type { AdminCharacterRow } from "./character.repository";
+
+export function adminListCharacters(query: string) {
+  return characterRepository.adminList(query);
+}
+
+/** Takes a picture off someone else's character. The stored file is left for cleanup (an admin session cannot delete another person's file). */
+export function adminRemovePicture(characterId: string, reason: string) {
+  return characterRepository.removePicture(characterId, reason);
+}
+
+/** Retires a character on the owner's authority, with the reason recorded. Nothing is deleted. */
+export function adminRetireCharacter(characterId: string, reason: string) {
+  return characterRepository.retire(characterId, reason);
 }

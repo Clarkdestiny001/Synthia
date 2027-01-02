@@ -23,6 +23,48 @@ export interface CharacterRow {
   gender?: unknown;
   created_at: string;
   updated_at: string;
+  /** Set when the character has been removed from use. The row, chats and memories are kept. Missing until the removal migration runs. */
+  retired_at?: string | null;
+  retired_reason?: string | null;
+}
+
+/** What the server reports after a picture removal. */
+export interface PictureRemovalResult {
+  changed: boolean;
+  /** The uploaded file that is safe to delete (the creator's own upload, used by no other character). Null means leave the file alone. */
+  filePath: string | null;
+  /** An uploaded file was detached but could not be deleted by this person, so it is left for cleanup. */
+  fileLeftForCleanup: boolean;
+}
+
+/** What the server reports after retiring a character. */
+export interface RetireResult {
+  changed: boolean;
+  chats: number;
+  otherUsersChats: number;
+  memories: number;
+  reports: number;
+}
+
+/** One row of the Admin Centre character list. */
+export interface AdminCharacterRow {
+  id: string;
+  name: string;
+  visibility: "private" | "public";
+  ownerId: string | null;
+  ownerEmail: string | null;
+  hasUpload: boolean;
+  hasPicture: boolean;
+  retiredAt: string | null;
+  retiredReason: string | null;
+  chats: number;
+  otherUsersChats: number;
+  memories: number;
+  reports: number;
+  openReports: number;
+  openEscalations: number;
+  investigations: number;
+  createdAt: string;
 }
 
 export interface CharacterInput {
@@ -139,6 +181,59 @@ export const characterRepository = {
     const at = publicUrl.indexOf(marker);
     if (at < 0) return;
     const path = decodeURIComponent(publicUrl.slice(at + marker.length).split("?")[0]);
+    if (!path.startsWith(`${userId}/`)) return;
+    await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+  },
+
+  /**
+   * Asks the server to detach the picture. The server decides who may, and whether the stored file may be deleted.
+   * The library pictures are shared files and are never deleted.
+   */
+  async removePicture(id: string, reason?: string): Promise<PictureRemovalResult> {
+    const { data, error } = await supabase.rpc("remove_character_picture", { p_character_id: id, p_reason: reason ?? null });
+    if (error) throw error;
+    const body = (data ?? {}) as { changed?: boolean; file_path?: string | null; file_left_for_cleanup?: boolean };
+    return { changed: Boolean(body.changed), filePath: body.file_path ?? null, fileLeftForCleanup: Boolean(body.file_left_for_cleanup) };
+  },
+
+  /** Asks the server to retire a character. Nothing is deleted. The server checks who is asking and what is attached. */
+  async retire(id: string, reason: string): Promise<RetireResult> {
+    const { data, error } = await supabase.rpc("retire_character", { p_character_id: id, p_reason: reason, p_confirm: "RETIRE" });
+    if (error) throw error;
+    const body = (data ?? {}) as Record<string, unknown>;
+    const num = (value: unknown) => (typeof value === "number" ? value : 0);
+    return { changed: Boolean(body.changed), chats: num(body.chats), otherUsersChats: num(body.other_users_chats), memories: num(body.memories), reports: num(body.reports) };
+  },
+
+  /** Owner tool list. The server refuses anyone who is not a platform admin. */
+  async adminList(query: string): Promise<AdminCharacterRow[]> {
+    const { data, error } = await supabase.rpc("admin_list_characters", { p_query: query.trim() || null });
+    if (error) throw error;
+    const rows = (data ?? []) as Record<string, unknown>[];
+    const num = (value: unknown) => Number(value ?? 0);
+    return rows.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      visibility: row.visibility === "public" ? "public" : "private",
+      ownerId: typeof row.owner_id === "string" ? row.owner_id : null,
+      ownerEmail: typeof row.owner_email === "string" ? row.owner_email : null,
+      hasUpload: Boolean(row.has_upload),
+      hasPicture: Boolean(row.has_picture),
+      retiredAt: typeof row.retired_at === "string" ? row.retired_at : null,
+      retiredReason: typeof row.retired_reason === "string" ? row.retired_reason : null,
+      chats: num(row.chats),
+      otherUsersChats: num(row.other_users_chats),
+      memories: num(row.memories),
+      reports: num(row.reports),
+      openReports: num(row.open_reports),
+      openEscalations: num(row.open_escalations),
+      investigations: num(row.investigations),
+      createdAt: String(row.created_at),
+    }));
+  },
+
+  /** Deletes one uploaded picture by its path in the bucket, after the server said it is safe. Only inside the person's own folder. */
+  async removeAvatarFileAt(userId: string, path: string): Promise<void> {
     if (!path.startsWith(`${userId}/`)) return;
     await supabase.storage.from(AVATAR_BUCKET).remove([path]);
   },

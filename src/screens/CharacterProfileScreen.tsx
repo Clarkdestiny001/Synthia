@@ -5,8 +5,10 @@ import { traitLabel } from "../create/labels";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EditAvatarSheet } from "../components/EditAvatarSheet";
 import { EditVoiceSheet } from "../components/EditVoiceSheet";
+import { RemoveCharacterSheet } from "../components/RemoveCharacterSheet";
+import { removalCopy } from "../characters/removalCopy";
 import { effectiveVoice, isSpeechSupported } from "../voice/speech";
-import { BackIcon, ChevronRightIcon, FlagIcon, MoreIcon } from "../components/icons";
+import { BackIcon, ChevronRightIcon, CloseIcon, FlagIcon, MoreIcon } from "../components/icons";
 import { canEditCharacter } from "../characters/character.service";
 import { readSaved, shortDescription, talkingPoints, toggleSaved, type TalkingPoint } from "../characters/profile.logic";
 import { listConversations } from "../conversation/conversation.engine";
@@ -91,6 +93,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
   const { t } = useT();
   const [editing, setEditing] = useState(false);
   const [editingVoice, setEditingVoice] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [voiceTick, setVoiceTick] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   // The ref holds the trigger and the menu: a tap anywhere else closes the menu, the trigger toggles it.
@@ -152,6 +155,12 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
                       {t("character.changeVoice")}
                     </button>
                   )}
+                  {canEdit && (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setRemoving(true); }} className="flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] text-[#e5584a] active:opacity-70">
+                      <CloseIcon className="h-4 w-4" />
+                      {removalCopy.removeCharacter}
+                    </button>
+                  )}
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onReportProblem(); }} className="h-text flex items-center gap-2 px-4 py-3 text-start text-[0.95rem] active:opacity-70">
                     <FlagIcon className="h-4 w-4" />
                     {t("character.reportProblem")}
@@ -188,6 +197,12 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           </p>
           {short && <p className="h-sub max-w-sm text-[1rem] leading-snug">{short}</p>}
         </div>
+
+        {character.retiredAt && (
+          <p role="status" className="h-card w-full rounded-[1.25rem] p-3.5 text-center text-[0.95rem] h-sub">
+            {removalCopy.retiredProfile}
+          </p>
+        )}
 
         {traits.length > 0 && (
           <div className="flex flex-wrap justify-center gap-2">
@@ -246,6 +261,7 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           <button
             type="button"
             onClick={() => onStartTalking(character.id)}
+            hidden={Boolean(character.retiredAt) && !hasChat}
             className="h-btn flex flex-1 items-center justify-center gap-2 rounded-full py-4 text-[1.1rem] font-semibold active:scale-[0.98]"
           >
             {hasChat ? t("character.continueChat") : t("character.startChat")}
@@ -274,6 +290,19 @@ export function CharacterProfileScreen({ character, userId, onBack, onStartTalki
           onSaved={(updated) => {
             setEditingVoice(false);
             onAvatarChanged(updated);
+          }}
+        />
+      )}
+
+      {removing && userId && (
+        <RemoveCharacterSheet
+          userId={userId}
+          character={character}
+          onClose={() => setRemoving(false)}
+          onRemoved={(updated) => {
+            setRemoving(false);
+            onAvatarChanged(updated);
+            onBack();
           }}
         />
       )}

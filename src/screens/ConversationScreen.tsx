@@ -8,6 +8,7 @@ import { useT } from "../i18n";
 import { RestrictionBanner } from "../safety/safetyNotice";
 import { refreshSafety, useSafetyStatus } from "../safety/safetyStore";
 import { ChatComposer, type PendingAttachment } from "../components/ChatComposer";
+import { removalCopy } from "../characters/removalCopy";
 import { AttachmentView } from "../components/AttachmentView";
 import { ImageViewer } from "../components/ImageViewer";
 import { MessageActions } from "../components/MessageActions";
@@ -422,6 +423,7 @@ export function ConversationScreen({
    * the conversation you were in comes back exactly as it was, and nothing earlier is ever touched.
    */
   async function startNewChat() {
+    if (character.retiredAt) return;
     if (!user || isTyping || switching || switchLock.current) return;
     setMenuOpen(false);
     // Still only the greeting in this chat: it already is the fresh one, so there is nothing to start.
@@ -735,7 +737,7 @@ export function ConversationScreen({
             </span>
           </span>
         </button>
-        {user && (
+        {user && !character.retiredAt && (
           <button
             type="button"
             aria-label={t("chat.newChat")}
@@ -956,15 +958,20 @@ export function ConversationScreen({
       </div>
 
       <RestrictionBanner />
+      {character.retiredAt && (
+        <p role="status" className="shrink-0 border-t border-[var(--glass-1-border)] bg-[var(--bg-elevated)] px-4 py-3 text-center text-caption text-text-secondary">
+          {removalCopy.retiredBanner(character.name)}
+        </p>
+      )}
       <ChatComposer
-        placeholder={safety.restricted ? t("safety.composer.paused") : t("chat.composer.placeholder", { name: character.name })}
+        placeholder={character.retiredAt ? removalCopy.retiredPlaceholder : safety.restricted ? t("safety.composer.paused") : t("chat.composer.placeholder", { name: character.name })}
         draft={draft}
         onDraftChange={setDraft}
         attachments={pending}
         onAddFiles={addFiles}
         onRemoveAttachment={removeAttachment}
         onSend={handleSend}
-        disabled={!user || loading || switching || Boolean(loadError) || safety.restricted}
+        disabled={!user || loading || switching || Boolean(loadError) || safety.restricted || Boolean(character.retiredAt)}
         busy={isTyping}
         error={sendError}
         keyboardOpen={keyboardOpen}

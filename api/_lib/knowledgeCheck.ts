@@ -12,11 +12,11 @@
 //   * Capability rows are PLATFORM settings. They describe what automatic processes, chats or the owner may do. They
 //     never give Synthia a power in HQ, where she has no execution tools at all.
 
-import { CAPABILITY_FACTS, CHANGELOG, DELIBERATE_DECISIONS, FEATURES, KNOWN_GAPS, REGISTRY_VERSION, WORDS, capabilityFact, type Decision, type Feature, type FeatureStatus, type Gap } from "./platformKnowledge";
+import { CAPABILITY_FACTS, CHANGELOG, DELIBERATE_DECISIONS, FEATURES, KNOWN_GAPS, REGISTRY_VERSION, REMOVAL_FACTS, STATUS_MEANINGS, WORDS, capabilityFact, type Decision, type Feature, type FeatureStatus, type Gap } from "./platformKnowledge";
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const SAFE_WORD = /^[A-Za-z0-9._-]{1,40}$/;
-const MAX_BLOCK_CHARS = 16000;
+const MAX_BLOCK_CHARS = 18000;
 
 export interface Deployment {
   environment: string | null;
@@ -401,6 +401,12 @@ export function buildKnowledgeBlock(input: KnowledgeInput): string {
     "",
     "WORDS (do not mix these up):",
     ...WORDS.map((w) => `- ${w}`),
+    "",
+    "WHAT CAN BE DELETED OR REMOVED TODAY (verified, do not mix these up and never claim more):",
+    ...REMOVAL_FACTS.map((f) => `- ${f}`),
+    "",
+    "CASE AND REPORT STATUS WORDS (describe an item by its real status, never as pending or unresolved unless it is open, received or under review):",
+    ...Object.entries(STATUS_MEANINGS).map(([status, meaning]) => `- ${status}: ${meaning}`),
     "",
     "WHAT CHANGED:",
     changes.join("\n"),
